@@ -1,0 +1,4 @@
+# Home Hubcasale non ha (ancora) servizi propri.
+# Il modulo Luci registra i servizi con i nomi di sempre, luci_timer.start/extend/hold/release,
+# per non cambiare le automazioni: le loro descrizioni le imposta il codice (modules/luci/__init__.py).
+{}

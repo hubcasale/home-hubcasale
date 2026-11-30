@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -47,6 +47,15 @@ class Module:
     async def async_unload(self) -> None:
         """Chiude il modulo (ascoltatori, salvataggi)."""
 
+    @property
+    def options(self) -> dict[str, Any]:
+        """Impostazioni del modulo: stanno nelle opzioni della voce, sotto la chiave del modulo."""
+        return dict(self.entry.options.get(self.info.key) or {})
+
+    def set_options(self, options: dict[str, Any]) -> None:
+        """Salva le impostazioni del modulo (le altre opzioni della voce restano come sono)."""
+        self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, self.info.key: options})
+
 
 @dataclass(frozen=True)
 class ModuleInfo:
@@ -71,12 +80,13 @@ class ModuleInfo:
 
 
 def _catalog() -> tuple[ModuleInfo, ...]:
+    from .luci import LuciModule
     from .schede import SchedeModule
     from .sistema import SistemaModule
 
     return (
         ModuleInfo("sistema", "Sistema", "mdi:home-heart", "Stato dei moduli e versione", SistemaModule, always_on=True),
-        ModuleInfo("luci", "Luci", "mdi:lightbulb-auto", "Timer di spegnimento di luci e prese"),
+        ModuleInfo("luci", "Luci", "mdi:lightbulb-auto", "Timer di spegnimento di luci e prese (da Timer luci)", LuciModule),
         ModuleInfo("elettrodomestici", "Elettrodomestici", "mdi:washing-machine", "Cicli, consumi e costi degli elettrodomestici, umidostato"),
         ModuleInfo("meteo", "Meteo", "mdi:weather-partly-cloudy", "Stazione meteo personale"),
         ModuleInfo("energia", "Energia", "mdi:flash", "Consumi elettrici, fasce e bolletta stimata"),

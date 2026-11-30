@@ -48,12 +48,18 @@ class Hub:
         for state in self.states.values():
             if state.info.key not in wanted or state.info.factory is None:
                 continue
+            module: Module | None = None
             try:
                 module = state.info.factory(self.hass, self.entry, self, state.info)
                 await module.async_setup()
             except Exception as err:  # noqa: BLE001 - un modulo rotto non deve fermare gli altri
                 _LOGGER.exception("Modulo %s non avviato", state.info.key)
                 state.status, state.error = STATUS_ERROR, _describe(err)
+                if module is not None:
+                    try:
+                        await module.async_unload()  # libera quello che aveva già preparato
+                    except Exception:  # noqa: BLE001
+                        _LOGGER.debug("Chiusura del modulo %s dopo l'errore non riuscita", state.info.key, exc_info=True)
                 continue
             state.module, state.status, state.error = module, STATUS_OK, None
 
@@ -69,6 +75,11 @@ class Hub:
             state.status = STATUS_OFF
 
     # --- piattaforme ----------------------------------------------------------------------
+
+    def module(self, key: str) -> Module | None:
+        """Il modulo avviato con questa chiave (None se è spento o in errore)."""
+        state = self.states.get(key)
+        return state.module if state is not None and state.status == STATUS_OK else None
 
     @property
     def running(self) -> list[Module]:

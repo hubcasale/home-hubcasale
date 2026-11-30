@@ -32,6 +32,38 @@
     "sensor": {
       "moduli_attivi": {
         "name": "Moduli attivi"
+      },
+      "luci_stato": {
+        "name": "Stato",
+        "state": {
+          "non_disponibile": "Non disponibile",
+          "spenta": "Spenta",
+          "in_corso": "Timer in corso",
+          "tenuta": "Tenuta accesa",
+          "timer_disattivato": "Timer disattivato"
+        }
+      },
+      "luci_scadenza": {
+        "name": "Scadenza"
+      },
+      "luci_in_corso": {
+        "name": "Timer in corso"
+      }
+    },
+    "number": {
+      "luci_durata": {
+        "name": "Durata"
+      }
+    },
+    "switch": {
+      "luci_attivo": {
+        "name": "Timer attivo"
+      },
+      "luci_generale": {
+        "name": "Timer luci attivi"
+      },
+      "luci_tenuta": {
+        "name": "Tieni accesa"
       }
     }
   }

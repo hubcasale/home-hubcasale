@@ -11,6 +11,14 @@ import { startWatcher } from "./cards/videocitofono/overlay";
  */
 export const CARDS: LazyCard[] = [
   {
+    tag: "luci-timer-card",
+    module: "luci",
+    name: "Timer luci",
+    description: "Luci con timer di spegnimento: conto alla rovescia, +5 minuti, tieni accesa, statistiche e preferenze.",
+    size: 4,
+    load: () => import("./cards/luci-timer/luci-timer-card").then((m) => m.LuciTimerCard),
+  },
+  {
     tag: "ev-charge-flow-card",
     module: "schede",
     name: "EV Charge Flow Card",
