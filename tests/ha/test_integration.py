@@ -63,7 +63,7 @@ def test_catalog():
     by_key = {m.key: m for m in cat}
     assert by_key["schede"].selectable and by_key["luci"].selectable
     # i moduli non ancora portati dentro sono «in arrivo»: non disponibili né selezionabili
-    portati = {"sistema", "schede", "luci"}
+    portati = {"sistema", "schede", "luci", "elettrodomestici"}
     assert all(not m.available and not m.selectable for m in cat if m.key not in portati)
 
 
@@ -143,7 +143,7 @@ async def test_system_module_sensor_and_panel(hass: HomeAssistant):
     assert entry.state is ConfigEntryState.LOADED
     state = hass.states.get(MODULI)
     assert state is not None and state.state == "1"
-    assert state.attributes["moduli"] == {"sistema": STATUS_OK, "luci": STATUS_OFF, "schede": STATUS_OFF}
+    assert state.attributes["moduli"] == {"sistema": STATUS_OK, "luci": STATUS_OFF, "elettrodomestici": STATUS_OFF, "schede": STATUS_OFF}
     assert state.attributes["errori"] == {}
     assert er.async_get(hass).async_get(MODULI).unique_id == f"{entry.entry_id}_moduli_attivi"
     assert PANEL_URL_PATH in hass.data[frontend.DATA_PANELS]
@@ -239,6 +239,6 @@ async def test_loader_carries_the_enabled_modules(hass: HomeAssistant):
 async def test_schede_module_creates_no_entities(hass: HomeAssistant):
     entry = await _setup(hass, ["schede"])
     assert hass.states.get(MODULI).state == "2"
-    assert hass.states.get(MODULI).attributes["moduli"] == {"sistema": STATUS_OK, "luci": STATUS_OFF, "schede": STATUS_OK}
+    assert hass.states.get(MODULI).attributes["moduli"] == {"sistema": STATUS_OK, "luci": STATUS_OFF, "elettrodomestici": STATUS_OFF, "schede": STATUS_OK}
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     assert [e.entity_id for e in entities] == [MODULI]

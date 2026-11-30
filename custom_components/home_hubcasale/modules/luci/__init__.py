@@ -41,7 +41,8 @@ from .entities import (
     light_identifier,
     unique_id,
 )
-from .migrate import async_migrate
+from ..migration import async_migrate
+from .migrate import MIGRATION
 
 _LOGGER = logging.getLogger(__name__)
 NOTIFICATION_ID = "home_hubcasale_luci_trasloco"
@@ -53,13 +54,14 @@ class LuciModule(Module):
     controller: LuciController
 
     async def async_setup(self) -> None:
-        moved = await async_migrate(self.hass, self.entry, self.options)
+        moved = await async_migrate(self.hass, self.entry, self.options, MIGRATION)
         if moved is not None:
             new_options, result = moved
             self.set_options(new_options)
+            lights = len(new_options.get(CONF_LIGHTS) or [])
             persistent_notification.async_create(
                 self.hass,
-                f"Timer luci è passato dentro Home Hubcasale: {result.lights} luci, {result.entities} entità e "
+                f"Timer luci è passato dentro Home Hubcasale: {lights} luci, {result.entities} entità e "
                 f"{result.devices} dispositivi, con gli stessi nomi, aree e storico.\n\n"
                 "Per finire: **riavvia Home Assistant**, poi elimina l'integrazione *Timer luci* "
                 "(è disattivata e vuota) e rimuovila da HACS.",

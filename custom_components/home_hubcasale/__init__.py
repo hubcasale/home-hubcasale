@@ -33,6 +33,7 @@ from .const import (
 )
 from .hub import Hub
 from .modules import selectable_keys
+from .modules.elettrodomestici import websocket as elettro_websocket
 from .modules.luci import websocket as luci_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         _LOGGER.warning("Frontend non trovato in %s: costruiscilo con npm run build", folder)
     websocket_api.async_register_command(hass, ws_info)
     websocket_api.async_register_command(hass, ws_set_modules)
-    for command in luci_websocket.COMMANDS:
+    for command in (*luci_websocket.COMMANDS, *elettro_websocket.COMMANDS):
         websocket_api.async_register_command(hass, command)
     return True
 

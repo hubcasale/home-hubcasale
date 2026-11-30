@@ -80,6 +80,7 @@ class ModuleInfo:
 
 
 def _catalog() -> tuple[ModuleInfo, ...]:
+    from .elettrodomestici import ElettrodomesticiModule
     from .luci import LuciModule
     from .schede import SchedeModule
     from .sistema import SistemaModule
@@ -87,7 +88,7 @@ def _catalog() -> tuple[ModuleInfo, ...]:
     return (
         ModuleInfo("sistema", "Sistema", "mdi:home-heart", "Stato dei moduli e versione", SistemaModule, always_on=True),
         ModuleInfo("luci", "Luci", "mdi:lightbulb-auto", "Timer di spegnimento di luci e prese (da Timer luci)", LuciModule),
-        ModuleInfo("elettrodomestici", "Elettrodomestici", "mdi:washing-machine", "Cicli, consumi e costi degli elettrodomestici, umidostato"),
+        ModuleInfo("elettrodomestici", "Elettrodomestici", "mdi:washing-machine", "Cicli, consumi e costi degli elettrodomestici, umidostato, robot", ElettrodomesticiModule),
         ModuleInfo("meteo", "Meteo", "mdi:weather-partly-cloudy", "Stazione meteo personale"),
         ModuleInfo("energia", "Energia", "mdi:flash", "Consumi elettrici, fasce e bolletta stimata"),
         ModuleInfo("riscaldamento", "Riscaldamento", "mdi:radiator", "Stufa, termostato e impianto (boiler, puffer, CLESS)"),

@@ -4,8 +4,6 @@ TITLE = "Timer luci"
 
 CONF_ENABLED = "enabled"
 CONF_LIGHTS = "lights"
-#: id della vecchia voce luci_timer da cui sono arrivati entità, dispositivi e dati
-CONF_MIGRATED_FROM = "migrated_from"
 
 OLD_DOMAIN = "luci_timer"
 STORAGE_VERSION = 1

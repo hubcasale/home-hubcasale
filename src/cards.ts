@@ -11,6 +11,14 @@ import { startWatcher } from "./cards/videocitofono/overlay";
  */
 export const CARDS: LazyCard[] = [
   {
+    tag: "elettrodomestici-card",
+    module: "elettrodomestici",
+    name: "Elettrodomestici",
+    description: "Lavatrice, lavastoviglie, asciugatrice, forno, frigorifero, microonde, robot aspirapolvere e umidostato: stato, consumi, costi, statistiche, grafici e controllo.",
+    size: 6,
+    load: () => import("./cards/elettrodomestici/elettrodomestici-card").then((m) => m.ElettrodomesticiCard),
+  },
+  {
     tag: "luci-timer-card",
     module: "luci",
     name: "Timer luci",

@@ -48,6 +48,27 @@
       },
       "luci_in_corso": {
         "name": "Running timers"
+      },
+      "elettrodomestici_stato": {
+        "name": "Status",
+        "state": {
+          "spento": "Off",
+          "in_funzione": "Running",
+          "terminato": "Finished",
+          "non_disponibile": "Unavailable"
+        }
+      },
+      "elettrodomestici_oggi_energia": {
+        "name": "Energy today"
+      },
+      "elettrodomestici_oggi_costo": {
+        "name": "Cost today"
+      },
+      "elettrodomestici_oggi_cicli": {
+        "name": "Cycles today"
+      },
+      "elettrodomestici_manutenzione": {
+        "name": "Maintenance"
       }
     },
     "number": {
@@ -64,6 +85,19 @@
       },
       "luci_tenuta": {
         "name": "Keep on"
+      }
+    },
+    "binary_sensor": {
+      "elettrodomestici_in_funzione": {
+        "name": "Running"
+      }
+    },
+    "button": {
+      "elettrodomestici_svuotata": {
+        "name": "Emptied"
+      },
+      "elettrodomestici_manutenzione_fatta": {
+        "name": "Maintenance done"
       }
     }
   }

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { --card-background-color:#fff; --primary-text-color:#212121; --secondary-text-color:#727272; --divider-color:#e0e0e0; --secondary-background-color:#f2f2f2; --primary-color:#03a9f4; }
+  body.dark { --card-background-color:#1c1c1c; --primary-text-color:#e1e1e1; --secondary-text-color:#9b9b9b; --divider-color:#3a3a3a; --secondary-background-color:#2a2a2a; background:#111; }
+  body { margin:0; padding:16px; background:#e9ecef; font-family:Roboto,Helvetica,Arial,sans-serif; }
+  .wrap { max-width:1000px; margin:0 auto; }
+  ha-card { display:block; background:var(--card-background-color); border-radius:12px; box-shadow:0 1px 4px rgba(0,0,0,.15); color:var(--primary-text-color); }
+  ha-icon { display:inline-block; width:1em; height:1em; }
+</style></head>
+<body><div class="wrap" id="root"></div>
+<script>customElements.define('ha-icon', class extends HTMLElement{connectedCallback(){this.textContent='●'; this.style.fontSize='12px'}});</script>
+<script type="module" src="build/home-hubcasale.js?m=elettrodomestici"></script>
+<script type="module">
+// Pagina di prova: stati finti di tutti e sei gli elettrodomestici. Parametri: theme=dark, only=lavatrice,forno, open=elettro-stats-dialog|elettro-charts-dialog|elettro-settings-dialog, key=lavatrice, tab=consumi, empty=1
+const params = new URLSearchParams(location.search);
+if (params.get("theme") === "dark") document.body.classList.add("dark");
+const now = Date.now();
+const iso = (ms) => new Date(ms).toISOString();
+const phases = {
+  lavatrice: ["Lavaggio","Risciacquo","Centrifuga"], lavastoviglie: ["Lavaggio","Risciacquo","Asciugatura"], asciugatrice: ["Asciugatura","Raffreddamento / antipiega"],
+  forno: ["Riscaldamento","Mantenimento","Raffreddamento"], frigorifero: ["Compressore acceso"], microonde: ["In funzione"],
+};
+const types = {
+  lavatrice:{label:"Lavatrice",off_label:"Spenta",done_label:"Da svuotare",has_finished:true,notify:true,maint_label:"Pulizia guarnizione e cestello",start_w:10,stop_w:4,start_delay:30,end_delay:420,min_cycle:600,heat_w:900,maint_cycles:30,alert_minutes:0},
+  lavastoviglie:{label:"Lavastoviglie",off_label:"Spenta",done_label:"Da svuotare",has_finished:true,notify:true,maint_label:"Pulizia filtri e sale",start_w:5,stop_w:3,start_delay:30,end_delay:600,min_cycle:900,heat_w:900,maint_cycles:40,alert_minutes:0},
+  asciugatrice:{label:"Asciugatrice",off_label:"Spenta",done_label:"Da svuotare",has_finished:true,notify:true,maint_label:"Pulizia filtro e condensatore",start_w:10,stop_w:4,start_delay:30,end_delay:300,min_cycle:600,heat_w:400,maint_cycles:10,alert_minutes:0},
+  forno:{label:"Forno",off_label:"Spento",done_label:"",has_finished:false,notify:true,maint_label:"Pulizia",start_w:100,stop_w:6,start_delay:10,end_delay:90,min_cycle:120,heat_w:800,maint_cycles:0,alert_minutes:180},
+  frigorifero:{label:"Frigorifero",off_label:"Compressore fermo",done_label:"",has_finished:false,notify:true,maint_label:"Pulizia",start_w:25,stop_w:12,start_delay:30,end_delay:60,min_cycle:0,heat_w:100000,maint_cycles:0,alert_minutes:480},
+  microonde:{label:"Microonde",off_label:"Spento",done_label:"",has_finished:false,notify:true,maint_label:"Pulizia",start_w:80,stop_w:30,start_delay:3,end_delay:8,min_cycle:5,heat_w:100000,maint_cycles:0,alert_minutes:20},
+};
+for (const t in types) { types[t].icon = "mdi:" + t; types[t].phases = phases[t]; }
+// [tipo, nome, stato, fase, indice, potenza, minuti trascorsi, kWh ciclo, stima s, manutenzione%]
+const defs = [
+  ["lavatrice","Lavatrice","in_funzione","Risciacquo",1,1850,38,0.62,1500,93],
+  ["lavastoviglie","Lavastoviglie","terminato","Da svuotare",null,2,0,0,null,60],
+  ["asciugatrice","Asciugatrice","in_funzione","Asciugatura",0,780,55,1.1,1200,100],
+  ["forno","Forno","spento","Spento",null,2,0,0,null,null],
+  ["frigorifero","Frigorifero","in_funzione","Compressore acceso",0,92,12,0.02,null,null],
+  ["microonde","Microonde","non_disponibile","Non disponibile",null,null,0,0,null,null],
+];
+const only = params.get("only") ? params.get("only").split(",") : null;
+const states = {}; const appliances = [];
+defs.forEach(([type,name,st,fase,idx,pw,min,kwh,est,maint]) => {
+  if (only && !only.includes(type)) return;
+  const d = types[type]; const key = type;
+  const eid = "sensor."+key+"_stato";
+  const snap = { tipo:type, fase, fase_indice:idx, fasi:phases[type], inizio: st==="in_funzione"? iso(now-min*60000):null, fine: st==="terminato"? iso(now-25*60000):null, trascorso_s:min*60,
+    energia_ciclo: st==="in_funzione"?kwh:null, costo_ciclo: st==="in_funzione"?kwh*0.3:null, picco_ciclo: st==="in_funzione"?2000:null, stima_rimanente_s: est,
+    oggi_kwh: 1.2+Math.random()*0.1, oggi_eur: 0.36, oggi_cicli: type==="frigorifero"?24:2, oggi_secondi: 5400, manutenzione_cicli: maint===null?0:Math.round(maint*d.maint_cycles/100), manutenzione_soglia:d.maint_cycles, manutenzione_pct:maint, ultimo_ciclo:null };
+  states[eid] = { entity_id:eid, state:st, attributes:snap };
+  states["sensor."+key+"_potenza"] = { entity_id:"sensor."+key+"_potenza", state: pw===null?"unavailable":String(pw), attributes:{unit_of_measurement:"W", device_class:"power", friendly_name:"Presa "+name} };
+  const extras = type==="asciugatrice" ? [{entity:"sensor.asciugatrice_programma",label:"Programma"},{entity:"sensor.asciugatrice_fine",label:"Fine prevista"},{entity:"sensor.asciugatrice_stato_costruttore",label:""}] : [];
+  if (type==="asciugatrice") {
+    states["sensor.asciugatrice_programma"]={entity_id:"sensor.asciugatrice_programma",state:"cotone_extra",attributes:{friendly_name:"Programma"}};
+    states["sensor.asciugatrice_fine"]={entity_id:"sensor.asciugatrice_fine",state:iso(now+20*60000),attributes:{device_class:"timestamp",friendly_name:"Fine"}};
+    states["sensor.asciugatrice_stato_costruttore"]={entity_id:"sensor.asciugatrice_stato_costruttore",state:"running",attributes:{friendly_name:"Stato Electrolux"}};
+  }
+  appliances.push({ id:key, key, type, name, entity:"sensor."+key+"_potenza", energy_entity:null, start_w:d.start_w, stop_w:d.stop_w, start_delay:d.start_delay, end_delay:d.end_delay, min_cycle:d.min_cycle, heat_w:d.heat_w,
+    maint_cycles:d.maint_cycles, alert_minutes:d.alert_minutes, notify:d.notify, extras, state:st, ...snap, entities:{stato:eid} });
+});
+states["counter.cicli_lavaggio_lavatrice"]={entity_id:"counter.cicli_lavaggio_lavatrice",state:"198",attributes:{friendly_name:"Cicli totali lavatrice"}};
+states["binary_sensor.washing_machine_status"]={entity_id:"binary_sensor.washing_machine_status",state:"on",attributes:{friendly_name:"Lavatrice ON/OFF"}};
+states["sensor.presa_lavatrice_energia"]={entity_id:"sensor.presa_lavatrice_energia",state:"512.3",attributes:{unit_of_measurement:"kWh",device_class:"energy",friendly_name:"Presa lavatrice energia"}};
+states["sensor.potenza_vuota"] = { entity_id:"sensor.potenza_vuota", state:"0", attributes:{unit_of_measurement:"W", friendly_name:"Presa libera"} };
+const mk = params.get("maker"); // ?maker=on (asciugatrice accesa) | off (spenta, non collegata)
+if (mk) {
+  const d = appliances.find((a)=>a.key==="asciugatrice");
+  if (d) { d.extras = []; d.maker="electrolux"; d.maker_device="dev1"; d.maker_entities={stato:"sensor.asc_stato",fase:"sensor.asc_fase",rimanente:"sensor.asc_resto",programma:"select.asc_prog",porta:"binary_sensor.asc_porta",connessione:"binary_sensor.asc_conn"};
+    const on = mk==="on";
+    [["sensor.asc_stato",on?"Running":"unknown"],["sensor.asc_fase",on?"Dry":"unknown"],["sensor.asc_resto",on?"42":"unknown",{unit_of_measurement:"min"}],["select.asc_prog",on?"Outd Proof Pr Outdoor":"unknown"],["binary_sensor.asc_porta",on?"off":"unknown"],["binary_sensor.asc_conn",on?"on":"off"]]
+      .forEach(([id,v,at])=>{ states[id]={entity_id:id,state:v,attributes:at||{}}; }); }
+}
+// robot aspirapolvere (?robot=docked|cleaning|error)
+const rb = params.get("robot");
+const robots = [];
+if (rb) {
+  const P = "00_"; const E = (d,k)=>`${d}.d20_${k}`;
+  const set = (id, state, attributes={}) => { states[id] = { entity_id:id, state, attributes }; };
+  const act = rb==="cleaning" ? "cleaning" : rb==="error" ? "error" : "docked";
+  set("vacuum.d20_ultra", act, { friendly_name:"D20 Ultra",
+    rooms:{"Mappa 1":[{id:1,name:"Soggiorno",icon:"mdi:sofa-outline"},{id:2,name:"Cucina",icon:"mdi:chef-hat"},{id:3,name:"Camera",icon:"mdi:bed-outline"}]},
+    shortcuts:{"32":{id:32,name:"Passa mocio dopo aspirapolvere",running:false}} });
+  const sensors = {battery_level:[act==="cleaning"?"64":"100",{unit_of_measurement:"%"}], current_room:[act==="cleaning"?"Cucina":"unknown"], cleaned_area:[act==="cleaning"?"14":"0",{unit_of_measurement:"m²"}], cleaning_time:[act==="cleaning"?"18":"0",{unit_of_measurement:"min"}],
+    state:[act==="cleaning"?"sweeping_and_mopping":"charging_completed"], error:[act==="error"?"cliff":"no_error",{description:act==="error"?"Sensori anticaduta bloccati o sporchi":"Nessun errore"}],
+    clean_water_tank_status:["low_water"], dirty_water_tank_status:["installed"], dust_bag_status:["installed"], mop_pad:["installed"], self_wash_base_status:["idle"], auto_empty_status:["idle"],
+    main_brush_left:["83"], main_brush_time_left:["249"], side_brush_left:["74"], side_brush_time_left:["149"], filter_left:["8"], filter_time_left:["12"], sensor_dirty_left:["31"], sensor_dirty_time_left:["9"], wheel_dirty_left:["31"], wheel_dirty_time_left:["0.4"],
+    cleaning_count:["69"], total_cleaned_area:["1477"], total_cleaning_time:["3036"], cleaning_history:["2026-10-08T13:42:43+00:00"], first_cleaning_date:["2026-05-31T11:45:32+00:00"]};
+  const robotEnts = {};
+  Object.entries(sensors).forEach(([k,[v,at]])=>{ set(E("sensor",k), v, {friendly_name:k, ...(at||{})}); robotEnts["sensor."+k]=E("sensor",k); });
+  set(E("binary_sensor","charging_state"), act==="cleaning"?"off":"on"); robotEnts["binary_sensor.charging_state"]=E("binary_sensor","charging_state");
+  const selects = {cleaning_mode:["sweeping_and_mopping",["sweeping","mopping","sweeping_and_mopping","mopping_after_sweeping"]], suction_level:["turbo",["quiet","standard","strong","turbo","full_power"]], mop_pad_humidity:["slightly_dry",["slightly_dry","moist","wet"]], cleaning_route:["standard",["quick","standard","intensive","deep"]], water_temperature:["hot",["normal","mild","warm","hot"]], auto_empty_mode:["high_frequency",["off","standard","high_frequency"]], mop_wash_level:["daily",["water_saving","daily","deep"]], drying_time:["4h",["2h","3h","4h"]], selected_map:["Mappa 1",["Mappa 1"]]};
+  Object.entries(selects).forEach(([k,[v,o]])=>{ set(E("select",k), v, {friendly_name:k, options:o}); robotEnts["select."+k]=E("select",k); });
+  ["dnd","child_lock","carpet_boost","resume_cleaning","obstacle_avoidance","auto_drying","self_clean","customized_cleaning"].forEach((k,i)=>{ set(E("switch",k), i%3===0?"off":"on"); robotEnts["switch."+k]=E("switch",k); });
+  ["start_auto_empty","self_clean","manual_drying","reset_main_brush","reset_side_brush","reset_filter","reset_sensor","reset_wheel"].forEach((k)=>{ set(E("button",k),"unknown"); robotEnts["button."+k]=E("button",k); });
+  set(E("number","volume"),"90"); robotEnts["number.volume"]=E("number","volume");
+  set(E("time","dnd_start"),"22:00:00"); set(E("time","dnd_end"),"08:00:00"); robotEnts["time.dnd_start"]=E("time","dnd_start"); robotEnts["time.dnd_end"]=E("time","dnd_end");
+  set(E("camera","map"),"2026-11-07 07:18:35",{entity_picture:"data:image/svg+xml;utf8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><rect width="300" height="200" fill="#1f2937"/><rect x="20" y="20" width="150" height="160" fill="#60a5fa" opacity=".6"/><rect x="170" y="20" width="110" height="90" fill="#34d399" opacity=".6"/><circle cx="60" cy="150" r="8" fill="#f59e0b"/></svg>')}); robotEnts["camera.map"]=E("camera","map");
+  robots.push({ id:"robot", key:"robot", kind:"robot", type:"aspirapolvere", name:"Robot", entity:"vacuum.d20_ultra", energy_entity:null, start_w:0, stop_w:0, start_delay:0, end_delay:1, min_cycle:0, heat_w:1, maint_cycles:0, alert_minutes:0, notify:false, extras:[], maker:null, maker_device:null, robot_entities:robotEnts });
+  types.aspirapolvere = { label:"Aspirapolvere", icon:"mdi:robot-vacuum", off_label:"Alla base", done_label:"", has_finished:false, notify:false, maint_label:"", phases:["In pulizia"], start_w:0, stop_w:0, start_delay:0, end_delay:1, min_cycle:0, heat_w:1, maint_cycles:0, alert_minutes:0, robot:true };
+}
+const humidistats = [];
+{
+  const mode = params.get("hum");
+  if (mode) {
+    const hv = { on:"78", opening:"74", closing:"52", off:"55", locked:"82", manual:"80", light:"52" }[mode] ?? "55";
+    const fan = ["on","closing","manual","light"].includes(mode) ? "on" : "off";
+    states["sensor.bagno_verde_umidita"] = { entity_id:"sensor.bagno_verde_umidita", state:hv, attributes:{ unit_of_measurement:"%", device_class:"humidity", friendly_name:"Bagno verde umidità" } };
+    states["sensor.bagno_verde_temperatura"] = { entity_id:"sensor.bagno_verde_temperatura", state:"23.4", attributes:{ unit_of_measurement:"°C", device_class:"temperature", friendly_name:"Bagno verde temperatura" } };
+    states["light.bagno_verde"] = { entity_id:"light.bagno_verde", state:"off", attributes:{ friendly_name:"Luce bagno verde" } };
+    states["switch.bagno_verde_ventilatore"] = { entity_id:"switch.bagno_verde_ventilatore", state:fan, attributes:{ friendly_name:"Ventilatore bagno verde" } };
+    const status = { on:{phase:"on",wait_s:2700,on_for_s:900,until:"tempo_massimo"}, opening:{phase:"opening",wait_s:75,on_for_s:null}, closing:{phase:"closing",wait_s:140,on_for_s:600,until:"umidita_bassa"}, off:{phase:"off",wait_s:null,on_for_s:null}, locked:{phase:"locked",wait_s:null,on_for_s:null}, manual:{phase:"on",wait_s:null,on_for_s:60}, light:{phase:"light",wait_s:420,on_for_s:180,until:"timer_luce"} }[mode] ?? {phase:"off",wait_s:null,on_for_s:null};
+    const hum = { enabled: mode !== "manual", on_above:70, on_delay:2, off_below:60, off_delay:3, min_on:5, max_on:60, min_off:0, light_max:10 };
+    humidistats.push({ id:"bagno_verde", key:"bagno_verde", kind:"humidistat", type:"umidostato", name:"Umidostato bagno verde", entity:"sensor.bagno_verde_umidita", fan_entity:"switch.bagno_verde_ventilatore", light_entity:"light.bagno_verde", temp_entity:"sensor.bagno_verde_temperatura", energy_entity:null, start_w:0, stop_w:0, start_delay:0, end_delay:1, min_cycle:0, heat_w:1, maint_cycles:0, alert_minutes:0, notify:false, extras:[], maker:null, maker_device:null, hum, status });
+    types.umidostato = { label:"Umidostato", icon:"mdi:fan", off_label:"Ventilatore spento", done_label:"", has_finished:false, notify:false, maint_label:"", phases:["Ventilazione"], start_w:0, stop_w:0, start_delay:0, end_delay:1, min_cycle:0, heat_w:1, maint_cycles:0, alert_minutes:0, robot:false, humidistat:true, hum:{ enabled:true, on_above:70, on_delay:2, off_below:60, off_delay:3, min_on:5, max_on:60, min_off:0, light_max:10 } };
+  }
+}
+const info = { entry_id:"e1", title:"Elettrodomestici", price_kwh:0.3, price_entity:"", notify_services:["notify.mobile_app_pixel"], types, robots, humidistats, makers:[{maker:"electrolux",label:"Electrolux",device_id:"dev1",name:"Asciugatrice"}], appliances: params.get("empty")==="1"?[]:appliances };
+function history(ids, start, end) {
+  const out = {};
+  ids.forEach((id) => {
+    const rows = []; const n = 200;
+    if (id === "sensor.bagno_verde_umidita") { for (let i=0;i<n;i++){ const f=i/n; const v = 52 + 30*Math.exp(-Math.pow((f-0.55)/0.07,2)) + 28*Math.exp(-Math.pow((f-0.2)/0.05,2)) + 2*Math.sin(i/3); rows.push({s:String(v.toFixed(1)),lu:(start+(end-start)*f)/1000}); } }
+    else if (id === "sensor.bagno_verde_temperatura") { for (let i=0;i<n;i++){ const f=i/n; rows.push({s:String((21 + 3*Math.exp(-Math.pow((f-0.57)/0.1,2)) + 2.5*Math.exp(-Math.pow((f-0.22)/0.07,2)) + Math.sin(i/9)*0.3).toFixed(1)),lu:(start+(end-start)*f)/1000}); } }
+    else if (id === "switch.bagno_verde_ventilatore") { const t=(f)=>(start+(end-start)*f)/1000; rows.push({s:"off",lu:t(0)},{s:"on",lu:t(0.16)},{s:"off",lu:t(0.32)},{s:"on",lu:t(0.5)},{s:"off",lu:t(0.7)}); }
+    else if (id === "light.bagno_verde") { const t=(f)=>(start+(end-start)*f)/1000; rows.push({s:"off",lu:t(0)},{s:"on",lu:t(0.15)},{s:"off",lu:t(0.2)},{s:"on",lu:t(0.5)},{s:"off",lu:t(0.54)}); }
+    else if (id.endsWith("_stato")) { rows.push({s:"spento",lu:start/1000}); rows.push({s:"in_funzione",lu:(start+(end-start)*0.3)/1000}); rows.push({s:"terminato",lu:(start+(end-start)*0.62)/1000}); rows.push({s:"spento",lu:(start+(end-start)*0.8)/1000}); }
+    else for (let i=0;i<n;i++){ const f=i/n; let v=3; if (f>0.3&&f<0.62) v = f>0.36&&f<0.46 ? 2000 : f>0.55 ? 420 : 180+30*Math.sin(i); rows.push({s:String(v),lu:(start+(end-start)*f)/1000}); }
+    out[id]=rows;
+  });
+  return out;
+}
+const series = []; for (let i=89;i>=0;i--){ const d=new Date(now-i*86400000); const c = (i*7)%5===0?0:(i%3)+1; series.push({date:d.toISOString().slice(0,10), kwh:+(c*0.55+ (i%4)*0.07).toFixed(3), eur:+(c*0.165).toFixed(3), cycles:c, sec:c*5400}); }
+const tot = (n) => series.slice(-n).reduce((a,d)=>({kwh:a.kwh+d.kwh,eur:a.eur+d.eur,cycles:a.cycles+d.cycles,sec:a.sec+d.sec}),{kwh:0,eur:0,cycles:0,sec:0});
+const stats = { periods:{oggi:tot(1),ieri:series[88],settimana:tot(4),mese:tot(12),anno:tot(90),ultimi30:tot(30),totale:tot(90)}, series, price_kwh:0.3,
+  summary:{count:20,avg_kwh:0.82,avg_eur:0.25,avg_seconds:6300,median_seconds:6000,min_seconds:2400,max_seconds:9200,max_kwh:1.5},
+  cycles:Array.from({length:12},(_,i)=>({s:iso(now-(i+1)*86400000*1.3),e:iso(now-(i+1)*86400000*1.3+(5400+i*300)*1000),kwh:0.7+i*0.04,eur:0.21+i*0.012,pk:1800+i*20})),
+  maintenance:{count:28,threshold:30,pct:93,due:false} };
+const hass = { states, services:{notify:{mobile_app_pixel:{},casa:{}}, dreame_vacuum:{vacuum_clean_segment:{},vacuum_start_shortcut:{}}}, callService: async(d,sv,data)=>{ console.log('service',d,sv,JSON.stringify(data)); }, callWS: async (m) => {
+  if (m.type==="home_hubcasale/elettrodomestici/info") return info;
+  if (m.type==="home_hubcasale/elettrodomestici/update") return m;
+  if (m.type==="home_hubcasale/elettrodomestici/action") return {ok:true};
+  if (m.type==="home_hubcasale/elettrodomestici/import_history") return {days_written:412, energy_days:640, skipped_days:3, kwh:318.4, cycle_days:8, cycles:11, baseline:187, runtime_days:8};
+  if (m.type==="home_hubcasale/elettrodomestici/stats") { const out={}; appliances.forEach((a)=>{ out[a.key]=stats; }); return out; }
+  if (m.type==="history/history_during_period") return history(m.entity_ids, Date.parse(m.start_time), Date.parse(m.end_time));
+  throw new Error("non gestito "+m.type); } };
+// ha-form finto (nell'editor vero c'è quello di Home Assistant): disegna i campi dello schema e manda value-changed
+if (!customElements.get("ha-form")) customElements.define("ha-form", class extends HTMLElement {
+  set data(v) { this._d = v; this._r(); } set schema(v) { this._s = v; this._r(); } set computeLabel(f) { this._l = f; } set computeHelper(f) { this._h = f; } set hass(v) {}
+  _r() { if (!this._s || !this._d) return; this.innerHTML = this._s.map((f) => { const sel = Object.keys(f.selector)[0]; const lab = this._l ? this._l(f) : f.name; const val = this._d[f.name];
+      const inp = sel === "boolean" ? `<input type="checkbox" data-n="${f.name}" ${val ? "checked" : ""}>` : sel === "number" ? `<input type="number" data-n="${f.name}" value="${val ?? ""}" style="width:70px">` : sel === "select" ? f.selector.select.options.map((o) => `<label style="margin-right:8px"><input type="checkbox" data-n="${f.name}" data-v="${o.value}" ${(val||[]).includes(o.value) ? "checked" : ""}>${o.label}</label>`).join("") : `<input type="text" data-n="${f.name}" value="${val ?? ""}" style="width:90%">`;
+      return `<div style="margin:10px 0;font:14px sans-serif"><div>${lab}</div>${inp}<div style="color:#777;font-size:12px">${this._h ? this._h(f) : ""}</div></div>`; }).join("");
+    this.querySelectorAll("input").forEach((i) => i.addEventListener("change", () => { const v = { ...this._d }; const n = i.dataset.n;
+      if (i.dataset.v) { const set = new Set(v[n] || []); i.checked ? set.add(i.dataset.v) : set.delete(i.dataset.v); v[n] = [...set]; } else v[n] = i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value;
+      this.dispatchEvent(new CustomEvent("value-changed", { detail: { value: v } })); })); } });
+const el = document.createElement("elettrodomestici-card");
+el.setConfig({type:"custom:elettrodomestici-card", header: params.get("header")==="0"?false:undefined, columns: params.get("columns")?Number(params.get("columns")):undefined, color: params.get("colore")||undefined}); el.hass = hass;
+document.getElementById("root").appendChild(el);
+if (params.get("editor") === "1") { const ed = document.createElement("elettrodomestici-card-editor"); ed.hass = hass; ed.setConfig({ type: "custom:elettrodomestici-card", title: "Elettrodomestici", columns: 3 }); ed.style.cssText = "display:block;max-width:520px;margin:16px"; ed.addEventListener("config-changed", (e) => console.log("config-changed", JSON.stringify(e.detail.config))); document.body.appendChild(ed); document.getElementById("root").style.display = "none"; }
+if (params.get("w")) document.getElementById("root").style.width = params.get("w") + "px";
+const op = params.get("open");
+if (op) setTimeout(async ()=>{ await el._open(op, params.get("key")||""); if (params.get("tab")==="consumi") { const d=document.querySelector("elettro-charts-dialog"); d._setTab("consumi"); } if (params.get("import")) { const d=document.querySelector("elettro-settings-dialog"); d._advanced="imp-"+params.get("key"); d._setImp(params.get("key"),{energy:"sensor.presa_lavatrice_energia"}); if (params.get("import")==="run") await d._import(d._list.find(a=>a.id===params.get("key"))); } if (params.get("addtype")) { const d=document.querySelector("elettro-settings-dialog"); d._addType=params.get("addtype"); } }, 600);
+</script></body></html>
