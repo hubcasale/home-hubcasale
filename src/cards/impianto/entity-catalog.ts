@@ -31,6 +31,8 @@ export const ENTITY_GROUPS: EntityGroup[] = [
       { key: "dhw_drop", label: "Calo della fredda nell'ultimo prelievo" },
       { key: "dhw_flow", label: "Portata dell'acqua calda (L/min)" },
       { key: "dhw_power", label: "Potenza dell'acqua calda (kW)" },
+      { key: "dhw_energy_today", label: "Acqua calda di oggi (kWh)" },
+      { key: "dhw_litres_today", label: "Acqua calda di oggi (litri)" },
     ],
   },
   {

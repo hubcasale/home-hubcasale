@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_MODEL, stovePumpRunning, panelColor, panelModel, fmt, pelletStatus, showersFromZones, stoveLook, tempColor, toNumber, sinceText, stufaButton, stufaKey, STUFA_LABEL } from "../src/cards/impianto/plant-logic";
+import { DEFAULT_MODEL, dhwTodayText, stovePumpRunning, panelColor, panelModel, fmt, pelletStatus, showersFromZones, stoveLook, tempColor, toNumber, sinceText, stufaButton, stufaKey, STUFA_LABEL } from "../src/cards/impianto/plant-logic";
 
 test("stato della stufa", () => {
   assert.equal(stoveLook("WORK"), "work");
@@ -123,4 +123,11 @@ test("docce CLESS: una sonda mancante prende la media delle altre, nessuna sonda
   assert.equal(showersFromZones([58.2, 54.0, null, 46.1], m), showersFromZones([58.2, 54.0, 52.8, 46.1], m));
   assert.equal(showersFromZones([null, null, null, null], m), null);
   assert.equal(showersFromZones([40, 40, 40, 40], m), 0);
+});
+
+test("acqua calda di oggi", () => {
+  assert.equal(dhwTodayText(0.522, 22.9), "23 L · 0,52 kWh");
+  assert.equal(dhwTodayText(12.34, null), "12,3 kWh");
+  assert.equal(dhwTodayText(null, 0), "0 L");
+  assert.equal(dhwTodayText(null, null), null);
 });

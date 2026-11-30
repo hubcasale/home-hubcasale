@@ -98,6 +98,17 @@ export function fmt(n: number | null | undefined, decimals = 0): string {
   return n.toLocaleString("it-IT", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+/**
+ * Acqua calda usata oggi, per il riquadro quando non c'e' un prelievo: «23 L · 0,52 kWh», o solo una delle due.
+ * null se non c'e' nessuno dei due contatori.
+ */
+export function dhwTodayText(kwh: number | null, litres: number | null): string | null {
+  const parts: string[] = [];
+  if (litres !== null) parts.push(`${fmt(litres, 0)} L`);
+  if (kwh !== null) parts.push(`${fmt(kwh, kwh < 10 ? 2 : 1)} kWh`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
 /** Numero da uno stato testuale di entità; null se non numerico. */
 export function toNumber(state: string | undefined | null): number | null {
   if (state === undefined || state === null || state === "" || state === "unknown" || state === "unavailable") return null;

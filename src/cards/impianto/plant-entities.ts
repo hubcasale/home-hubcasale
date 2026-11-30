@@ -76,6 +76,9 @@ export interface PlantEntities {
   /** portata (L/min, solo durante il prelievo) e potenza (kW) dell'acqua calda, da ha-packages/acqua_calda_consumi.yaml */
   dhw_flow: string;
   dhw_power: string;
+  /** acqua calda di oggi (contatori giornalieri degli helper «Integrale»): kWh e litri, mostrati quando non c'e' un prelievo */
+  dhw_energy_today: string;
+  dhw_litres_today: string;
   /** il termostato del riscaldamento (modalita', con soglia e attesa del puffer) e il suo "sta scaldando" */
   thermo_mode: string;
   heat_call: string;
@@ -160,6 +163,8 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   dhw_drop: "sensor.locale_caldaia_centralina_caldaia_acqua_calda_calo_ultimo_prelievo",
   dhw_flow: "sensor.acqua_calda_portata",
   dhw_power: "sensor.acqua_calda_potenza",
+  dhw_energy_today: "sensor.acqua_calda_energia_oggi",
+  dhw_litres_today: "sensor.acqua_calda_litri_oggi",
   thermo_mode: "sensor.termostato_riscaldamento_modalita",
   heat_call: "binary_sensor.termostato_riscaldamento_sta_scaldando",
   gti_station: "sensor.solare_termico_irraggiamento_sul_piano",

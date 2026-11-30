@@ -27,7 +27,7 @@ import { DEFAULT_ENTITIES, type PlantEntities } from "./plant-entities";
 import { summarize, type SummaryLine } from "./summary-logic";
 import { tintColor } from "./color-logic";
 import { CLESS_MASK, CLESS_RENDER } from "./cless-render";
-import { DEFAULT_MODEL, SEASON_LABEL, seasonKey, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
+import { DEFAULT_MODEL, SEASON_LABEL, seasonKey, dhwTodayText, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
 
 const CARD_TAG = "impianto-overview-card";
 
@@ -396,6 +396,7 @@ export class ImpiantoOverviewCard extends LitElement {
           minProbe: integOut, genProbe: integIn, boilerProbe: this._n(e.puffer),
           threshold: toNumber(thermo.puffer_soglia as string | null | undefined), waiting: thermo.puffer_in_attesa === true, showers,
           solarKw, heatingKw: this._n(e.heating_power), dhwKw: this._n(e.dhw_power),
+          dhwDraw: this._yes(e.dhw_draw) === true, dhwKwhToday: this._n(e.dhw_energy_today), dhwLitresToday: this._n(e.dhw_litres_today),
         })}
 
         <!-- sonde -->
@@ -486,6 +487,10 @@ export class ImpiantoOverviewCard extends LitElement {
     solarKw: number | null;
     heatingKw: number | null;
     dhwKw: number | null;
+    /** prelievo di acqua calda in corso, e acqua calda di oggi (kWh, litri) da mostrare quando non c'e' prelievo */
+    dhwDraw: boolean;
+    dhwKwhToday: number | null;
+    dhwLitresToday: number | null;
   }) {
     const water = "M195 112 H477 A95 95 0 0 1 572 207 V1395 A95 95 0 0 1 477 1490 H195 A95 95 0 0 1 100 1395 V207 A95 95 0 0 1 195 112 Z";
     const silhouette =
@@ -558,7 +563,7 @@ export class ImpiantoOverviewCard extends LitElement {
       <!-- potenze: solare (entra nell'accumulo), riscaldamento (esce verso i termosifoni) e acqua calda (esce dalla serpentina sanitaria) -->
       ${this._kwBox(156, "Solare", o.solarKw, "#22c55e", "sun")}
       ${this._kwBox(200, "Riscaldamento", o.heatingKw, "#ef4444", "hi")}
-      ${this._kwBox(244, "Acqua calda", o.dhwKw, "#f59e0b", "eta")}
+      ${this._dhwBox(244, o)}
 
       <!-- compensatore: le sonde dei pozzetti b e c (quelle che mancano non compaiono) -->
       ${this._clessProbe("b", o.minProbe, 400, 304, 441)}
@@ -594,6 +599,19 @@ export class ImpiantoOverviewCard extends LitElement {
       <rect x="491" y=${y} width="136" height="40" rx="14" class="card ${cls}" />
       <text x="505" y=${y + 16} class="t2" font-size="12">${label}</text>
       <text x="613" y=${y + 34} class="b" font-size="18" text-anchor="end" fill=${color}>${kw === null ? "–" : `${fmt(kw, 1)} kW`}</text>`;
+  }
+
+  /**
+   * Riquadro dell'acqua calda: durante un prelievo la potenza (kW); altrimenti, al posto di uno 0, quanta acqua calda
+   * si e' usata oggi (litri e kWh). Senza i contatori di oggi resta la potenza.
+   */
+  private _dhwBox(y: number, o: { dhwKw: number | null; dhwDraw: boolean; dhwKwhToday: number | null; dhwLitresToday: number | null }) {
+    const today = dhwTodayText(o.dhwKwhToday, o.dhwLitresToday);
+    if (o.dhwDraw || (o.dhwKw !== null && o.dhwKw > 0) || today === null) return this._kwBox(y, "Acqua calda", o.dhwKw, "#f59e0b", "eta");
+    return svg`
+      <rect x="491" y=${y} width="136" height="40" rx="14" class="card eta" />
+      <text x="505" y=${y + 16} class="t2" font-size="12">Acqua calda oggi</text>
+      <text x="613" y=${y + 34} class="b" font-size="15" text-anchor="end" fill="#f59e0b">${today}</text>`;
   }
 
   /**
