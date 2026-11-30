@@ -11,6 +11,30 @@ import { startWatcher } from "./cards/videocitofono/overlay";
  */
 export const CARDS: LazyCard[] = [
   {
+    tag: "impianto-overview-card",
+    module: "riscaldamento",
+    name: "Impianto: accumulo CLESS e caldaia",
+    description: "Accumulo CLESS con le temperature delle sonde, docce stimate, pannello solare e caldaia a pellet con i dati principali.",
+    size: 12,
+    load: () => import("./cards/impianto/plant-card").then((m) => m.ImpiantoOverviewCard),
+  },
+  {
+    tag: "impianto-rooms-card",
+    module: "riscaldamento",
+    name: "Stanze: temperatura e umidità",
+    description: "Temperatura e umidità di ogni stanza in colonne affiancate, con l'obiettivo del termostato e i grafici al tocco.",
+    size: 4,
+    load: () => import("./cards/impianto/rooms-card").then((m) => m.ImpiantoRoomsCard),
+  },
+  {
+    tag: "caldaia-schedule-card",
+    module: "riscaldamento",
+    name: "Caldaia: programmazione settimanale",
+    description: "4 programmi, giorni, orari e temperature, vista settimanale, avviso di sovrapposizione e preset.",
+    size: 8,
+    load: () => import("./cards/impianto/schedule-card").then((m) => m.CaldaiaScheduleCard),
+  },
+  {
     tag: "stufa-pellet-card",
     module: "riscaldamento",
     name: "Stufa a pellet",

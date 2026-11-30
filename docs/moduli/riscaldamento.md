@@ -1,6 +1,6 @@
 # Modulo Riscaldamento (Impianto riscaldamento)
 
-> Questo modulo fa parte di **[Home Hubcasale](../../README.md)** e arriva dall'integrazione `impianto_riscaldamento` (repository `impianto-riscaldamento`).
+> Questo modulo fa parte di **[Home Hubcasale](../../README.md)** e arriva dall'integrazione `impianto_riscaldamento` (repository `impianto-riscaldamento`). Il modulo comprende anche le schede dell'impianto (accumulo CLESS e caldaia, programmazione della caldaia, stanze): vedi la [guida delle schede](impianto-schede.md).
 
 Un'unica integrazione per Home Assistant che raccoglie le parti "intelligenti" dell'impianto di riscaldamento di casa:
 

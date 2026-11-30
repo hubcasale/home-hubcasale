@@ -2,7 +2,7 @@
 
 Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si accendono e si spengono: luci, elettrodomestici, meteo, energia, riscaldamento, caldaia Micronova e schede varie. Un solo aggiornamento da HACS, un solo file JS per tutte le schede, un pannello comune per i moduli e le preferenze.
 
-> **Stato:** v0.7.0. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Elettrodomestici**, **Meteo** (Weather Hubcasale), **Energia** (Consumi elettrici) e **Riscaldamento** (stufa a pellet e termostato). Tutti tranne Schede hanno il trasloco automatico dalle vecchie integrazioni. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
+> **Stato:** v0.8.0. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Elettrodomestici**, **Meteo** (Weather Hubcasale), **Energia** (Consumi elettrici) e **Riscaldamento** (stufa a pellet, termostato e le schede dell'impianto). Tutti tranne Schede hanno il trasloco automatico dalle vecchie integrazioni. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
 
 ## Come funziona
 
@@ -20,7 +20,7 @@ Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si 
 | Elettrodomestici | ✅ | `elettrodomestici` ([guida e trasloco](docs/moduli/elettrodomestici.md)) |
 | Meteo | ✅ | `weather-hubcasale-card` ([guida e trasloco](docs/moduli/meteo.md)) |
 | Energia | ✅ | `consumi-elettrici` ([guida e trasloco](docs/moduli/energia.md)) |
-| Riscaldamento | ✅ stufa e termostato ([guida e trasloco](docs/moduli/riscaldamento.md)); le schede dell'impianto arrivano dopo | `impianto-riscaldamento`, poi `impianto-riscaldamento-dashboard` |
+| Riscaldamento | ✅ stufa e termostato ([guida e trasloco](docs/moduli/riscaldamento.md)), schede dell'impianto ([guida](docs/moduli/impianto-schede.md)) | `impianto-riscaldamento`, schede di `impianto-riscaldamento-dashboard` |
 | Caldaia Micronova | in arrivo | `home_assistant_micronova_agua_iot_hubcasale` |
 | Schede | ✅ | `ev-charge-flow-card` ([guida](docs/schede/ev-charge-flow-card.md)), `videocitofono-card` ([guida](docs/schede/videocitofono-card.md)) |
 
@@ -34,7 +34,7 @@ Dopo un aggiornamento, sul tablet con Fully Kiosk svuota la cache.
 
 ## Passare alle schede di Home Hubcasale
 
-Per ogni scheda che arriva da un vecchio repository (oggi `ev-charge-flow-card` e `videocitofono-card`):
+Per ogni scheda che arriva da un vecchio repository (`ev-charge-flow-card`, `videocitofono-card`, le schede di `impianto-riscaldamento-dashboard`):
 
 1. *Impostazioni → Dashboard → ⋮ → Risorse*: togli la risorsa della vecchia scheda. Se era installata da HACS, rimuovila anche da HACS.
 2. Nel pannello *Home Hubcasale* accendi il modulo **Schede**.

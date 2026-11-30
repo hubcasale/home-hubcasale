@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Banco di prova - impianto riscaldamento dashboard</title>
+<!--
+  Pagina per provare le schede nel browser senza Home Assistant:
+    npm run build:dev    poi apri dev/index.html nel browser (anche da file, senza server)
+  Parametri: ?tema=chiaro|scuro  ?stato=WORK|START|ECO%20STOP|STAND%20BY  ?larghezza=380  ?layout=split&stanze=1[&bagno_verde=1] (scheda Stanze accanto al termostato)  ?colore=deep-orange (colore proprio della scheda)
+-->
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: Roboto, Helvetica, Arial, sans-serif; background: var(--lovelace-background, #fafafa); color: var(--primary-text-color); }
+  body.chiaro {
+    --primary-text-color: #212121; --secondary-text-color: #727272; --card-background-color: #ffffff;
+    --secondary-background-color: #e5e5e5; --divider-color: rgba(0,0,0,.12); --primary-color: #03a9f4;
+    --text-primary-color: #fff; --success-color: #43a047; --warning-color: #ffa600; --error-color: #db4437; --lovelace-background: #fafafa;
+  }
+  body.scuro {
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --card-background-color: #1c1c1c;
+    --secondary-background-color: #282828; --divider-color: rgba(225,225,225,.12); --primary-color: #03a9f4;
+    --text-primary-color: #fff; --success-color: #43a047; --warning-color: #ffa600; --error-color: #db4437; --lovelace-background: #111111;
+  }
+  .page { max-width: 1200px; margin: 0 auto; padding: 12px; display: grid; gap: 14px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+  .bar button, .bar select { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); cursor: pointer; }
+  ha-card { display: block; background: var(--card-background-color); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  ha-icon { display: inline-block; width: 18px; text-align: center; }
+  pre { font-size: 12px; background: var(--card-background-color); padding: 8px; border-radius: 8px; max-height: 160px; overflow: auto; margin: 0; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="bar">
+    <b>Banco di prova</b>
+    <button id="t">Tema chiaro/scuro</button>
+    <select id="stato">
+      <option>WORK</option><option>START</option><option>WAIT</option><option>ECO STOP</option><option>STAND BY</option><option>OFF</option>
+    </select>
+    <span id="info"></span>
+  </div>
+  <div id="cards"></div>
+  <pre id="log">Chiamate ai servizi:\n</pre>
+</div>
+
+<!-- le schede (anche stufa e termostato) arrivano dal caricatore di Home Hubcasale, modulo Riscaldamento -->
+<script type="module" src="build/home-hubcasale.js?m=riscaldamento"></script>
+<script type="module">
+
+const q = new URLSearchParams(location.search);
+document.body.classList.add(q.get("tema") === "chiaro" ? "chiaro" : "scuro");
+if (q.get("larghezza")) document.querySelector(".page").style.maxWidth = q.get("larghezza") + "px";
+
+// ha-card minimale (in Home Assistant esiste già)
+if (!customElements.get("ha-card")) customElements.define("ha-card", class extends HTMLElement {});
+if (!customElements.get("ha-icon")) customElements.define("ha-icon", class extends HTMLElement {
+  set icon(v) { this.textContent = ({"mdi:calendar-week":"📅","mdi:briefcase-outline":"💼","mdi:home-heart":"🏠","mdi:palm-tree":"🌴"})[v] || "•"; }
+});
+
+const now = new Date().toISOString();
+const S = {};
+const set = (id, state, attributes = {}) => (S[id] = { entity_id: id, state: String(state), last_changed: now, attributes });
+
+// accumulo CLESS: sonde S3 (alto) e S2 (basso), modello delle docce
+set("sensor.boiler_solare_alto_stimato", parseFloat(q.get("alto") || "55.6"), { unit_of_measurement: "°C" });
+set("sensor.boiler_solare_basso_stimato", parseFloat(q.get("basso") || "23.1"), { unit_of_measurement: "°C" });
+set("input_number.boiler_solare_volume", 190);
+set("input_number.boiler_solare_peso_alto", 50);
+set("input_number.boiler_solare_t_rete", 15);
+set("sensor.solare_termico_potenza", 0.81, { unit_of_measurement: "kW" });
+set("sensor.solare_termico_t_collettore_stimata", (q.get("pannello") === "sereno" ? 64 : 41.6), { unit_of_measurement: "°C" });
+// stanze (sensori MQTT) e termostato: ?stanze=1 le attiva, ?bagno_verde=1 simula anche il sensore del bagno verde
+if (q.get("stanze")) {
+  const R = { soggiorno: [22.3, 57], cucina: [22.2, 58], camera_matrimoniale: [20.4, 63], camera_matilde: [20.8, 59], camera_camilla: [20.9, 58], bagno_blu: [20.6, 74] };
+  if (q.get("bagno_verde")) R.bagno_verde = [19.6, 66];
+  for (const [k, [t, h]] of Object.entries(R)) {
+    set("sensor.sensore_" + k + "_temperature", t, { unit_of_measurement: "°C", device_class: "temperature" });
+    set("sensor.sensore_" + k + "_humidity", h, { unit_of_measurement: "%", device_class: "humidity" });
+  }
+  set("climate.termostato", "heat", { temperature: 20.5, current_temperature: 19.4 });
+  if (!customElements.get("termostato-card")) customElements.define("termostato-card", class extends HTMLElement {
+    setConfig() {} set hass(v) {}
+    connectedCallback() { this.innerHTML = '<div style="height:372px;border:1px solid var(--divider-color);border-radius:20px;background:var(--secondary-background-color);display:grid;place-items:center;color:var(--secondary-text-color);font:14px Roboto,sans-serif">Termostato (segnaposto)</div>'; }
+  });
+}
+// caldaia
+set("sensor.casale_stato", q.get("stato") || "WORK");
+set("sensor.casale_temperatura_acqua", 56);
+set("sensor.casale_temperatura_boiler", 61);
+set("sensor.puffer_temperatura_effettiva", 61, { unit_of_measurement: "°C", fonte: q.get("puffer") === "stima" ? "sonda ingresso" : "caldaia", affidabile: true });
+set("sensor.casale_temperatura_fumi", 55);
+set("sensor.casale_temperatura_fiamma", 53);
+set("sensor.casale_potenza_reale", 100);
+set("sensor.casale_pressione_acqua", 1.2);
+set("sensor.casale_pressione_braciere", 0.9);
+set("sensor.casale_estrattore_fumi", 0);
+set("sensor.casale_pompa_acqua", q.get("pompa") || "OFF");
+set("input_number.boiler_solare_t_minima_zona", 47, { min: 30, max: 60, step: 1, unit_of_measurement: "°C" });
+set("input_boolean.impianto_cless_avviso_spenta", "on");
+set("input_number.impianto_cless_spenta_minuti", 20, { min: 5, max: 240, step: 5, unit_of_measurement: "min" });
+// gestione dall'accumulo (ha-packages/caldaia_accumulo.yaml)
+set("input_boolean.caldaia_accumulo_attivo", q.get("accumulo") === "off" ? "off" : "on");
+set("input_number.caldaia_accumulo_t_spegni", 55, { min: 40, max: 75, step: 1, unit_of_measurement: "°C" });
+set("input_number.caldaia_accumulo_t_accendi", 53, { min: 35, max: 70, step: 1, unit_of_measurement: "°C" });
+set("sensor.casale_allarme", q.get("allarme") || "____");
+if (q.get("ripristino")) { set("input_boolean.caldaia_ripristino_in_attesa", "on"); set("script.caldaia_ripristina_dopo_allarme", "off"); }
+set("number.casale_setpoint_boiler", 45, { min: 45, max: 70, step: 1, unit_of_measurement: "°C" });
+set("climate.casale_acqua", "heat", { temperature: 65, min_temp: 50, max_temp: 75, target_temp_step: 1 });
+set("sensor.caldaia_accensioni_oggi", 6);
+set("sensor.caldaia_accensioni_ieri", 7);
+set("sensor.caldaia_stand_by_oggi", 0);
+set("sensor.caldaia_ore_in_lavoro_oggi", 2.4);
+set("binary_sensor.caldaia_richiesta_riscaldamento", "off");
+// pompa del collettore solare (?pompe=ferme|collettore)
+const pompe = q.get("pompe") || "ferme";
+set("binary_sensor.caldaia_pompa_collettore_attiva", pompe === "collettore" || q.get("pannello") === "attiva" ? "on" : "off");
+set("sensor.garage_centralina_solare_pompe_potenza", pompe === "collettore" ? 32.2 : 1.1, { unit_of_measurement: "W" });
+// pellet (?pellet=ok|riserva|vuoto|aperto)
+const pel = q.get("pellet") || "ok";
+set("binary_sensor.casale_riserva_legna", pel === "riserva" ? "on" : "off");
+set("binary_sensor.garage_casale_pellet_vuoto", pel === "vuoto" ? "on" : "off");
+set("binary_sensor.garage_casale_serbatoio_pellet_aperto", pel === "aperto" ? "on" : "off");
+// pannello solare e serpentine (?pannello=attiva|ferma|sereno)
+const pan = q.get("pannello") || "ferma";
+set("sensor.termosifoni_potenza", 3.4, { unit_of_measurement: "kW" });
+set("sensor.solare_collettore", pan === "attiva" ? 46.4 : 13.2, { unit_of_measurement: "°C" });
+set("sensor.solare_termico_solare_serpentina_ingresso", pan === "attiva" ? 33.5 : 24.7, { unit_of_measurement: "°C" });
+set("sensor.solare_termico_solare_serpentina_uscita", pan === "attiva" ? 21.9 : 25.1, { unit_of_measurement: "°C" });
+set("sensor.locale_caldaia_solare_termico_puffer_generatore", 50.9, { unit_of_measurement: "°C" });
+set("sensor.locale_caldaia_solare_termico_puffer_minima_riscaldamento", parseFloat(q.get("minima") || "55.9"), { unit_of_measurement: "°C" });
+set("sensor.termostato_riscaldamento_modalita", "manuale", { puffer_soglia: 40, puffer_in_attesa: q.get("attesa") === "1" });
+set("binary_sensor.termostato_riscaldamento_sta_scaldando", q.get("riscaldamento") === "1" ? "on" : "off");
+set("sensor.solare_pannello_massima_prevista", pan === "sereno" ? 72 : 58, { unit_of_measurement: "°C" });
+set("sensor.solare_pannello_massima_oggi", pan === "sereno" ? 61 : 42, { unit_of_measurement: "°C" });
+// consumo di pellet (stima)
+set("sensor.caldaia_pellet_oggi", 12.4, { unit_of_measurement: "kg" });
+set("sensor.caldaia_pellet_settimana", 63.8, { unit_of_measurement: "kg" });
+set("sensor.caldaia_pellet_mese", 211, { unit_of_measurement: "kg" });
+// preferenze (finestra aperta con ?impostazioni=1)
+const nb = (id, v, extra = {}) => set(id, v, { min: 0, max: 100, step: 1, ...extra });
+nb("input_number.caldaia_pellet_kg_h_min", 1.63, { min: 0.5, max: 5, step: 0.01, unit_of_measurement: "kg/h" });
+nb("input_number.caldaia_pellet_kg_h_max", 5.6, { min: 1, max: 10, step: 0.01, unit_of_measurement: "kg/h" });
+nb("input_number.caldaia_pellet_kg_h_mantenimento", 0.2, { min: 0, max: 1, step: 0.05, unit_of_measurement: "kg/h" });
+nb("input_number.caldaia_pellet_g_accensione", 200, { min: 0, max: 500, step: 10, unit_of_measurement: "g" });
+nb("input_number.caldaia_pellet_fattore", 1, { min: 0.5, max: 2, step: 0.01 });
+nb("input_number.caldaia_assenza_t_esterna_min", 5, { min: -10, max: 15, step: 1, unit_of_measurement: "°C" });
+nb("input_number.solare_termico_k", 0.078, { min: 0.01, max: 0.3, step: 0.001, unit_of_measurement: "K·m²/W" });
+nb("input_number.solare_termico_tau", 120, { min: 1, max: 360, step: 5, unit_of_measurement: "min" });
+nb("input_number.solare_termico_inclinazione", 22, { min: 0, max: 90, step: 1, unit_of_measurement: "°" });
+nb("input_number.solare_termico_orientamento", 270, { min: 0, max: 360, step: 1, unit_of_measurement: "°" });
+nb("input_number.solare_fattore_stazione", 1.6, { min: 1, max: 3, step: 0.01 });
+nb("input_number.solare_pannello_fattore_sereno", 1, { min: 0.5, max: 1.5, step: 0.01 });
+set("input_boolean.solare_orizzonte_attivo", "on");
+// serbatoio del pellet (?kg=105 chili rimasti)
+set("sensor.caldaia_pellet_stimato_totale", 62.3, { unit_of_measurement: "kg" });
+set("input_number.caldaia_pellet_totale_riferimento", 59.27, { min: 0, max: 100000, step: 0.01 });
+set("input_number.caldaia_pellet_kg_riferimento", (parseFloat(q.get("kg") || "108") ) + 3.03, { min: 0, max: 130, step: 0.1 });
+set("input_number.caldaia_pellet_sacco_kg", 15, { min: 5, max: 25, step: 1 });
+set("sensor.solare_termico_irraggiamento_sul_piano", 420, { unit_of_measurement: "W/m²" });
+set("sensor.open_meteo_irraggiamento_previsto_sul_piano", 380, { unit_of_measurement: "W/m²" });
+set("sensor.open_meteo_irraggiamento_osservato_dal_satellite", 400, { unit_of_measurement: "W/m²" });
+set("sensor.open_meteo_nuvolosita", 55, { unit_of_measurement: "%" });
+set("sensor.esterno_e_garage_stazione_meteo_sqm_irraggiamento_solare_stimato", 300, { unit_of_measurement: "W/m²" });
+set("sensor.irraggiamento_stazione_corretto", 480, { unit_of_measurement: "W/m²" });
+set("sensor.allsky_irraggiamento_stimato", 520, { unit_of_measurement: "W/m²" });
+set("sensor.allsky_copertura_equivalente", 35, { unit_of_measurement: "%" });
+// presenza e spegnimento per assenza (?assenza=on per simulare la casa vuota da 25 minuti)
+set("binary_sensor.caldaia_nessuno_in_casa", q.get("assenza") === "on" ? "on" : "off");
+S["binary_sensor.caldaia_nessuno_in_casa"].last_changed = new Date(Date.now() - 25 * 60000).toISOString();
+set("binary_sensor.caldaia_programma_attivo_ora", "on");
+set("input_boolean.caldaia_assenza_attiva", "on");
+set("input_boolean.caldaia_assenza_ha_spento", "off");
+set("input_boolean.caldaia_assenza_ospiti", "off");
+set("input_number.caldaia_assenza_minuti", 60);
+// programmazione (dati reali del 4 ottobre 2026; P3 volutamente sovrapposto a P1 il lunedì per vedere l'avviso)
+set("switch.casale_cronotermostato_settimanale", "on");
+const slugs = ["lunedi","martedi","mercoledi","giovedi","venerdi","sabato","domenica"];
+const P = [
+  ["05:30:00","08:00:00",[0,1,2,3,4,5]],
+  ["12:00:00","00:00:00",[]],
+  ["07:00:00","09:30:00",[0]],
+  ["12:00:00","00:00:00",[]],
+];
+P.forEach(([on, off, days], i) => {
+  const n = i + 1;
+  set(`time.casale_crono_p${n}_accensione`, on);
+  set(`time.casale_crono_p${n}_spegnimento`, off);
+  set(`number.casale_crono_p${n}_setpoint_boiler`, 45, { min: 45, max: 70, step: 1 });
+  set(`number.casale_crono_p${n}_setpoint_acqua`, 65, { min: 50, max: 75, step: 1 });
+  slugs.forEach((s, d) => set(`switch.casale_crono_p${n}_${s}`, days.includes(d) ? "on" : "off"));
+});
+
+// termostato ambiente (?termostato=programma|manuale|timer|spento|fuori_programma; serve il bundle di ../termostato-riscaldamento e un server sulla cartella PROGRAMMAZIONE)
+const tmode = q.get("termostato");
+let tinfo = null;
+if (tmode) {
+  const idle = tmode === "spento";
+  const target = idle ? 5 : tmode === "fuori_programma" ? 22.5 : tmode === "timer" ? 21.5 : 20.5;
+  const in72 = new Date(Date.now() + 72 * 60000).toISOString(), in95 = new Date(Date.now() + 95 * 60000).toISOString();
+  const sched = { enabled: tmode === "programma" || tmode === "fuori_programma", slots: [{ days: [0,1,2,3,4], start: "06:30", end: "08:30", temp: 21 }, { days: [0,1,2,3,4], start: "17:00", end: "22:00", temp: 20.5 }] };
+  tinfo = { entry_id: "t1", title: "Termostato ambiente", mode: tmode, available: true, hvac_mode: "heat", hvac_action: idle ? "idle" : "heating", target, current: 19.4, expected: null,
+    sources: { climate: "climate.termostato", temperature_sensor: null, away_entity: "binary_sensor.caldaia_nessuno_in_casa", guests_entity: null },
+    settings: { antigelo: 5, min_target: 10, max_target: 23, default_target: 20.5, timer_max_hours: 6, frost_keep_heat: true, away_setback: true, away_minutes: 30, notify_enabled: true, notify_service: "notify.alexa_media", notify_targets: [] },
+    schedule: sched, timer_until: tmode === "timer" ? in72 : null, timer_temp: tmode === "timer" ? 21.5 : null,
+    next_event: sched.enabled ? { kind: "set", time: in95, temp: 20.5 } : null, away_applied: false, last_action: null, entities: { modo: "sensor.termostato_modo" } };
+  set("climate.termostato", "heat", { temperature: target, current_temperature: 19.4, hvac_action: tinfo.hvac_action });
+  set("sensor.termostato_modo", tmode, { programmazione_attiva: sched.enabled, timer_fino: tinfo.timer_until, temperatura_timer: tinfo.timer_temp, prossima_azione: sched.enabled ? "riscaldamento" : null, prossimo_evento: sched.enabled ? in95 : null, prossima_temperatura: 20.5, assenza_attiva: false });
+  set("media_player.soggiorno", "idle", { friendly_name: "Soggiorno" });
+  set("media_player.cucina", "idle", { friendly_name: "Cucina" });
+}
+// stufa a pellet (?stufa=accesa|spenta|accensione|spegnimento|non_disponibile; serve il bundle di ../stufa-pellet-monitor e un server sulla cartella PROGRAMMAZIONE)
+const sm = q.get("stufa");
+let sinfo = null;
+if (sm) {
+  const pot = { accesa: 128.2, spenta: 1.2, accensione: 312, spegnimento: 127.4, non_disponibile: null }[sm];
+  const da = new Date(Date.now() - (sm === "accesa" ? 95 : 7) * 60000).toISOString();
+  const next = new Date(Date.now() + 95 * 60000).toISOString();
+  sinfo = { entry_id: "s1", title: "Stufa a pellet", state: sm, power: pot, since: da, sources: { power_sensor: "sensor.presa_power", switch: "switch.stufa", plug: "switch.presa", energy_sensor: null },
+    settings: { off_below: 5, ignition_above: 250, shutdown_min: 126, shutdown_max: 129, shutdown_needs_switch_off: true, confirm_seconds: 10, grace_seconds: 15, restore_delay_seconds: 30, sync_switch_on: true, sync_switch_off: true, notify_events: true, notify_sensor_problem: true, notify_service: "", tile_color: "arancio", show_switch_button: true },
+    schedule: { enabled: true, slots: [{ days: [0,1,2,3,4], start: "06:30", end: "08:30" }] }, mode: sm === "accesa" ? "programma" : "manuale", timer_until: null,
+    next_event: { kind: "off", time: next }, last_action: null, entities: { modo: "sensor.stufa_modo", stato: "sensor.stufa_stato", accensioni_oggi: "sensor.acc", ore_in_funzione_oggi: "sensor.ore" } };
+  set("sensor.stufa_stato", sm, { potenza: pot, da, interruttore: sm === "spenta" ? "spento" : "acceso", presa: "accesa", azioni_bloccate: sm === "non_disponibile" });
+  set("sensor.stufa_modo", sinfo.mode, { programmazione_attiva: true, timer_fino: null, prossima_azione: "spegnimento", prossimo_evento: next });
+  set("sensor.acc", 2); set("sensor.ore", 3.4);
+  set("sensor.presa_power", pot === null ? "unavailable" : pot);
+  set("switch.stufa", sm === "spenta" ? "off" : "on");
+  set("switch.presa", "on");
+}
+// ?sezioni=boiler,caldaia,stufa,termostato: le sezioni mostrate (chiave `show` della scheda); ?stanze=0 nasconde le stanze
+const log = document.getElementById("log");
+const cards = [];
+function push() { cards.forEach((c) => (c.hass = hass)); }
+// storico finto del pellet: 95 giorni di consumo, con caricamenti e letture del livello negli ultimi 12 giorni
+// (?pellet_grafici=1 apre la finestra dei grafici, ?periodo=24h|3d|7d|14d|30d|90d sceglie il periodo)
+const PEL = (() => {
+  const STEP = 300000, now = Math.floor(Date.now() / STEP) * STEP, n = 95 * 288;
+  const t0 = now - n * STEP;
+  // caricamenti vecchi (solo per avere un andamento sensato nelle statistiche) e, negli ultimi 12 giorni, quelli veri
+  const ev = [[84, 12, "add", 90], [70, 12, "add", 75], [56, 12, "add", 75], [42, 12, "add", 75], [28, 12, "add", 75], [20, 12, "add", 75],
+              [10, 10.5, "add", 15], [7, 18, "set", -2.6], [4, 9.2, "add", 30], [1, 20, "set", 1.4]].map(([d, h, k, v]) => ({ t: now - d * 86400000 + (h - 12) * 3600000, k, v }));
+  const rem = [], tot = [];
+  let total = 500, refKg = 30, refTot = 500;
+  for (let i = 0; i <= n; i++) {
+    const t = t0 + i * STEP, hr = new Date(t).getHours() + new Date(t).getMinutes() / 60, dayN = Math.floor(t / 86400000);
+    const perDay = 4 + 3 * (0.5 + 0.5 * Math.sin(dayN * 1.7)); // 4-7 kg al giorno
+    const w = hr >= 6 && hr < 9 ? 3 : hr >= 17 && hr < 23 ? 2 : 0.35; // piu' consumo mattina e sera
+    total += (perDay * w) / (3 * 3 + 2 * 6 + 0.35 * 15) / 12;
+    for (const e of ev) if (e.t >= t && e.t < t + STEP) { const est = refKg - (total - refTot); refKg = Math.min(120, est + e.v); refTot = total; }
+    tot.push([t, Math.round(total * 100) / 100]);
+    rem.push([t, Math.max(0, Math.round((refKg - (total - refTot)) * 10) / 10)]);
+  }
+  return { rem, tot, now, t0 };
+})();
+set("sensor.caldaia_pellet_serbatoio", PEL.rem[PEL.rem.length - 1][1], { unit_of_measurement: "kg" });
+// acqua calda sanitaria (sonde sui tubi della centralina); prelievi finti: alle 7:10 (4 min), 13:30 (1 min), 21:00 (6 min) di ogni giorno
+set("sensor.locale_caldaia_centralina_caldaia_acs_miscelata", 34.7, { unit_of_measurement: "°C" });
+set("sensor.locale_caldaia_centralina_caldaia_acs_fredda", 16.8, { unit_of_measurement: "°C" });
+set("sensor.acqua_calda_portata", 0, { unit_of_measurement: "L/min" });
+set("sensor.acqua_calda_potenza", 12.4, { unit_of_measurement: "kW" });
+set("binary_sensor.locale_caldaia_centralina_caldaia_acqua_calda_prelievo", "off", {});
+set("sensor.locale_caldaia_centralina_caldaia_acqua_calda_calo_ultimo_prelievo", 8.4, { unit_of_measurement: "°C" });
+const DRAWS = [[7 * 60 + 10, 4], [13 * 60 + 30, 1], [21 * 60, 6]];
+const inDraw = (t) => { const d = new Date(t), m = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; return DRAWS.find(([a, l]) => m >= a && m < a + l); };
+const hass = {
+  states: S,
+  // storico finto per la finestra dei grafici: curve plausibili ogni 5 minuti
+  async callWS(msg) {
+    if (msg.type === "stufa_pellet/info") return sinfo;
+    if (msg.type && msg.type.startsWith("termostato_riscaldamento/")) return msg.type.endsWith("/info") ? tinfo : { ok: true };
+    if (msg.type === "recorder/statistics_during_period") {
+      const a = Date.parse(msg.start_time), z = Date.parse(msg.end_time), out = {};
+      for (const id of msg.statistic_ids) {
+        const src = id.endsWith("serbatoio") ? PEL.rem : id.endsWith("stimato_totale") ? PEL.tot : null;
+        if (!src) continue;
+        const rows = [];
+        for (let h = Math.ceil(a / 3600000) * 3600000; h + 3600000 <= z; h += 3600000) {
+          const inh = src.filter(([t]) => t >= h && t < h + 3600000);
+          if (!inh.length) continue;
+          rows.push({ start: h, end: h + 3600000, mean: inh.reduce((x, [, v]) => x + v, 0) / inh.length, state: inh[inh.length - 1][1] });
+        }
+        out[id] = rows;
+      }
+      return out;
+    }
+    if (msg.type === "history/history_during_period" && msg.entity_ids.some((e) => e.endsWith("pellet_serbatoio") || e.endsWith("pellet_stimato_totale"))) {
+      const purge = PEL.now - 12 * 86400000, a = Math.max(Date.parse(msg.start_time), purge), z = Date.parse(msg.end_time), out = {};
+      for (const id of msg.entity_ids) {
+        const src = id.endsWith("serbatoio") ? PEL.rem : id.endsWith("stimato_totale") ? PEL.tot : [];
+        out[id] = src.filter(([t]) => t >= a && t <= z).map(([t, v]) => ({ s: String(v), lu: t / 1000 }));
+      }
+      return out;
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    if (msg.type === "frontend/get_user_data") { const v = localStorage.getItem("dev_ud_" + msg.key); return { value: v ? JSON.parse(v) : null }; }
+    if (msg.type === "frontend/set_user_data") { localStorage.setItem("dev_ud_" + msg.key, JSON.stringify(msg.value)); return null; }
+    const a = Date.parse(msg.start_time), b = Date.parse(msg.end_time);
+    const out = {};
+    const cycle = (t) => { const h = (t / 3600000) % 6; return h < 0.4 ? "START" : h < 2.2 ? "WORK" : h < 4.5 ? "ECO STOP" : "OFF"; };
+    for (const id of msg.entity_ids) {
+      if (id.endsWith("acqua_calda_prelievo") || id.endsWith("calo_ultimo_prelievo")) {
+        const ev = [{ s: id.endsWith("prelievo") && !id.includes("calo") ? "off" : "7.5", lu: a / 1000 }];
+        const d0 = new Date(a); d0.setHours(0, 0, 0, 0);
+        for (let day = d0.getTime(); day <= b; day += 86400000) for (const [m, l] of DRAWS) {
+          const on = day + m * 60000, off = on + l * 60000;
+          if (on <= a || on > b) continue;
+          if (id.includes("calo")) { if (off + 1000 <= b) ev.push({ s: (4 + l * 1.2).toFixed(1), lu: (off + 1000) / 1000 }); }
+          else { ev.push({ s: "on", lu: on / 1000 }); if (off <= b) ev.push({ s: "off", lu: off / 1000 }); }
+        }
+        out[id] = ev;
+        continue;
+      }
+      const arr = [];
+      for (let t = a; t <= b; t += 300000) {
+        const ph = t / 3600000, day = (t / 3600000 / 24) * 2 * Math.PI, h6 = (ph % 6) / 6;
+        let v;
+        if (id.includes("casale_stato")) { arr.push({ s: cycle(t), lu: t / 1000 }); continue; }
+        if (id.endsWith("acqua_calda_portata")) { arr.push({ s: (inDraw(t) ? 7 : 0).toFixed(1), lu: t / 1000 }); continue; }
+        if (id.endsWith("acqua_calda_potenza")) { arr.push({ s: (inDraw(t) ? 7 * 0.06978 * 30 : 0).toFixed(2), lu: t / 1000 }); continue; }
+        if (id.endsWith("acs_miscelata")) { arr.push({ s: (inDraw(t) ? 44 : 30 + 4 * Math.sin(ph)).toFixed(1), lu: t / 1000 }); continue; }
+        if (id.endsWith("acs_fredda")) { arr.push({ s: (inDraw(t) ? 11.5 : 16.5 + 0.6 * Math.sin(ph)).toFixed(1), lu: t / 1000 }); continue; }
+        else if (id.includes("sensore_") && id.endsWith("_temperature")) v = 20.5 + 1.6 * Math.sin(day - 2) + 0.3 * Math.sin(h6 * 6.28 + id.length);
+        else if (id.includes("sensore_") && id.endsWith("_humidity")) v = 60 + 8 * Math.sin(day + 1) + 3 * Math.sin(h6 * 6.28 + id.length);
+        else if (id.includes("puffer")) v = 48 + 16 * Math.sin(h6 * 2 * Math.PI - 1);
+        else if (id.includes("boiler_solare_alto")) v = 50 + 8 * Math.sin(day - 1) + 3 * Math.sin(h6 * 6.28);
+        else if (id.includes("boiler_solare_basso")) v = 26 + 14 * Math.max(0, Math.sin(day - 1.2));
+        else if (id.includes("temperatura_acqua")) v = 52 + 14 * Math.sin(h6 * 2 * Math.PI - 0.5);
+        else if (id.includes("collettore")) v = 25 + 45 * Math.max(0, Math.sin(day - 1.5));
+        else if (id.includes("potenza_reale")) v = cycle(t) === "WORK" ? 100 : cycle(t) === "START" ? 60 : 0;
+        else if (id.includes("puffer_generatore")) v = 40 + 15 * Math.sin(h6 * 6.28);
+        else if (id.includes("puffer_minima_riscaldamento")) v = 33 + 9 * Math.sin(h6 * 6.28);
+        else if (id.includes("solare_serpentina_ingresso")) v = 30 + 40 * Math.max(0, Math.sin(day - 1.5));
+        else if (id.includes("solare_serpentina_uscita")) v = 26 + 24 * Math.max(0, Math.sin(day - 1.3));
+        else if (id.includes("irraggiamento_sul_piano") && id.includes("solare_termico")) v = 650 * Math.max(0, Math.sin(day - 1.4)) * (0.8 + 0.2 * Math.sin(h6 * 20));
+        else if (id.includes("open_meteo_irraggiamento_previsto")) v = 620 * Math.max(0, Math.sin(day - 1.4));
+        else if (id.includes("open_meteo_irraggiamento_osservato")) v = 640 * Math.max(0, Math.sin(day - 1.4 + 0.2));
+        else if (id.includes("open_meteo_nuvolosita")) v = 50 + 40 * Math.sin(day * 2);
+        else if (id.includes("irraggiamento_solare_stimato")) v = 380 * Math.max(0, Math.sin(day - 1.4)) * (0.85 + 0.15 * Math.sin(h6 * 20));
+        else if (id.includes("irraggiamento_stazione_corretto")) v = 610 * Math.max(0, Math.sin(day - 1.4)) * (0.85 + 0.15 * Math.sin(h6 * 20));
+        else if (id.includes("allsky_irraggiamento")) v = 600 * Math.max(0, Math.sin(day - 1.4)) * (0.8 + 0.2 * Math.sin(h6 * 14 + 1));
+        else if (id.includes("allsky_copertura")) v = 40 + 35 * Math.sin(day * 3 + 1);
+        else if (id.includes("potenza")) v = 0.1 + 1.6 * Math.max(0, Math.sin(day - 1.4));
+        else v = 40 + 10 * Math.sin(day);
+        arr.push({ s: v.toFixed(1), lu: t / 1000 });
+      }
+      out[id] = arr;
+    }
+    return out;
+  },
+  async callService(domain, service, data) {
+    log.textContent += `${domain}.${service} ${JSON.stringify(data)}\n`;
+    log.scrollTop = log.scrollHeight;
+    await new Promise((r) => setTimeout(r, 250));
+    if (domain === "input_boolean" && (service === "turn_on" || service === "turn_off")) {
+      S[data.entity_id].state = service === "turn_on" ? "on" : "off";
+      hass.states = { ...S };
+      push();
+      return;
+    }
+    if (domain === "homeassistant" && (service === "turn_on" || service === "turn_off")) {
+      S[data.entity_id].state = service === "turn_on" ? "on" : "off";
+      hass.states = { ...S };
+      push();
+      return;
+    }
+    if (domain === "climate" && service === "set_temperature") {
+      S[data.entity_id].attributes = { ...S[data.entity_id].attributes, temperature: data.temperature };
+      hass.states = { ...S };
+      push();
+      return;
+    }
+    if (domain === "number" && service === "set_value") {
+      S[data.entity_id].state = String(data.value);
+      hass.states = { ...S };
+      push();
+      return;
+    }
+    if (domain === "input_number" && service === "set_value") {
+      S[data.entity_id].state = String(data.value);
+      hass.states = { ...S };
+      push();
+      return;
+    }
+    if (domain === "input_boolean" && service === "toggle") {
+      const e = S[data.entity_id];
+      e.state = e.state === "on" ? "off" : "on";
+      hass.states = { ...S };
+      push();
+      return;
+    }
+    if (domain === "script") return;
+    // simula la risposta del cloud dopo un po'
+    setTimeout(() => {
+      const e = S[data.entity_id];
+      if (!e) return;
+      if (domain === "switch") e.state = service === "turn_on" ? "on" : service === "turn_off" ? "off" : e.state === "on" ? "off" : "on";
+      if (domain === "time") e.state = data.time;
+      if (domain === "number") e.state = String(data.value);
+      hass.states = { ...S };
+      push();
+    }, 600);
+  },
+};
+
+const wrap = document.getElementById("cards");
+for (const [tag, cfg] of [
+  ["impianto-overview-card", { type: "custom:impianto-overview-card", ...(q.get("stufa") ? { stufa: true } : {}), ...(q.get("layout") ? { layout: q.get("layout") } : {}), ...(q.get("colore") ? { color: q.get("colore") } : {}), ...(q.get("senza_programma") ? { schedule: false } : {}), ...(q.get("sezioni") ? { show: q.get("sezioni").split(",") } : {}), ...(q.get("stanze") === "0" ? { rooms: false } : {}) }],
+  ["caldaia-schedule-card", { type: "custom:caldaia-schedule-card" }],
+]) {
+  const el = document.createElement(tag);
+  el.style.display = "block";
+  el.style.marginBottom = "14px";
+  el.setConfig(cfg);
+  wrap.appendChild(el);
+  cards.push(el);
+}
+push();
+// ?editor=1: l'editor visuale sopra la scheda, con un ha-form di prova (testo, interruttori, menu; i selettori di entità sono campi di testo)
+if (q.get("editor")) {
+  if (!customElements.get("ha-form")) customElements.define("ha-form", class extends HTMLElement {
+    set data(v) { this._d = v; this._r(); } set schema(v) { this._s = v; this._r(); } set hass(v) {}
+    set computeLabel(f) { this._l = f; this._r(); } set computeHelper(f) { this._h = f; }
+    _r() {
+      if (!this._d || !this._s || !this._l) return;
+      const focus = this.querySelector(":focus")?.dataset.n;
+      this.innerHTML = "";
+      const field = (f, box) => {
+        if (f.type === "expandable") { const d = document.createElement("details"); d.open = true; d.innerHTML = `<summary>${this._l(f)}</summary>`; f.schema.forEach((x) => field(x, d)); box.appendChild(d); return; }
+        const row = document.createElement("label"); row.style.cssText = "display:flex;gap:8px;align-items:center;margin:6px 0;font-size:14px";
+        const sel = f.selector; let inp;
+        if (sel.boolean) { inp = document.createElement("input"); inp.type = "checkbox"; inp.checked = !!this._d[f.name]; }
+        else if (sel.select) { inp = document.createElement("select"); sel.select.options.forEach((o) => { const e = document.createElement("option"); e.value = o.value; e.textContent = o.label; inp.appendChild(e); }); inp.value = this._d[f.name]; }
+        else { inp = document.createElement("input"); inp.value = this._d[f.name] ?? ""; inp.style.flex = "1"; }
+        inp.dataset.n = f.name;
+        inp.addEventListener("change", () => this.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { ...this._d, [f.name]: sel.boolean ? inp.checked : inp.value } } })));
+        const t = document.createElement("span"); t.textContent = this._l(f); t.style.minWidth = "220px";
+        row.append(t, inp); box.appendChild(row);
+      };
+      this._s.forEach((f) => field(f, this));
+      if (focus) this.querySelector(`[data-n="${focus}"]`)?.focus();
+    }
+  });
+  const ed = document.createElement("impianto-overview-card-editor");
+  ed.style.cssText = "display:block;max-width:560px;margin:0 0 20px;padding:16px;border:1px solid #8884;border-radius:12px";
+  ed.hass = hass; ed.setConfig(cards[0]._config);
+  const out = document.createElement("pre"); out.id = "editor-config"; out.style.cssText = "font-size:12px;white-space:pre-wrap";
+  ed.addEventListener("config-changed", (e) => { cards[0].setConfig(e.detail.config); ed.setConfig(e.detail.config); out.textContent = JSON.stringify(e.detail.config, null, 1); });
+  wrap.before(ed, out);
+}
+if (q.get("impostazioni")) setTimeout(() => cards[0]._openSettings(), 200);
+// ?apri_blocco=testo: apre nelle preferenze il blocco il cui titolo contiene il testo
+if (q.get("apri_blocco")) setTimeout(() => { const d = document.querySelector("impianto-settings-dialog"); const h = [...d.shadowRoot.querySelectorAll(".bh")].find((e) => e.textContent.includes(q.get("apri_blocco"))); h && h.click(); }, 900);
+if (q.get("blocco")) setTimeout(() => { document.querySelector("impianto-settings-dialog")._open = q.get("blocco"); }, 500);
+if (q.get("scroll")) setTimeout(() => { const b = document.querySelector("impianto-settings-dialog").shadowRoot.querySelector(".body"); b.scrollTop = b.scrollHeight; }, 1000);
+if (q.get("aiuto")) setTimeout(() => { document.querySelector("impianto-settings-dialog").shadowRoot.querySelector(".block.open .bb .i, .block.open .bh .i").click(); }, 900);
+if (q.get("programma_popup")) setTimeout(() => cards[0]._openSchedule(), 600);
+if (q.get("pellet_popup")) setTimeout(() => cards[0]._openPellet(), 700);
+if (q.get("pellet_grafici")) setTimeout(() => { cards[0]._openPelletCharts(); const d = document.querySelector("impianto-pellet-charts-dialog"); if (q.get("periodo")) d._setRange(q.get("periodo")); if (q.get("tocca")) setTimeout(() => { d._selT = Date.now() - parseFloat(q.get("tocca")) * 86400000; d._selBar = 2; }, 1500); }, 800);
+if (q.get("stufa_alta")) setTimeout(() => { const c = cards[0]._stufaCard; if (c) c.style.minHeight = q.get("stufa_alta") + "px"; }, 2500);
+if (q.get("stufa_popup")) setTimeout(() => cards[0]._openStufa(), 1500);
+if (q.get("conferma") === "stufa") setTimeout(() => cards[0]._stufaPress(), 1500);
+if (q.get("auto")) setTimeout(() => document.querySelector("impianto-confirm-dialog").shadowRoot.querySelector(q.get("auto") === "annulla" ? "button.cancel" : "button.ok").click(), 2300);
+if (q.get("stato_popup")) setTimeout(() => cards[0]._openInfo(), 200);
+if (q.get("altri")) setTimeout(() => cards[0]._openDetails(), 200);
+if (q.get("salva")) setTimeout(() => { const c = cards.find((x) => x.localName === "caldaia-schedule-card"); c._openSave(); if (q.get("salva") === "nuovo") c._saving = { target: "__new__", newName: "Inverno" }; }, 600);
+if (q.get("grafici")) setTimeout(() => {
+  cards[0]._openCharts();
+  const d = document.querySelector("impianto-charts-dialog");
+  if (q.get("g")) d._group = q.get("g");
+  if (q.get("cmp")) d._compare = true;
+  if (q.get("g") || q.get("cmp")) d._load();
+  if (q.get("hover")) setTimeout(() => (d._hover = parseInt(q.get("hover"))), 1500);
+}, 200);
+
+document.getElementById("t").onclick = () => document.body.classList.toggle("chiaro") | document.body.classList.toggle("scuro");
+document.getElementById("stato").value = q.get("stato") || "WORK";
+if (q.get("apri_stanza")) setTimeout(() => { const r = cards[0].shadowRoot.querySelector("impianto-rooms-card"); const i = parseInt(q.get("apri_stanza")) || 0; r.shadowRoot.querySelectorAll(".col")[i].click(); }, 900);
+document.getElementById("stato").onchange = (e) => { S["sensor.casale_stato"].state = e.target.value; hass.states = { ...S }; push(); };
+if (q.get("misura")) setTimeout(() => { const o = cards[0].getBoundingClientRect(); const L = cards[0].shadowRoot.querySelector(".layout"); const kids = [...L.children].map((k) => Math.round(k.getBoundingClientRect().height) + "x" + Math.round(k.getBoundingClientRect().width)); document.getElementById("info").textContent = "MISURA " + JSON.stringify({ w: Math.round(o.width), h: Math.round(o.height), col: kids }); }, 1500);
+document.getElementById("info").textContent = "Valori di esempio. Il lunedì P1 e P3 si sovrappongono apposta.";
+</script>
+</body>
+</html>
