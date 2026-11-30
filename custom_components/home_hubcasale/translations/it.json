@@ -228,6 +228,62 @@
       },
       "energia_non_monitorato_energia_anno": {
         "name": "Non monitorato energia anno"
+      },
+      "stufa_stato": {
+        "name": "Stato",
+        "state": {
+          "spenta": "Spenta",
+          "accensione": "Accensione",
+          "accesa": "In funzione",
+          "spegnimento": "Spegnimento",
+          "non_disponibile": "Non disponibile"
+        }
+      },
+      "stufa_livello_potenza": {
+        "name": "Livello di potenza"
+      },
+      "stufa_ventilatore": {
+        "name": "Ventilatore"
+      },
+      "stufa_accensioni_oggi": {
+        "name": "Accensioni oggi"
+      },
+      "stufa_ore_in_funzione_oggi": {
+        "name": "Ore in funzione oggi"
+      },
+      "stufa_ultima_accensione": {
+        "name": "Ultima accensione"
+      },
+      "stufa_ultimo_spegnimento": {
+        "name": "Ultimo spegnimento"
+      },
+      "stufa_energia_oggi": {
+        "name": "Energia oggi"
+      },
+      "stufa_modo": {
+        "name": "Modo",
+        "state": {
+          "programma": "Programma",
+          "manuale": "Manuale",
+          "fuori_programma": "Fuori programma",
+          "timer": "Timer"
+        }
+      },
+      "stufa_prossimo_evento": {
+        "name": "Prossimo evento"
+      },
+      "termostato_modo": {
+        "name": "Modalità",
+        "state": {
+          "programma": "Programma",
+          "fuori_programma": "Fuori programma",
+          "manuale": "Manuale",
+          "timer": "Timer",
+          "spento": "Spento"
+        }
+      },
+      "termostato_prossimo_evento": {
+        "name": "Prossimo evento"
       }
     },
     "number": {
@@ -244,6 +300,12 @@
       },
       "luci_tenuta": {
         "name": "Tieni accesa"
+      },
+      "stufa_programmazione": {
+        "name": "Programmazione"
+      },
+      "termostato_programmazione": {
+        "name": "Programmazione"
       }
     },
     "binary_sensor": {
@@ -252,6 +314,21 @@
       },
       "energia_sovraccarico": {
         "name": "Sovraccarico"
+      },
+      "stufa_in_funzione": {
+        "name": "In funzione"
+      },
+      "stufa_azioni_bloccate": {
+        "name": "Azioni bloccate"
+      },
+      "termostato_assenza_attiva": {
+        "name": "Casa vuota, antigelo"
+      },
+      "termostato_sta_scaldando": {
+        "name": "Sta scaldando"
+      },
+      "termostato_puffer_in_attesa": {
+        "name": "In attesa del puffer"
       }
     },
     "button": {
@@ -311,6 +388,70 @@
       "abort": {
         "reconfigure_successful": "Consumatore aggiornato."
       }
+    },
+    "stufa": {
+      "initiate_flow": {
+        "user": "Aggiungi stufa a pellet"
+      },
+      "entry_type": "Stufa a pellet",
+      "step": {
+        "user": {
+          "title": "Stufa a pellet",
+          "description": "Scegli il sensore di potenza della presa intelligente, l'interruttore che accende e spegne la stufa e, se vuoi, l'interruttore della presa (se ne mostra solo lo stato). Soglie, tempi e notifiche si impostano dopo, dalle preferenze.",
+          "data": {
+            "name": "Nome",
+            "power_sensor": "Sensore di potenza (W)",
+            "switch": "Interruttore di accensione della stufa (facoltativo)",
+            "plug": "Interruttore della presa, solo stato (facoltativo)",
+            "energy_sensor": "Sensore di energia (facoltativo)"
+          }
+        },
+        "reconfigure": {
+          "title": "Stufa a pellet",
+          "description": "Cambia le entità collegate. Le preferenze si cambiano dalla scheda.",
+          "data": {
+            "power_sensor": "Sensore di potenza (W)",
+            "switch": "Interruttore di accensione della stufa (facoltativo)",
+            "plug": "Interruttore della presa, solo stato (facoltativo)",
+            "energy_sensor": "Sensore di energia (facoltativo)"
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Entità collegate aggiornate."
+      }
+    },
+    "termostato": {
+      "initiate_flow": {
+        "user": "Aggiungi termostato"
+      },
+      "entry_type": "Termostato",
+      "step": {
+        "user": {
+          "title": "Termostato riscaldamento",
+          "description": "Scegli il termostato da comandare. Se vuoi, indica anche il sensore di temperatura, l'entità che dice quando la casa è vuota e quella degli ospiti. Antigelo, limiti e annunci si impostano dopo, dalle preferenze.",
+          "data": {
+            "name": "Nome",
+            "climate": "Termostato",
+            "temperature_sensor": "Sensore di temperatura ambiente (facoltativo)",
+            "away_entity": "Casa vuota (facoltativo)",
+            "guests_entity": "Ospiti in casa (facoltativo)"
+          }
+        },
+        "reconfigure": {
+          "title": "Termostato riscaldamento",
+          "description": "Cambia le entità collegate. Le preferenze si cambiano dalla scheda.",
+          "data": {
+            "climate": "Termostato",
+            "temperature_sensor": "Sensore di temperatura ambiente (facoltativo)",
+            "away_entity": "Casa vuota (facoltativo)",
+            "guests_entity": "Ospiti in casa (facoltativo)"
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Entità collegate aggiornate."
+      }
     }
   },
   "selector": {
@@ -325,6 +466,13 @@
       "options": {
         "last_month": "Mese scorso",
         "month": "Mese in corso"
+      }
+    },
+    "tile_color": {
+      "options": {
+        "rosso": "Rosso",
+        "arancio": "Arancio",
+        "avorio": "Avorio"
       }
     }
   }

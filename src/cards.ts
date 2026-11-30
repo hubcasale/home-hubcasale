@@ -11,6 +11,22 @@ import { startWatcher } from "./cards/videocitofono/overlay";
  */
 export const CARDS: LazyCard[] = [
   {
+    tag: "stufa-pellet-card",
+    module: "riscaldamento",
+    name: "Stufa a pellet",
+    description: "Stato della stufa, potenza con le soglie, cronologia, grafici e preferenze.",
+    size: 6,
+    load: () => import("./cards/stufa/stufa-pellet-card").then((m) => m.StufaPelletCard),
+  },
+  {
+    tag: "termostato-card",
+    module: "riscaldamento",
+    name: "Termostato riscaldamento",
+    description: "Quadrante, obiettivo, programma settimanale, timer e preferenze del termostato ambiente.",
+    size: 5,
+    load: () => import("./cards/termostato/termostato-card").then((m) => m.TermostatoCard),
+  },
+  {
     tag: "consumi-elettrici-card",
     module: "energia",
     name: "Consumi elettrici",

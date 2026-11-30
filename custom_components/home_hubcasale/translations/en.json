@@ -228,6 +228,62 @@
       },
       "energia_non_monitorato_energia_anno": {
         "name": "Unmonitored energy this year"
+      },
+      "stufa_stato": {
+        "name": "State",
+        "state": {
+          "spenta": "Off",
+          "accensione": "Ignition",
+          "accesa": "Running",
+          "spegnimento": "Shutdown",
+          "non_disponibile": "Unavailable"
+        }
+      },
+      "stufa_livello_potenza": {
+        "name": "Power level"
+      },
+      "stufa_ventilatore": {
+        "name": "Fan"
+      },
+      "stufa_accensioni_oggi": {
+        "name": "Ignitions today"
+      },
+      "stufa_ore_in_funzione_oggi": {
+        "name": "Running hours today"
+      },
+      "stufa_ultima_accensione": {
+        "name": "Last ignition"
+      },
+      "stufa_ultimo_spegnimento": {
+        "name": "Last shutdown"
+      },
+      "stufa_energia_oggi": {
+        "name": "Energy today"
+      },
+      "stufa_modo": {
+        "name": "Mode",
+        "state": {
+          "programma": "Schedule",
+          "manuale": "Manual",
+          "fuori_programma": "Off schedule",
+          "timer": "Timer"
+        }
+      },
+      "stufa_prossimo_evento": {
+        "name": "Next event"
+      },
+      "termostato_modo": {
+        "name": "Mode",
+        "state": {
+          "programma": "Program",
+          "fuori_programma": "Off program",
+          "manuale": "Manual",
+          "timer": "Timer",
+          "spento": "Off"
+        }
+      },
+      "termostato_prossimo_evento": {
+        "name": "Next event"
       }
     },
     "number": {
@@ -244,6 +300,12 @@
       },
       "luci_tenuta": {
         "name": "Keep on"
+      },
+      "stufa_programmazione": {
+        "name": "Schedule"
+      },
+      "termostato_programmazione": {
+        "name": "Schedule"
       }
     },
     "binary_sensor": {
@@ -252,6 +314,21 @@
       },
       "energia_sovraccarico": {
         "name": "Overload"
+      },
+      "stufa_in_funzione": {
+        "name": "Running"
+      },
+      "stufa_azioni_bloccate": {
+        "name": "Actions blocked"
+      },
+      "termostato_assenza_attiva": {
+        "name": "Empty house, frost protection"
+      },
+      "termostato_sta_scaldando": {
+        "name": "Heating"
+      },
+      "termostato_puffer_in_attesa": {
+        "name": "Waiting for the buffer tank"
       }
     },
     "button": {
@@ -311,6 +388,70 @@
       "abort": {
         "reconfigure_successful": "Consumer updated."
       }
+    },
+    "stufa": {
+      "initiate_flow": {
+        "user": "Add pellet stove"
+      },
+      "entry_type": "Pellet stove",
+      "step": {
+        "user": {
+          "title": "Pellet stove",
+          "description": "Pick the power sensor of the smart plug, the switch that turns the stove on and off, and optionally the plug switch (only its state is shown). Thresholds, timings and notifications are set afterwards in the preferences.",
+          "data": {
+            "name": "Name",
+            "power_sensor": "Power sensor (W)",
+            "switch": "Stove on/off switch (optional)",
+            "plug": "Plug switch, state only (optional)",
+            "energy_sensor": "Energy sensor (optional)"
+          }
+        },
+        "reconfigure": {
+          "title": "Pellet stove",
+          "description": "Change the linked entities. Preferences are changed from the card.",
+          "data": {
+            "power_sensor": "Power sensor (W)",
+            "switch": "Stove on/off switch (optional)",
+            "plug": "Plug switch, state only (optional)",
+            "energy_sensor": "Energy sensor (optional)"
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Linked entities updated."
+      }
+    },
+    "termostato": {
+      "initiate_flow": {
+        "user": "Add thermostat"
+      },
+      "entry_type": "Thermostat",
+      "step": {
+        "user": {
+          "title": "Heating thermostat",
+          "description": "Pick the thermostat to control. Optionally add a temperature sensor, the entity telling when nobody is home and the guests entity. Frost protection, limits and announcements are set afterwards in the preferences.",
+          "data": {
+            "name": "Name",
+            "climate": "Thermostat",
+            "temperature_sensor": "Room temperature sensor (optional)",
+            "away_entity": "Nobody home (optional)",
+            "guests_entity": "Guests at home (optional)"
+          }
+        },
+        "reconfigure": {
+          "title": "Heating thermostat",
+          "description": "Change the linked entities. Preferences are changed from the card.",
+          "data": {
+            "climate": "Thermostat",
+            "temperature_sensor": "Room temperature sensor (optional)",
+            "away_entity": "Nobody home (optional)",
+            "guests_entity": "Guests at home (optional)"
+          }
+        }
+      },
+      "abort": {
+        "reconfigure_successful": "Linked entities updated."
+      }
     }
   },
   "selector": {
@@ -325,6 +466,13 @@
       "options": {
         "last_month": "Last month",
         "month": "Current month"
+      }
+    },
+    "tile_color": {
+      "options": {
+        "rosso": "Red",
+        "arancio": "Orange",
+        "avorio": "Ivory"
       }
     }
   }

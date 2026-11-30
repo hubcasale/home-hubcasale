@@ -13,6 +13,8 @@ from .const import CONF_MODULES, DOMAIN, TITLE
 from . import modules
 from .modules.energia.const import KEY as ENERGIA_KEY, SUBENTRY_CONSUMER
 from .modules.energia.flow import ConsumerFlow, EnergiaOptionsSteps
+from .modules.riscaldamento.const import KEY as RISCALDAMENTO_KEY, KIND_STUFA, KIND_TERMOSTATO
+from .modules.riscaldamento.flow import StufaFlow, TermostatoFlow
 
 
 def _modules_schema(default: list[str]) -> vol.Schema:
@@ -45,10 +47,15 @@ class HomeHubcasaleConfigFlow(ConfigFlow, domain=DOMAIN):
     @classmethod
     @callback
     def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
-        """Sotto-voci dei moduli accesi: i consumatori del modulo Energia."""
-        if ENERGIA_KEY in (config_entry.options.get(CONF_MODULES) or []):
-            return {SUBENTRY_CONSUMER: ConsumerFlow}
-        return {}
+        """Sotto-voci dei moduli accesi: consumatori (Energia), stufe e termostati (Riscaldamento)."""
+        on = config_entry.options.get(CONF_MODULES) or []
+        types: dict[str, type[ConfigSubentryFlow]] = {}
+        if ENERGIA_KEY in on:
+            types[SUBENTRY_CONSUMER] = ConsumerFlow
+        if RISCALDAMENTO_KEY in on:
+            types[KIND_STUFA] = StufaFlow
+            types[KIND_TERMOSTATO] = TermostatoFlow
+        return types
 
 
 class HomeHubcasaleOptionsFlow(EnergiaOptionsSteps):

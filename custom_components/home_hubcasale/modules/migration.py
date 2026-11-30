@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 import logging
+from types import MappingProxyType
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler, ConfigSubentry
@@ -156,3 +157,69 @@ def _move_devices(hass: HomeAssistant, entry_id: str, old_id: str, spec: Migrati
         dreg.async_update_device(device.id, new_config_entry_id=entry_id, **changes)
         moved += 1
     return moved
+
+
+# ---------------------------------------------------------------------- più voci → sotto-voci
+@dataclass(frozen=True)
+class EntriesToSubentries:
+    """Trasloco di un'integrazione con più voci (per esempio stufa e termostato): ogni voce diventa una sotto-voce.
+
+    La sotto-voce prende **lo stesso id** della vecchia voce. Le entità e i dispositivi delle vecchie integrazioni
+    hanno unique_id e identificativi che cominciano con l'id della voce: restano uguali, cambiano solo
+    piattaforma (``home_hubcasale``), voce e sotto-voce. Così ogni riferimento all'id resta valido.
+    """
+
+    old_domain: str
+    #: tipo della sotto-voce per una vecchia voce (None = la voce non si trasloca)
+    subentry_type: Callable[[ConfigEntry], str | None]
+    #: dati della sotto-voce
+    data: Callable[[ConfigEntry], dict[str, Any]]
+    #: (chiave del vecchio file in .storage, chiave del nuovo), con ``{entry_id}`` = id della vecchia voce
+    stores: tuple[tuple[str, str], ...]
+
+
+async def async_migrate_to_subentries(
+    hass: HomeAssistant, entry: ConfigEntry, spec: EntriesToSubentries, done: set[str]
+) -> list[tuple[ConfigEntry, Migrated]]:
+    """Trasloca le vecchie voci non ancora traslocate (``done``). Restituisce (vecchia voce, risultato) per ognuna."""
+    results: list[tuple[ConfigEntry, Migrated]] = []
+    for old in hass.config_entries.async_entries(spec.old_domain):
+        kind = spec.subentry_type(old)
+        if old.entry_id in done or kind is None:
+            continue
+        old_id = old.entry_id
+        was_disabled = old.disabled_by
+        if was_disabled is None:
+            await hass.config_entries.async_set_disabled_by(old_id, ConfigEntryDisabler.USER)
+        try:
+            for old_key, new_key in spec.stores:
+                saved = await Store(hass, 1, old_key.format(entry_id=old_id)).async_load()
+                if saved:
+                    await Store(hass, 1, new_key.format(entry_id=old_id)).async_save(saved)
+            if old_id not in entry.subentries:
+                hass.config_entries.async_add_subentry(
+                    entry, ConfigSubentry(data=MappingProxyType(spec.data(old)), subentry_type=kind, title=old.title, unique_id=None, subentry_id=old_id)
+                )
+        except Exception:
+            if was_disabled is None:
+                await hass.config_entries.async_set_disabled_by(old_id, None)
+            raise
+        ereg = er.async_get(hass)
+        entities = 0
+        for ent in er.async_entries_for_config_entry(ereg, old_id):
+            ereg.async_update_entity_platform(ent.entity_id, DOMAIN, new_config_entry_id=entry.entry_id, new_config_subentry_id=old_id)
+            if ent.disabled_by is er.RegistryEntryDisabler.CONFIG_ENTRY:
+                ereg.async_update_entity(ent.entity_id, disabled_by=None)
+            entities += 1
+        dreg = dr.async_get(hass)
+        devices = 0
+        for device in dr.async_entries_for_config_entry(dreg, old_id):
+            identifiers = {(DOMAIN if d == spec.old_domain else d, v) for d, v in device.identifiers}
+            changes: dict[str, Any] = {"new_identifiers": identifiers}
+            if device.disabled_by is dr.DeviceEntryDisabler.CONFIG_ENTRY:
+                changes["disabled_by"] = None
+            dreg.async_update_device(device.id, new_config_entry_id=entry.entry_id, new_config_subentry_id=old_id, **changes)
+            devices += 1
+        _LOGGER.info("%s «%s» traslocata in Home Hubcasale: %s entità, %s dispositivi", spec.old_domain, old.title, entities, devices)
+        results.append((old, Migrated(old_id, entities, devices)))
+    return results
