@@ -54,7 +54,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     folder = Path(__file__).parent / FRONTEND_DIR
     if await hass.async_add_executor_job((folder / LOADER_FILE).is_file):
         await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(folder), cache_headers=False)])
-        frontend.add_extra_js_url(hass, f"{STATIC_URL}/{LOADER_FILE}?v={version}")
+        hass.data[DOMAIN]["frontend"] = True
     else:
         _LOGGER.warning("Frontend non trovato in %s: costruiscilo con npm run build", folder)
     websocket_api.async_register_command(hass, ws_info)
@@ -68,6 +68,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     await hub.async_start()
     hass.data[DOMAIN]["platforms"] = platforms = hub.platforms()
     await hass.config_entries.async_forward_entry_setups(entry, platforms)
+    _add_loader(hass, hub)
     await _register_panel(hass)
     return True
 
@@ -76,8 +77,31 @@ async def async_unload_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool
     ok = await hass.config_entries.async_unload_platforms(entry, hass.data[DOMAIN].get("platforms", []))
     if ok:
         await entry.runtime_data.async_stop()
+        _remove_loader(hass)
         frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
     return ok
+
+
+def loader_url(version: str, modules: list[str]) -> str:
+    """Indirizzo del caricatore: la versione (per la cache) e i moduli accesi, che decidono quali schede registrare."""
+    return f"{STATIC_URL}/{LOADER_FILE}?v={version}&m={','.join(modules)}"
+
+
+@callback
+def _add_loader(hass: HomeAssistant, hub: Hub) -> None:
+    """Il caricatore delle schede in ogni pagina. Le pagine già aperte lo vedono dopo averle ricaricate."""
+    data = hass.data[DOMAIN]
+    if not data.get("frontend"):
+        return
+    _remove_loader(hass)
+    data["loader_url"] = url = loader_url(data["version"], [module.info.key for module in hub.running])
+    frontend.add_extra_js_url(hass, url)
+
+
+@callback
+def _remove_loader(hass: HomeAssistant) -> None:
+    if url := hass.data[DOMAIN].pop("loader_url", None):
+        frontend.remove_extra_js_url(hass, url)
 
 
 async def _register_panel(hass: HomeAssistant) -> None:

@@ -2,13 +2,13 @@
 
 Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si accendono e si spengono: luci, elettrodomestici, meteo, energia, riscaldamento, caldaia Micronova e schede varie. Un solo aggiornamento da HACS, un solo file JS per tutte le schede, un pannello comune per i moduli e le preferenze.
 
-> **Stato:** v0.1.0 è il *guscio*: il sistema dei moduli, il pannello e il caricamento delle schede. Per ora c'è solo il modulo **Sistema**; gli altri sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
+> **Stato:** v0.2.0 porta il primo modulo vero, **Schede** (EV Charge Flow e Videocitofono). Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
 
 ## Come funziona
 
 - **Moduli isolati.** Ogni modulo si avvia per conto suo: se uno va in errore (all'avvio o creando le entità) resta in errore, gli altri partono lo stesso. L'errore si vede nel pannello e nel sensore `sensor.home_hubcasale_moduli_attivi`.
 - **Accendere e spegnere.** Dal pannello *Home Hubcasale* nella barra laterale (solo amministratori) oppure da *Impostazioni → Dispositivi e servizi → Home Hubcasale → Configura*. Un modulo spento non crea entità; i suoi dati salvati restano.
-- **Schede caricate quando servono.** Ogni pagina di Home Assistant scarica solo un piccolo caricatore (circa 2 KB). Il codice di una scheda viene scaricato la prima volta che una dashboard la usa. Le schede mantengono i nomi di oggi (per esempio `custom:luci-timer-card`), quindi le dashboard non vanno modificate; se il nome è già usato da una vecchia integrazione ancora installata, Home Hubcasale lascia la vecchia.
+- **Schede caricate quando servono.** Ogni pagina di Home Assistant scarica solo un piccolo caricatore (circa 4 KB). Il codice di una scheda viene scaricato la prima volta che una dashboard la usa. Le schede mantengono i nomi di oggi (per esempio `custom:videocitofono-card`), quindi le dashboard non vanno modificate. Il caricatore registra solo le schede dei moduli accesi; dopo aver acceso o spento un modulo ricarica la pagina (sul tablet, svuota la cache di Fully Kiosk).
 
 ## Moduli
 
@@ -21,13 +21,25 @@ Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si 
 | Energia | in arrivo | `consumi-elettrici` |
 | Riscaldamento | in arrivo | `impianto-riscaldamento`, `impianto-riscaldamento-dashboard` |
 | Caldaia Micronova | in arrivo | `home_assistant_micronova_agua_iot_hubcasale` |
-| Schede | in arrivo | `ev-charge-flow-card`, `leapmotor-mate-card`, `videocitofono-card` |
+| Schede | ✅ | `ev-charge-flow-card` ([guida](docs/schede/ev-charge-flow-card.md)), `videocitofono-card` ([guida](docs/schede/videocitofono-card.md)) |
+
+La **Leapmotor Mate card** resta un repository a parte ([hubcasale/leapmotor-mate-card](https://github.com/hubcasale/leapmotor-mate-card)): è un fork di un lavoro sotto licenza GPL-3.0 e non può entrare in un pacchetto MIT.
 
 ## Installazione
 
 HACS → *Repository personalizzati* → `https://github.com/hubcasale/home-hubcasale` (categoria *Integrazione*) → scarica → riavvia Home Assistant → *Aggiungi integrazione* → **Home Hubcasale**.
 
 Dopo un aggiornamento, sul tablet con Fully Kiosk svuota la cache.
+
+## Passare alle schede di Home Hubcasale
+
+Per ogni scheda che arriva da un vecchio repository (oggi `ev-charge-flow-card` e `videocitofono-card`):
+
+1. *Impostazioni → Dashboard → ⋮ → Risorse*: togli la risorsa della vecchia scheda. Se era installata da HACS, rimuovila anche da HACS.
+2. Nel pannello *Home Hubcasale* accendi il modulo **Schede**.
+3. Ricarica la pagina (sul tablet svuota la cache di Fully Kiosk). Le dashboard restano come sono.
+
+Non tenere accese insieme la vecchia risorsa e il modulo: per il Videocitofono la finestra automatica alla suonata deve partire da una parte sola.
 
 ## Sviluppo
 

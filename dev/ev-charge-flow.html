@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<title>Home Hubcasale · EV Charge Flow (prova)</title>
+<style>
+  body { background: #111; color: #eee; font-family: system-ui, sans-serif; padding: 24px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 24px; max-width: 640px; }
+  label { display: block; font-size: 13px; margin-bottom: 4px; }
+  input[type="range"] { width: 220px; }
+  .card-holder { width: 320px; }
+  code { color: #9cf; }
+</style>
+</head>
+<body>
+  <h1>Anteprima locale — ev-charge-flow-card</h1>
+  <p>Non fa parte del pacchetto pubblicato: serve solo a verificare a occhio l'anello
+  senza toccare un'istanza Home Assistant vera. Muovi gli slider e guarda velocità
+  di rotazione, sfumatura in coda e i tre numeri al centro.</p>
+
+  <div class="controls">
+    <div>
+      <label>Potenza wallbox (W): <span id="pOut">5181</span></label>
+      <input id="p" type="range" min="0" max="7400" value="5181" />
+    </div>
+    <div>
+      <label>Potenza batteria (kW): <span id="pbOut">4.72</span></label>
+      <input id="pb" type="range" min="0" max="740" value="472" />
+    </div>
+    <div>
+      <label>Batteria (%): <span id="socOut">91</span></label>
+      <input id="soc" type="range" min="0" max="100" value="91" />
+    </div>
+    <div>
+      <label>Energia sessione (kWh): <span id="energyOut">12.4</span></label>
+      <input id="energy" type="range" min="0" max="500" value="124" />
+    </div>
+    <div>
+      <label>Tempo sessione (min): <span id="timeOut">83</span></label>
+      <input id="time" type="range" min="0" max="600" value="83" />
+    </div>
+    <div>
+      <label>Solare (W): <span id="solarOut">1800</span></label>
+      <input id="solar" type="range" min="0" max="4000" value="1800" />
+    </div>
+    <div>
+      <label>Rete (W): <span id="gridOut">3400</span></label>
+      <input id="grid" type="range" min="0" max="7400" value="3400" />
+    </div>
+    <div>
+      <label>Batteria casa (W, negativo = in carica): <span id="hbatOut">-1000</span></label>
+      <input id="hbat" type="range" min="-4000" max="4000" value="-1000" />
+    </div>
+    <div>
+      <label>Limite di ricarica (%): <span id="limitOut">80</span></label>
+      <input id="limit" type="range" min="0" max="100" value="80" />
+    </div>
+  </div>
+
+  <div class="card-holder">
+    <ev-charge-flow-card id="card"></ev-charge-flow-card>
+  </div>
+
+  <script type="module">
+    import "./build/home-hubcasale.js?m=schede";
+
+    const card = document.getElementById("card");
+    card.setConfig({
+      type: "custom:ev-charge-flow-card",
+      entities: {
+        wallbox_power: "sensor.demo_wallbox_power",
+        wallbox_max: 7400,
+        battery_power: "sensor.demo_battery_power",
+        battery_soc: "sensor.demo_battery_soc",
+        session_energy: "sensor.demo_session_energy",
+        session_time: "sensor.demo_session_time",
+        energy_cost_per_kwh: 0.22,
+        solar_power: "sensor.demo_solar_power",
+        grid_power: "sensor.demo_grid_power",
+        home_battery_power: "sensor.demo_home_battery_power",
+        charge_limit: "sensor.demo_charge_limit",
+      },
+      modules: [
+        { type: "gauge", enabled: true },
+        { type: "energy_flow", enabled: true },
+        { type: "stats", enabled: true },
+      ],
+    });
+
+    function mockHass() {
+      const p = document.getElementById("p").value;
+      const pb = (document.getElementById("pb").value / 100).toFixed(2);
+      const soc = document.getElementById("soc").value;
+      const energy = (document.getElementById("energy").value / 10).toFixed(1);
+      const timeMin = document.getElementById("time").value;
+      const solar = document.getElementById("solar").value;
+      const grid = document.getElementById("grid").value;
+      const hbat = document.getElementById("hbat").value;
+      const limit = document.getElementById("limit").value;
+      document.getElementById("limitOut").textContent = limit;
+      document.getElementById("pOut").textContent = p;
+      document.getElementById("pbOut").textContent = pb;
+      document.getElementById("socOut").textContent = soc;
+      document.getElementById("energyOut").textContent = energy;
+      document.getElementById("timeOut").textContent = timeMin;
+      document.getElementById("solarOut").textContent = solar;
+      document.getElementById("gridOut").textContent = grid;
+      document.getElementById("hbatOut").textContent = hbat;
+      return {
+        config: { currency: "EUR" },
+        states: {
+          "sensor.demo_wallbox_power": { entity_id: "sensor.demo_wallbox_power", state: String(p), attributes: { unit_of_measurement: "W" } },
+          "sensor.demo_battery_power": { entity_id: "sensor.demo_battery_power", state: String(pb), attributes: { unit_of_measurement: "kW" } },
+          "sensor.demo_battery_soc": { entity_id: "sensor.demo_battery_soc", state: String(soc), attributes: { unit_of_measurement: "%" } },
+          "sensor.demo_session_energy": { entity_id: "sensor.demo_session_energy", state: String(energy), attributes: { unit_of_measurement: "kWh" } },
+          "sensor.demo_session_time": { entity_id: "sensor.demo_session_time", state: String(timeMin), attributes: { unit_of_measurement: "min" } },
+          "sensor.demo_solar_power": { entity_id: "sensor.demo_solar_power", state: String(solar), attributes: { unit_of_measurement: "W" } },
+          "sensor.demo_grid_power": { entity_id: "sensor.demo_grid_power", state: String(grid), attributes: { unit_of_measurement: "W" } },
+          "sensor.demo_home_battery_power": { entity_id: "sensor.demo_home_battery_power", state: String(hbat), attributes: { unit_of_measurement: "W" } },
+          "sensor.demo_charge_limit": { entity_id: "sensor.demo_charge_limit", state: String(limit), attributes: { unit_of_measurement: "%" } },
+        },
+      };
+    }
+
+    function refresh() {
+      card.hass = mockHass();
+    }
+    ["p", "pb", "soc", "energy", "time", "solar", "grid", "hbat", "limit"].forEach((id) => document.getElementById(id).addEventListener("input", refresh));
+    refresh();
+  </script>
+</body>
+</html>

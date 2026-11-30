@@ -71,6 +71,7 @@ class ModuleInfo:
 
 
 def _catalog() -> tuple[ModuleInfo, ...]:
+    from .schede import SchedeModule
     from .sistema import SistemaModule
 
     return (
@@ -81,7 +82,7 @@ def _catalog() -> tuple[ModuleInfo, ...]:
         ModuleInfo("energia", "Energia", "mdi:flash", "Consumi elettrici, fasce e bolletta stimata"),
         ModuleInfo("riscaldamento", "Riscaldamento", "mdi:radiator", "Stufa, termostato e impianto (boiler, puffer, CLESS)"),
         ModuleInfo("caldaia", "Caldaia Micronova", "mdi:fire", "Caldaia a pellet Micronova: Bluetooth, cloud o tramite la centralina"),
-        ModuleInfo("schede", "Schede", "mdi:view-dashboard", "Ricarica dell'auto, Leapmotor, videocitofono"),
+        ModuleInfo("schede", "Schede", "mdi:view-dashboard", "Ricarica dell'auto (EV Charge Flow) e videocitofono", SchedeModule),
     )
 
 

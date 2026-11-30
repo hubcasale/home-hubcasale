@@ -4,6 +4,7 @@ import {
   cardsToDefine,
   createLazyCardClass,
   defineLazyCards,
+  enabledModules,
   implTag,
   makeLoader,
   pickerEntries,
@@ -115,9 +116,84 @@ test("il segnaposto scarica la scheda una volta sola e le passa configurazione e
 test("editor e configurazione proposta", async () => {
   const c = card();
   const { Cls } = lazy(c);
-  const S = Cls as unknown as { getConfigElement(): Promise<unknown>; getStubConfig(): unknown };
+  const S = Cls as unknown as { getConfigElement(): Promise<unknown>; getStubConfig(...a: unknown[]): Promise<unknown> };
   assert.equal(await S.getConfigElement(), "editor");
-  assert.deepEqual(S.getStubConfig(), { titolo: "x" });
+  // la scheda vera non propone niente: si usa quella di riserva
+  assert.deepEqual(await S.getStubConfig(), { titolo: "x" });
+});
+
+test("configurazione proposta dalla scheda vera, con gli argomenti di Home Assistant", async () => {
+  class ConProposta extends RealCard {
+    static getStubConfig(hass: { lingua: string }) {
+      return { type: "custom:prova-card", lingua: hass.lingua };
+    }
+  }
+  const c = card("prova-card", async () => ConProposta as unknown as CustomElementConstructor);
+  const { Cls } = lazy(c);
+  const S = Cls as unknown as { getStubConfig(...a: unknown[]): Promise<unknown> };
+  assert.deepEqual(await S.getStubConfig({ lingua: "it" }), { type: "custom:prova-card", lingua: "it" });
+});
+
+test("proprietà in più e metodi chiamati prima che la scheda sia pronta", async () => {
+  class ConSuonata extends RealCard {
+    overlay = false;
+    suonate: unknown[] = [];
+    ring(x: unknown) {
+      this.suonate.push([x, this.overlay, this.config]);
+      return "ok";
+    }
+  }
+  const c = { ...card("prova-card", async () => ConSuonata as unknown as CustomElementConstructor), props: ["overlay"], methods: ["ring"] };
+  const { el } = lazy(c);
+  el.overlay = true;
+  assert.equal(el.overlay, true);
+  el.setConfig({ a: 1 });
+  assert.equal(el.ring("prima"), undefined); // in coda
+  await tick();
+  const inner = el.children[0] as ConSuonata;
+  assert.deepEqual(inner.suonate, [["prima", true, { a: 1 }]]);
+  assert.equal(el.ring("dopo"), "ok");
+  el.overlay = false;
+  assert.equal(inner.overlay, false);
+  assert.equal(el.overlay, false);
+});
+
+test("un metodo chiamato senza configurazione fa partire lo scaricamento", async () => {
+  class ConSuonata extends RealCard {
+    n = 0;
+    ring() {
+      this.n++;
+    }
+  }
+  const c = { ...card("prova-card", async () => ConSuonata as unknown as CustomElementConstructor), methods: ["ring"] };
+  const { el } = lazy(c);
+  el.ring();
+  await tick();
+  assert.equal((el.children[0] as ConSuonata).n, 1);
+});
+
+test("moduli accesi letti dall'indirizzo del caricatore", () => {
+  assert.deepEqual([...enabledModules("http://ha:8123/home_hubcasale_static/home-hubcasale.js?v=0.2.0&m=schede,luci")], ["schede", "luci"]);
+  assert.deepEqual([...enabledModules("http://ha:8123/home_hubcasale_static/home-hubcasale.js?v=0.2.0")], []);
+  assert.deepEqual([...enabledModules("http://ha/x.js?m=")], []);
+  assert.deepEqual([...enabledModules("non un indirizzo")], []);
+});
+
+test("solo le schede dei moduli accesi; l'avvio solo per quelle registrate", () => {
+  const reg = new FakeRegistry();
+  reg.define("vecchia-card", RealCard as unknown as CustomElementConstructor);
+  const avviate: string[] = [];
+  const mk = (tag: string, module: string) => ({ ...card(tag), module, startup: () => void avviate.push(tag) });
+  const names = defineLazyCards(
+    [mk("a-card", "schede"), mk("b-card", "luci"), mk("vecchia-card", "schede"), { ...mk("c-card", "schede"), startup: () => { throw new Error("rotto"); } }, mk("d-card", "schede")],
+    reg,
+    FakeElement as unknown as typeof HTMLElement,
+    () => new FakeElement() as unknown as HTMLElement,
+    [],
+    new Set(["schede"]),
+  );
+  assert.deepEqual(names, ["a-card", "c-card", "d-card"]);
+  assert.deepEqual(avviate, ["a-card", "d-card"]); // un avvio che fallisce non ferma gli altri
 });
 
 test("se il codice non si scarica mostra un messaggio e al prossimo setConfig riprova", async () => {

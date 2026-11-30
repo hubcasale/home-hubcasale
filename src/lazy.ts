@@ -19,10 +19,16 @@ export interface LazyCard {
   description: string;
   /** scarica il codice e restituisce la classe della scheda vera */
   load: () => Promise<CustomElementConstructor>;
-  /** configurazione proposta quando si aggiunge la scheda dall'elenco */
+  /** configurazione proposta se la scheda vera non ne ha una (o non si scarica) */
   stub?: Record<string, unknown>;
   /** altezza indicativa finché la scheda vera non è pronta */
   size?: number;
+  /** altre proprietà da passare alla scheda vera (oltre a configurazione e `hass`) */
+  props?: readonly string[];
+  /** metodi della scheda vera; chiamati prima che sia pronta, aspettano che lo sia */
+  methods?: readonly string[];
+  /** da avviare in ogni pagina quando la scheda è registrata (es. il controllo del campanello) */
+  startup?: () => void;
 }
 
 export interface Registry {
@@ -40,10 +46,21 @@ export interface CustomCardInfo {
 /** nome con cui si registra la classe vera della scheda */
 export const implTag = (tag: string): string => `${tag}--hubcasale`;
 
-/** Schede da registrare: quelle il cui nome non è già preso. */
-export function cardsToDefine(cards: readonly LazyCard[], registry: Pick<Registry, "get">): LazyCard[] {
+/** Moduli accesi, letti dall'indirizzo del caricatore (`...home-hubcasale.js?v=0.2.0&m=schede,luci`). */
+export function enabledModules(url: string): Set<string> {
+  try {
+    const m = new URL(url).searchParams.get("m") ?? "";
+    return new Set(m.split(",").map((k) => k.trim()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Schede da registrare: quelle dei moduli accesi il cui nome non è già preso. */
+export function cardsToDefine(cards: readonly LazyCard[], registry: Pick<Registry, "get">, modules?: ReadonlySet<string>): LazyCard[] {
   const seen = new Set<string>();
   return cards.filter((card) => {
+    if (modules && !modules.has(card.module)) return false;
     if (seen.has(card.tag) || registry.get(card.tag)) return false;
     seen.add(card.tag);
     return true;
@@ -91,9 +108,11 @@ export function createLazyCardClass(
   Base: typeof HTMLElement,
   create: (tag: string) => HTMLElement,
 ): CustomElementConstructor {
-  return class LazyHubcasaleCard extends Base {
+  class LazyHubcasaleCard extends Base {
     private _config?: unknown;
     private _hass?: unknown;
+    private _props: Record<string, unknown> = {};
+    private _queue: [string, unknown[]][] = [];
     private _inner?: CardLike;
     private _started = false;
 
@@ -102,8 +121,23 @@ export function createLazyCardClass(
       return ctor.getConfigElement ? await ctor.getConfigElement() : undefined;
     }
 
-    static getStubConfig(): Record<string, unknown> {
+    /** Home Assistant aspetta il risultato: si usa la configurazione proposta dalla scheda vera. */
+    static async getStubConfig(...args: unknown[]): Promise<Record<string, unknown>> {
+      try {
+        const ctor = (await load()) as unknown as { getStubConfig?: (...a: unknown[]) => Record<string, unknown> | Promise<Record<string, unknown>> };
+        if (ctor.getStubConfig) return await ctor.getStubConfig(...args);
+      } catch {
+        /* codice non scaricato: si usa la configurazione di riserva */
+      }
       return { ...(card.stub ?? {}) };
+    }
+
+    connectedCallback(): void {
+      // il segnaposto non deve cambiare l'impaginazione della scheda vera
+      if (this.style && !this.style.display) {
+        this.style.display = "block";
+        this.style.height = "100%";
+      }
     }
 
     setConfig(config: unknown): void {
@@ -133,16 +167,37 @@ export function createLazyCardClass(
       return this._inner?.getLayoutOptions?.();
     }
 
+    _setProp(name: string, value: unknown): void {
+      this._props[name] = value;
+      if (this._inner) (this._inner as unknown as Record<string, unknown>)[name] = value;
+    }
+
+    _getProp(name: string): unknown {
+      return this._inner ? (this._inner as unknown as Record<string, unknown>)[name] : this._props[name];
+    }
+
+    _call(name: string, args: unknown[]): unknown {
+      const fn = this._inner && (this._inner as unknown as Record<string, unknown>)[name];
+      if (typeof fn === "function") return (fn as (...a: unknown[]) => unknown).apply(this._inner, args);
+      this._queue.push([name, args]);
+      this._start();
+      return undefined;
+    }
+
     private _start(): void {
       if (this._started) return;
       this._started = true;
       load().then(
         () => {
           const inner = create(implTag(card.tag)) as CardLike;
+          const fields = inner as unknown as Record<string, unknown>;
+          for (const [name, value] of Object.entries(this._props)) fields[name] = value;
           if (this._config !== undefined) inner.setConfig?.(this._config);
           if (this._hass !== undefined) inner.hass = this._hass;
           this._inner = inner;
           this.replaceChildren(inner);
+          const queue = this._queue.splice(0);
+          for (const [name, args] of queue) this._call(name, args);
         },
         (err: unknown) => {
           this._started = false;
@@ -150,7 +205,28 @@ export function createLazyCardClass(
         },
       );
     }
-  };
+  }
+  for (const name of card.props ?? []) {
+    Object.defineProperty(LazyHubcasaleCard.prototype, name, {
+      configurable: true,
+      get(this: LazyHubcasaleCard) {
+        return this._getProp(name);
+      },
+      set(this: LazyHubcasaleCard, value: unknown) {
+        this._setProp(name, value);
+      },
+    });
+  }
+  for (const name of card.methods ?? []) {
+    Object.defineProperty(LazyHubcasaleCard.prototype, name, {
+      configurable: true,
+      writable: true,
+      value(this: LazyHubcasaleCard, ...args: unknown[]) {
+        return this._call(name, args);
+      },
+    });
+  }
+  return LazyHubcasaleCard;
 }
 
 /** Registra i segnaposto e le voci dell'elenco delle schede. Restituisce i nomi registrati. */
@@ -160,11 +236,19 @@ export function defineLazyCards(
   Base: typeof HTMLElement,
   create: (tag: string) => HTMLElement,
   picker: CustomCardInfo[],
+  modules?: ReadonlySet<string>,
 ): string[] {
-  const todo = cardsToDefine(cards, registry);
+  const todo = cardsToDefine(cards, registry, modules);
   for (const card of todo) {
     registry.define(card.tag, createLazyCardClass(card, makeLoader(card, registry), Base, create));
   }
   picker.push(...pickerEntries(todo, picker));
+  for (const card of todo) {
+    try {
+      card.startup?.();
+    } catch (err) {
+      console.error(`Home Hubcasale: avvio di ${card.name} non riuscito`, err);
+    }
+  }
   return todo.map((c) => c.tag);
 }

@@ -1,17 +1,33 @@
 import type { LazyCard } from "./lazy";
+import { startWatcher } from "./cards/videocitofono/overlay";
 
 /**
  * Le schede di Home Hubcasale. Ogni voce diventa un file JS a parte, scaricato
- * solo quando una dashboard usa la scheda.
+ * solo quando una dashboard usa la scheda. Una scheda viene registrata solo se il
+ * suo modulo è acceso.
  *
- * Esempio (quando il modulo Luci entrerà):
- *
- *   {
- *     tag: "luci-timer-card",
- *     module: "luci",
- *     name: "Timer luci",
- *     description: "Timer di spegnimento di luci e prese",
- *     load: () => import("./cards/luci-timer-card").then((m) => m.LuciTimerCard),
- *   },
+ * `startup` gira in ogni pagina appena la scheda è registrata: deve restare piccolo
+ * perché finisce nel caricatore.
  */
-export const CARDS: LazyCard[] = [];
+export const CARDS: LazyCard[] = [
+  {
+    tag: "ev-charge-flow-card",
+    module: "schede",
+    name: "EV Charge Flow Card",
+    description: "Ricarica dell'auto: anello della potenza, flusso dell'energia e dati della sessione.",
+    size: 6,
+    load: () => import("./cards/ev-charge-flow/ev-charge-flow-card").then((m) => m.EvChargeFlowCard),
+  },
+  {
+    tag: "videocitofono-card",
+    module: "schede",
+    name: "Videocitofono",
+    description: "Video e audio bidirezionale del videocitofono, apertura automatica alla suonata, apriporta con conferma.",
+    size: 8,
+    // usate dalla finestra che si apre da sola alla suonata (cards/videocitofono/overlay.ts)
+    props: ["overlay"],
+    methods: ["ring"],
+    startup: startWatcher,
+    load: () => import("./cards/videocitofono/videocitofono-card").then((m) => m.VideocitofonoCard),
+  },
+];

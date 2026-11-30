@@ -71,7 +71,7 @@ class HomeHubcasalePanel extends LitElement {
     return html`
       <div class="intro">
         <div class="summary">${summary(info)}</div>
-        <div class="hint">Un modulo spento non crea entità, ma i suoi dati salvati restano. Un modulo in errore non ferma gli altri.</div>
+        <div class="hint">Un modulo spento non crea entità, ma i suoi dati salvati restano. Un modulo in errore non ferma gli altri. Dopo aver acceso o spento un modulo con delle schede, ricarica la pagina.</div>
       </div>
       <div class="card">
         ${rows(info).map((row) => this._renderRow(row))}
