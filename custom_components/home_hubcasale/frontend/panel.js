@@ -1,39 +1,39 @@
-import{a as v,b as h}from"./chunks/chunk-UMK7LXVS.js";import{a as f,d as t,g as c,h as u}from"./chunks/chunk-QFI7OTRI.js";import{a as d}from"./chunks/chunk-LO2NM3CE.js";function y(r){let i=r.available?r.always_on?"always":"switch":"soon",o;return r.available?r.status==="errore"?o={text:"Errore",tone:"error"}:r.status==="attivo"?o={text:"Attivo",tone:"ok"}:r.enabled?o={text:"Non avviato",tone:"error"}:o={text:"Spento",tone:"off"}:o={text:"In arrivo",tone:"soon"},{key:r.key,name:r.name,icon:r.icon,description:r.description,control:i,checked:r.always_on||r.enabled,chip:o,error:r.status==="errore"?r.error:null}}function g(r){let i=r.modules.map(y);return[...i.filter(o=>o.control!=="soon"),...i.filter(o=>o.control==="soon")]}function b(r,i,o){let n=r.modules.filter(e=>e.selectable&&e.enabled).map(e=>e.key),l=o?[...new Set([...n,i])]:n.filter(e=>e!==i),s=r.modules.map(e=>e.key);return l.filter(e=>r.modules.some(p=>p.key===e&&p.selectable)).sort((e,p)=>s.indexOf(e)-s.indexOf(p))}function x(r){let i=r.modules.filter(s=>s.status==="attivo").length,o=r.modules.filter(s=>s.status==="errore").length,n=r.modules.filter(s=>!s.available).length,l=[`${i} ${i===1?"modulo attivo":"moduli attivi"}`];return o&&l.push(`${o} in errore`),n&&l.push(`${n} in arrivo`),l.join(" \xB7 ")}var a=class extends u{constructor(){super(...arguments);this.narrow=!1;this._busy=!1;this._asked=!1}updated(){this.hass&&!this._asked&&(this._asked=!0,this._load())}async _load(){try{this._info=await this.hass.callWS({type:"home_hubcasale/info"}),this._error=void 0}catch(o){this._error=m(o)}}async _toggle(o,n){if(!(!this._info||this._busy)){this._busy=!0;try{this._info=await this.hass.callWS({type:"home_hubcasale/set_modules",modules:b(this._info,o.key,n)}),this._error=void 0}catch(l){this._error=m(l),await this._load()}finally{this._busy=!1}}}render(){return t`
+import{a as u,b as f}from"./chunks/chunk-UMK7LXVS.js";import{a as h,d as t,g as l,h as g}from"./chunks/chunk-QFI7OTRI.js";import{a as d}from"./chunks/chunk-LO2NM3CE.js";function y(r){return r.installed?r.disabled?{text:"Disattivata",tone:"off"}:r.state==="loaded"?{text:"Integrazione esterna \xB7 attiva",tone:"ok"}:r.state==="setup_retry"||r.state==="setup_error"||r.state==="migration_error"||r.state==="failed_unload"?{text:"Integrazione esterna \xB7 errore",tone:"error"}:{text:"Integrazione esterna \xB7 non caricata",tone:"off"}:{text:"Non installata",tone:"off"}}function _(r){if(r.external)return{key:r.key,name:r.name,icon:r.icon,description:r.description,control:"external",checked:!1,chip:y(r.external),error:null,link:`/config/integrations/integration/${r.external.domain}`};let i=r.available?r.always_on?"always":"switch":"soon",o;return r.available?r.status==="errore"?o={text:"Errore",tone:"error"}:r.status==="attivo"?o={text:"Attivo",tone:"ok"}:r.enabled?o={text:"Non avviato",tone:"error"}:o={text:"Spento",tone:"off"}:o={text:"In arrivo",tone:"soon"},{key:r.key,name:r.name,icon:r.icon,description:r.description,control:i,checked:r.always_on||r.enabled,chip:o,error:r.status==="errore"?r.error:null}}function v(r){let i=r.modules.map(_);return[...i.filter(o=>o.control!=="soon"),...i.filter(o=>o.control==="soon")]}function x(r,i,o){let n=r.modules.filter(e=>e.selectable&&e.enabled).map(e=>e.key),c=o?[...new Set([...n,i])]:n.filter(e=>e!==i),s=r.modules.map(e=>e.key);return c.filter(e=>r.modules.some(p=>p.key===e&&p.selectable)).sort((e,p)=>s.indexOf(e)-s.indexOf(p))}function b(r){let i=r.modules.filter(e=>e.status==="attivo").length,o=r.modules.filter(e=>e.status==="errore").length,n=r.modules.filter(e=>e.external).length,c=r.modules.filter(e=>!e.available&&!e.external).length,s=[`${i} ${i===1?"modulo attivo":"moduli attivi"}`];return o&&s.push(`${o} in errore`),n&&s.push(`${n} ${n===1?"esterno":"esterni"}`),c&&s.push(`${c} in arrivo`),s.join(" \xB7 ")}var a=class extends g{constructor(){super(...arguments);this.narrow=!1;this._busy=!1;this._asked=!1}updated(){this.hass&&!this._asked&&(this._asked=!0,this._load())}async _load(){try{this._info=await this.hass.callWS({type:"home_hubcasale/info"}),this._error=void 0}catch(o){this._error=m(o)}}async _toggle(o,n){if(!(!this._info||this._busy)){this._busy=!0;try{this._info=await this.hass.callWS({type:"home_hubcasale/set_modules",modules:x(this._info,o.key,n)}),this._error=void 0}catch(c){this._error=m(c),await this._load()}finally{this._busy=!1}}}render(){return t`
       <div class="toolbar">
         <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
         <div class="title">Home Hubcasale</div>
-        ${this._info?t`<div class="version">v${this._info.version}</div>`:c}
+        ${this._info?t`<div class="version">v${this._info.version}</div>`:l}
       </div>
       <div class="content">
-        ${this._error?t`<div class="banner error">${this._error}</div>`:c}
-        ${this._info?this._renderInfo(this._info):this._error?c:t`<div class="loading">Caricamento…</div>`}
+        ${this._error?t`<div class="banner error">${this._error}</div>`:l}
+        ${this._info?this._renderInfo(this._info):this._error?l:t`<div class="loading">Caricamento…</div>`}
       </div>
     `}_renderInfo(o){return o.loaded?t`
       <div class="intro">
-        <div class="summary">${x(o)}</div>
+        <div class="summary">${b(o)}</div>
         <div class="hint">Un modulo spento non crea entità, ma i suoi dati salvati restano. Un modulo in errore non ferma gli altri. Dopo aver acceso o spento un modulo con delle schede, ricarica la pagina.</div>
       </div>
       <div class="card">
-        ${g(o).map(n=>this._renderRow(n))}
+        ${v(o).map(n=>this._renderRow(n))}
       </div>
-      ${this._busy?t`<div class="busy">Applico le modifiche…</div>`:c}
+      ${this._busy?t`<div class="busy">Applico le modifiche…</div>`:l}
     `:t`<div class="banner error">L'integrazione non è caricata: controlla il registro di Home Assistant.</div>`}_renderRow(o){return t`
       <div class="row ${o.control==="soon"?"soon":""}">
         <ha-icon .icon=${o.icon}></ha-icon>
         <div class="text">
           <div class="name">${o.name} <span class="chip ${o.chip.tone}">${o.chip.text}</span></div>
           <div class="desc">${o.description}</div>
-          ${o.error?t`<div class="err">${o.error}</div>`:c}
+          ${o.error?t`<div class="err">${o.error}</div>`:l}
         </div>
         <div class="control">
           ${o.control==="switch"?t`<ha-switch
                 .checked=${o.checked}
                 .disabled=${this._busy}
                 @change=${n=>this._toggle(o,n.target.checked)}
-              ></ha-switch>`:o.control==="always"?t`<span class="always">Sempre acceso</span>`:c}
+              ></ha-switch>`:o.control==="always"?t`<span class="always">Sempre acceso</span>`:o.control==="external"&&o.link?t`<button class="open" @click=${()=>k(o.link)}>Apri</button>`:l}
         </div>
       </div>
-    `}};a.styles=f`
+    `}};a.styles=h`
     :host {
       display: block;
       min-height: 100vh;
@@ -80,6 +80,10 @@ import{a as v,b as h}from"./chunks/chunk-UMK7LXVS.js";import{a as f,d as t,g as 
     .err { color: var(--error-color, #db4437); font-size: 13px; margin-top: 4px; word-break: break-word; }
     .control { flex: none; }
     .always { color: var(--secondary-text-color); font-size: 13px; }
+    .open {
+      font: inherit; font-size: 14px; font-weight: 500; min-height: 40px; padding: 0 16px; border-radius: 20px; cursor: pointer;
+      border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-color);
+    }
     .chip { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 10px; }
     .chip.ok { background: rgba(var(--rgb-success-color, 67, 160, 71), 0.15); color: var(--success-color, #43a047); }
     .chip.off { background: rgba(127, 127, 127, 0.15); color: var(--secondary-text-color); }
@@ -88,4 +92,4 @@ import{a as v,b as h}from"./chunks/chunk-UMK7LXVS.js";import{a as f,d as t,g as 
     .banner { padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; }
     .banner.error { background: rgba(var(--rgb-error-color, 219, 68, 55), 0.12); color: var(--error-color, #db4437); }
     .loading, .busy { color: var(--secondary-text-color); padding: 16px 4px; }
-  `,d([v({attribute:!1})],a.prototype,"hass",2),d([v({type:Boolean})],a.prototype,"narrow",2),d([h()],a.prototype,"_info",2),d([h()],a.prototype,"_error",2),d([h()],a.prototype,"_busy",2);function m(r){return r&&typeof r=="object"&&"message"in r?String(r.message):String(r)}customElements.get("home-hubcasale-panel")||customElements.define("home-hubcasale-panel",a);
+  `,d([u({attribute:!1})],a.prototype,"hass",2),d([u({type:Boolean})],a.prototype,"narrow",2),d([f()],a.prototype,"_info",2),d([f()],a.prototype,"_error",2),d([f()],a.prototype,"_busy",2);function k(r){history.pushState(null,"",r),window.dispatchEvent(new CustomEvent("location-changed",{detail:{replace:!1}}))}function m(r){return r&&typeof r=="object"&&"message"in r?String(r.message):String(r)}customElements.get("home-hubcasale-panel")||customElements.define("home-hubcasale-panel",a);

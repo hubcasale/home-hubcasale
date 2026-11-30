@@ -138,9 +138,24 @@ class Hub:
                 "enabled": s.info.always_on or s.info.key in chosen,
                 "status": s.status,
                 "error": s.error,
+                "external": self._external(s.info.external),
             }
             for s in self.states.values()
         ]
+
+    def _external(self, domain: str | None) -> dict[str, Any] | None:
+        """Stato di un'integrazione esterna: installata, voce, stato della voce (loaded, setup_retry, ...), disattivata."""
+        if domain is None:
+            return None
+        entries = self.hass.config_entries.async_entries(domain)
+        entry = entries[0] if entries else None
+        return {
+            "domain": domain,
+            "installed": entry is not None,
+            "title": entry.title if entry else None,
+            "state": entry.state.value if entry else None,
+            "disabled": bool(entry and entry.disabled_by),
+        }
 
 
 def _describe(err: BaseException) -> str:

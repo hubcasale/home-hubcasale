@@ -242,3 +242,19 @@ async def test_schede_module_creates_no_entities(hass: HomeAssistant):
     assert hass.states.get(MODULI).attributes["moduli"] == {"sistema": STATUS_OK, "luci": STATUS_OFF, "elettrodomestici": STATUS_OFF, "meteo": STATUS_OFF, "energia": STATUS_OFF, "riscaldamento": STATUS_OFF, "schede": STATUS_OK}
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     assert [e.entity_id for e in entities] == [MODULI]
+
+
+async def test_external_module_row(hass: HomeAssistant, hass_ws_client):
+    """La caldaia è un'integrazione esterna: il pannello ne mostra lo stato, non si accende da qui."""
+    entry = await _setup(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/info"})
+    caldaia = {m["key"]: m for m in (await client.receive_json())["result"]["modules"]}["caldaia"]
+    assert caldaia["external"] == {"domain": "aguaiot_hubcasale", "installed": False, "title": None, "state": None, "disabled": False}
+    assert not caldaia["selectable"]
+    MockConfigEntry(domain="aguaiot_hubcasale", title="Nobis-Fi", data={}).add_to_hass(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/info"})
+    caldaia = {m["key"]: m for m in (await client.receive_json())["result"]["modules"]}["caldaia"]
+    assert caldaia["external"]["installed"] and caldaia["external"]["title"] == "Nobis-Fi"
+    assert caldaia["external"]["state"] == "not_loaded"
+    assert entry.state is ConfigEntryState.LOADED

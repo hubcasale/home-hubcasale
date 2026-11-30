@@ -69,6 +69,8 @@ class ModuleInfo:
     factory: Callable[..., Module] | None = None
     #: sempre acceso, non si può spegnere (il modulo di sistema)
     always_on: bool = False
+    #: dominio di un'integrazione esterna che fa questo lavoro (il pannello ne mostra lo stato e il collegamento)
+    external: str | None = None
 
     @property
     def available(self) -> bool:
@@ -95,7 +97,13 @@ def _catalog() -> tuple[ModuleInfo, ...]:
         ModuleInfo("meteo", "Meteo", "mdi:weather-partly-cloudy", "Stazione meteo personale (scheda Weather Hubcasale)", MeteoModule),
         ModuleInfo("energia", "Energia", "mdi:flash", "Consumi elettrici, fasce e bolletta stimata", EnergiaModule),
         ModuleInfo("riscaldamento", "Riscaldamento", "mdi:radiator", "Stufa a pellet e termostato ambiente (da Impianto riscaldamento)", RiscaldamentoModule),
-        ModuleInfo("caldaia", "Caldaia Micronova", "mdi:fire", "Caldaia a pellet Micronova: Bluetooth, cloud o tramite la centralina"),
+        ModuleInfo(
+            "caldaia",
+            "Caldaia Micronova",
+            "mdi:fire",
+            "Caldaia a pellet Micronova: Bluetooth, cloud o tramite la centralina (integrazione Micronova Agua IOT (hubcasale))",
+            external="aguaiot_hubcasale",
+        ),
         ModuleInfo("schede", "Schede", "mdi:view-dashboard", "Ricarica dell'auto (EV Charge Flow) e videocitofono", SchedeModule),
     )
 

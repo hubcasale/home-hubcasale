@@ -57,3 +57,20 @@ test("riassunto", () => {
     "2 moduli attivi · 1 in errore · 1 in arrivo",
   );
 });
+
+test("integrazione esterna: stato e collegamento, nessun interruttore", () => {
+  const ext = (e: Partial<ModuleInfo["external"] & object>) =>
+    mod("caldaia", { available: false, selectable: false, external: { domain: "aguaiot_hubcasale", installed: true, title: "Nobis-Fi", state: "loaded", disabled: false, ...e } });
+  const r = rowFor(ext({}));
+  assert.equal(r.control, "external");
+  assert.equal(r.link, "/config/integrations/integration/aguaiot_hubcasale");
+  assert.deepEqual(r.chip, { text: "Integrazione esterna · attiva", tone: "ok" });
+  assert.equal(rowFor(ext({ state: "setup_retry" })).chip.tone, "error");
+  assert.equal(rowFor(ext({ disabled: true, state: "not_loaded" })).chip.text, "Disattivata");
+  assert.equal(rowFor(ext({ installed: false, title: null, state: null })).chip.text, "Non installata");
+  // nel riassunto conta come esterno, non «in arrivo»; gli interruttori non lo toccano
+  const i = info([mod("s", { status: "attivo" }), ext({}), mod("futuro", { available: false, selectable: false })]);
+  assert.equal(summary(i), "1 modulo attivo · 1 esterno · 1 in arrivo");
+  assert.deepEqual(toggled(i, "caldaia", true), []);
+  assert.deepEqual(rows(i).map((x) => x.key), ["s", "caldaia", "futuro"]);
+});

@@ -2,7 +2,7 @@
 
 Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si accendono e si spengono: luci, elettrodomestici, meteo, energia, riscaldamento, caldaia Micronova e schede varie. Un solo aggiornamento da HACS, un solo file JS per tutte le schede, un pannello comune per i moduli e le preferenze.
 
-> **Stato:** v0.8.0. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Elettrodomestici**, **Meteo** (Weather Hubcasale), **Energia** (Consumi elettrici) e **Riscaldamento** (stufa a pellet, termostato e le schede dell'impianto). Tutti tranne Schede hanno il trasloco automatico dalle vecchie integrazioni. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
+> **Stato:** v0.8.1. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Elettrodomestici**, **Meteo** (Weather Hubcasale), **Energia** (Consumi elettrici) e **Riscaldamento** (stufa a pellet, termostato e le schede dell'impianto). Tutti tranne Schede hanno il trasloco automatico dalle vecchie integrazioni. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
 
 ## Come funziona
 
@@ -21,7 +21,7 @@ Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si 
 | Meteo | ✅ | `weather-hubcasale-card` ([guida e trasloco](docs/moduli/meteo.md)) |
 | Energia | ✅ | `consumi-elettrici` ([guida e trasloco](docs/moduli/energia.md)) |
 | Riscaldamento | ✅ stufa e termostato ([guida e trasloco](docs/moduli/riscaldamento.md)), schede dell'impianto ([guida](docs/moduli/impianto-schede.md)) | `impianto-riscaldamento`, schede di `impianto-riscaldamento-dashboard` |
-| Caldaia Micronova | in arrivo | `home_assistant_micronova_agua_iot_hubcasale` |
+| Caldaia Micronova | integrazione esterna: resta [Micronova Agua IOT (hubcasale)](https://github.com/hubcasale/home_assistant_micronova_agua_iot_hubcasale), che segue gli aggiornamenti dell'originale; il pannello ne mostra lo stato | `home_assistant_micronova_agua_iot_hubcasale` |
 | Schede | ✅ | `ev-charge-flow-card` ([guida](docs/schede/ev-charge-flow-card.md)), `videocitofono-card` ([guida](docs/schede/videocitofono-card.md)) |
 
 La **Leapmotor Mate card** resta un repository a parte ([hubcasale/leapmotor-mate-card](https://github.com/hubcasale/leapmotor-mate-card)): è un fork di un lavoro sotto licenza GPL-3.0 e non può entrare in un pacchetto MIT.

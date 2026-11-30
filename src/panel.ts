@@ -98,7 +98,9 @@ class HomeHubcasalePanel extends LitElement {
               ></ha-switch>`
             : row.control === "always"
               ? html`<span class="always">Sempre acceso</span>`
-              : nothing}
+              : row.control === "external" && row.link
+                ? html`<button class="open" @click=${() => _navigate(row.link!)}>Apri</button>`
+                : nothing}
         </div>
       </div>
     `;
@@ -151,6 +153,10 @@ class HomeHubcasalePanel extends LitElement {
     .err { color: var(--error-color, #db4437); font-size: 13px; margin-top: 4px; word-break: break-word; }
     .control { flex: none; }
     .always { color: var(--secondary-text-color); font-size: 13px; }
+    .open {
+      font: inherit; font-size: 14px; font-weight: 500; min-height: 40px; padding: 0 16px; border-radius: 20px; cursor: pointer;
+      border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-color);
+    }
     .chip { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 10px; }
     .chip.ok { background: rgba(var(--rgb-success-color, 67, 160, 71), 0.15); color: var(--success-color, #43a047); }
     .chip.off { background: rgba(127, 127, 127, 0.15); color: var(--secondary-text-color); }
@@ -160,6 +166,12 @@ class HomeHubcasalePanel extends LitElement {
     .banner.error { background: rgba(var(--rgb-error-color, 219, 68, 55), 0.12); color: var(--error-color, #db4437); }
     .loading, .busy { color: var(--secondary-text-color); padding: 16px 4px; }
   `;
+}
+
+/** Va a una pagina di Home Assistant senza ricaricare (come i collegamenti interni di Home Assistant). */
+function _navigate(path: string): void {
+  history.pushState(null, "", path);
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
 }
 
 function _message(err: unknown): string {

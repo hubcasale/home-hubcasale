@@ -30,20 +30,26 @@
   import "./build/panel.js";
   const catalog = [
     ["sistema", "Sistema", "Stato dei moduli e versione", true, true],
-    ["luci", "Luci", "Timer di spegnimento di luci e prese", true, false],
-    ["elettrodomestici", "Elettrodomestici", "Cicli, consumi e costi degli elettrodomestici, umidostato", true, false],
-    ["meteo", "Meteo", "Stazione meteo personale", false, false],
-    ["energia", "Energia", "Consumi elettrici, fasce e bolletta stimata", false, false],
-    ["riscaldamento", "Riscaldamento", "Stufa, termostato e impianto (boiler, puffer, CLESS)", false, false],
-    ["caldaia", "Caldaia Micronova", "Caldaia a pellet Micronova: Bluetooth, cloud o tramite la centralina", false, false],
-    ["schede", "Schede", "Ricarica dell'auto, Leapmotor, videocitofono", false, false],
+    ["luci", "Luci", "Timer di spegnimento di luci e prese (da Timer luci)", true, false],
+    ["elettrodomestici", "Elettrodomestici", "Cicli, consumi e costi degli elettrodomestici, umidostato, robot", true, false],
+    ["meteo", "Meteo", "Stazione meteo personale (scheda Weather Hubcasale)", true, false],
+    ["energia", "Energia", "Consumi elettrici, fasce e bolletta stimata", true, false],
+    ["riscaldamento", "Riscaldamento", "Stufa a pellet e termostato ambiente (da Impianto riscaldamento)", true, false],
+    ["caldaia", "Caldaia Micronova", "Caldaia a pellet Micronova: Bluetooth, cloud o tramite la centralina (integrazione Micronova Agua IOT (hubcasale))", false, false, "aguaiot_hubcasale"],
+    ["schede", "Schede", "Ricarica dell'auto (EV Charge Flow) e videocitofono", true, false],
   ];
-  let enabled = ["luci"];
-  const info = () => ({ version: "0.1.0", entry_id: "x", loaded: true, modules: catalog.map(([key, name, description, available, always]) => {
+  let enabled = ["luci", "elettrodomestici", "meteo", "energia", "riscaldamento", "schede"];
+  // ?esterna=loaded|setup_retry|disabilitata|assente: stato dell'integrazione della caldaia
+  const ext = new URLSearchParams(location.search).get("esterna") || "loaded";
+  const external = (domain) => !domain ? null : ext === "assente"
+    ? { domain, installed: false, title: null, state: null, disabled: false }
+    : { domain, installed: true, title: "Nobis-Fi", state: ext === "disabilitata" ? "not_loaded" : ext, disabled: ext === "disabilitata" };
+  const info = () => ({ version: "0.8.1", entry_id: "x", loaded: true, modules: catalog.map(([key, name, description, available, always, domain]) => {
     const on = always || enabled.includes(key);
     const broken = document.getElementById("err").checked && key === "elettrodomestici" && on;
     return { key, name, icon: "mdi:x", description, available, selectable: available && !always, always_on: always, enabled: on,
-      status: !available || !on ? "spento" : broken ? "errore" : "attivo", error: broken ? "RuntimeError: dati salvati illeggibili" : null };
+      status: !available || !on ? "spento" : broken ? "errore" : "attivo", error: broken ? "RuntimeError: dati salvati illeggibili" : null,
+      external: external(domain) };
   }) });
   const hass = { callWS: async (msg) => { await new Promise((r) => setTimeout(r, 300)); if (msg.type.endsWith("set_modules")) enabled = msg.modules; return info(); } };
   document.querySelector("home-hubcasale-panel").hass = hass;
