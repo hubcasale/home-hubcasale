@@ -2,12 +2,13 @@
 
 Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si accendono e si spengono: luci, elettrodomestici, meteo, energia, riscaldamento, caldaia Micronova e schede varie. Un solo aggiornamento da HACS, un solo file JS per tutte le schede, un pannello comune per i moduli e le preferenze.
 
-> **Stato:** v0.5.0. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Elettrodomestici** e **Meteo** (Weather Hubcasale), questi ultimi tre con trasloco automatico dalle vecchie integrazioni. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
+> **Stato:** v0.6.0. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Elettrodomestici**, **Meteo** (Weather Hubcasale) ed **Energia** (Consumi elettrici). Tutti tranne Schede hanno il trasloco automatico dalle vecchie integrazioni. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
 
 ## Come funziona
 
 - **Moduli isolati.** Ogni modulo si avvia per conto suo: se uno va in errore (all'avvio o creando le entità) resta in errore, gli altri partono lo stesso. L'errore si vede nel pannello e nel sensore `sensor.home_hubcasale_moduli_attivi`.
 - **Accendere e spegnere.** Dal pannello *Home Hubcasale* nella barra laterale (solo amministratori) oppure da *Impostazioni → Dispositivi e servizi → Home Hubcasale → Configura*. Un modulo spento non crea entità; i suoi dati salvati restano.
+- **Impostazioni dei moduli.** Ogni modulo le tiene dove le teneva la vecchia integrazione: nelle schede (Luci, Elettrodomestici, Meteo) o in *Configura* (Energia: contatore, tariffa, bolletta, avvisi). I consumatori di Energia sono sotto-voci di Home Hubcasale (*Aggiungi consumatore*).
 - **Schede caricate quando servono.** Ogni pagina di Home Assistant scarica solo un piccolo caricatore (circa 4 KB). Il codice di una scheda viene scaricato la prima volta che una dashboard la usa. Le schede mantengono i nomi di oggi (per esempio `custom:videocitofono-card`), quindi le dashboard non vanno modificate. Il caricatore registra solo le schede dei moduli accesi; dopo aver acceso o spento un modulo ricarica la pagina (sul tablet, svuota la cache di Fully Kiosk).
 
 ## Moduli
@@ -18,7 +19,7 @@ Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si 
 | Luci | ✅ | `luci-timer` ([guida e trasloco](docs/moduli/luci.md)) |
 | Elettrodomestici | ✅ | `elettrodomestici` ([guida e trasloco](docs/moduli/elettrodomestici.md)) |
 | Meteo | ✅ | `weather-hubcasale-card` ([guida e trasloco](docs/moduli/meteo.md)) |
-| Energia | in arrivo | `consumi-elettrici` |
+| Energia | ✅ | `consumi-elettrici` ([guida e trasloco](docs/moduli/energia.md)) |
 | Riscaldamento | in arrivo | `impianto-riscaldamento`, `impianto-riscaldamento-dashboard` |
 | Caldaia Micronova | in arrivo | `home_assistant_micronova_agua_iot_hubcasale` |
 | Schede | ✅ | `ev-charge-flow-card` ([guida](docs/schede/ev-charge-flow-card.md)), `videocitofono-card` ([guida](docs/schede/videocitofono-card.md)) |

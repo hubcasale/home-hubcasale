@@ -34,6 +34,7 @@ from .const import (
 from .hub import Hub
 from .modules import selectable_keys
 from .modules.elettrodomestici import websocket as elettro_websocket
+from .modules.energia import websocket as energia_websocket
 from .modules.luci import websocket as luci_websocket
 from .modules.meteo import websocket as meteo_websocket
 
@@ -62,7 +63,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         _LOGGER.warning("Frontend non trovato in %s: costruiscilo con npm run build", folder)
     websocket_api.async_register_command(hass, ws_info)
     websocket_api.async_register_command(hass, ws_set_modules)
-    for command in (*luci_websocket.COMMANDS, *elettro_websocket.COMMANDS, *meteo_websocket.COMMANDS):
+    for command in (*luci_websocket.COMMANDS, *elettro_websocket.COMMANDS, *meteo_websocket.COMMANDS, *energia_websocket.COMMANDS):
         websocket_api.async_register_command(hass, command)
     return True
 
@@ -75,7 +76,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, platforms)
     _add_loader(hass, hub)
     await _register_panel(hass)
+    hub.subentries_seen = _subentries(entry)
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
+
+
+def _subentries(entry: ConfigEntry) -> dict[str, tuple[str, str, dict[str, Any]]]:
+    return {sid: (sub.subentry_type, sub.title, dict(sub.data)) for sid, sub in entry.subentries.items()}
+
+
+async def _async_entry_updated(hass: HomeAssistant, entry: HubConfigEntry) -> None:
+    """Si ricarica la voce se l'ha chiesto il flusso delle opzioni o se sono cambiate le sotto-voci (es. un consumatore).
+
+    Le opzioni cambiate dai moduli stessi (es. la durata di una luce) non ricaricano: il modulo le applica da sé."""
+    hub = getattr(entry, "runtime_data", None)
+    if hub is None:
+        return
+    if hub.reload_requested or _subentries(entry) != hub.subentries_seen:
+        hub.reload_requested = False
+        hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:

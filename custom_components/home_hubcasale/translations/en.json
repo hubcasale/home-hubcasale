@@ -16,16 +16,107 @@
   },
   "options": {
     "step": {
-      "init": {
+      "modules": {
         "title": "Modules",
         "description": "Turn modules on or off. A module that is off creates no entities; its saved data is kept.",
         "data": {
           "modules": "Modules on"
         }
+      },
+      "init": {
+        "title": "Home Hubcasale",
+        "menu_options": {
+          "modules": "Modules on",
+          "energia_meter": "Energy: main meter",
+          "energia_tariff": "Energy: tariff",
+          "energia_bill": "Energy: bill",
+          "energia_alerts": "Energy: alerts and report"
+        }
+      },
+      "energia_meter": {
+        "title": "Main meter",
+        "data": {
+          "meter_power": "Meter power sensors (W)",
+          "meter_energy": "Meter energy sensors (kWh)",
+          "contract_kw": "Contract power",
+          "contract_kw_f3": "Power in band F3 (0 = same)"
+        },
+        "data_description": {
+          "meter_power": "The whole-house total. Several sensors are summed.",
+          "meter_energy": "Optional but recommended: without it energy is computed from power.",
+          "contract_kw": "Committed power (for example 3, 4.5 or 6 kW): used by the overload alert and the bill.",
+          "contract_kw_f3": "For the Italian ARERA electric-vehicle trial: 6 kW at night (23-7), on Sundays and holidays. The overload alert follows the power valid at that time."
+        }
+      },
+      "energia_tariff": {
+        "title": "Tariff",
+        "description": "Bands follow the Italian ARERA calendar: F1 Mon-Fri 8-19; F2 Mon-Fri 7-8 and 19-23, Saturday 7-23; F3 nights, Sundays and holidays. kWh per band are always counted, even with a fixed price.",
+        "data": {
+          "tariff_mode": "Price type",
+          "price": "Fixed price",
+          "price_entity": "Price entity",
+          "price_f1": "F1 price",
+          "price_f2": "F2 price",
+          "price_f3": "F3 price",
+          "entity_f1": "F1 price entity",
+          "entity_f2": "F2 price entity",
+          "entity_f3": "F3 price entity"
+        },
+        "data_description": {
+          "price": "Also used when the price entity is unavailable.",
+          "entity_f1": "Optional: when set they take precedence over the prices above."
+        }
+      },
+      "energia_bill": {
+        "title": "Bill",
+        "description": "The items beyond the energy price: you find them on your bill or contract.",
+        "data": {
+          "bill_enabled": "Estimate the bill",
+          "full_cost": "Costs include transport, charges, excise and VAT",
+          "energy_fixed_year": "Energy fixed fee",
+          "energy_extra_kwh": "Other energy charges per kWh",
+          "other_month": "Other items per month",
+          "transport_fixed_year": "Transport fixed fee",
+          "transport_power_year": "Power fee",
+          "transport_kwh": "Transport, per kWh",
+          "charges_kwh": "System charges, per kWh",
+          "excise_kwh": "Excise",
+          "vat": "VAT"
+        },
+        "data_description": {
+          "energy_fixed_year": "Retail fee and other fixed energy items, summed over a year.",
+          "energy_extra_kwh": "Energy items not included in the price, such as dispatching. If the price excludes grid losses, add them here.",
+          "transport_fixed_year": "Transport fixed fee, over a year.",
+          "transport_power_year": "Transport power fee, per kW and over a year.",
+          "transport_kwh": "Transport energy fee plus the variable UC components.",
+          "charges_kwh": "ASOS plus ARIM.",
+          "excise_kwh": "Excise duty per kWh. The exemption for low monthly consumption is not modelled.",
+          "other_month": "Fixed monthly discounts or charges, signed: a 7.80 discount is -7.80.",
+          "full_cost": "When on, meter and consumer costs are the real billed ones (without fixed fees); otherwise energy only."
+        }
+      },
+      "energia_alerts": {
+        "title": "Alerts and report",
+        "data": {
+          "notify_services": "Who receives the report",
+          "overload_notify": "Who receives the overload alert",
+          "monthly_report": "Monthly report, on the first day of the month",
+          "overload_alert": "Alert when available power is exceeded",
+          "overload_minutes": "Minutes above the threshold before alerting"
+        },
+        "data_description": {
+          "overload_notify": "Empty = same as the report.",
+          "notify_services": "Notify services. The consumi_elettrici_report and consumi_elettrici_sovraccarico events are fired anyway.",
+          "overload_alert": "The threshold is contract power plus 10%. The integration only alerts: it switches nothing off."
+        }
       }
     },
     "abort": {
       "no_modules": "There are no modules to choose yet: for now there is only the system module, always on."
+    },
+    "error": {
+      "meter_required": "Choose at least one power sensor.",
+      "entity_required": "Choose the price entity."
     }
   },
   "entity": {
@@ -69,6 +160,74 @@
       },
       "elettrodomestici_manutenzione": {
         "name": "Maintenance"
+      },
+      "energia_potenza": {
+        "name": "Power"
+      },
+      "energia_non_monitorato_potenza": {
+        "name": "Unmonitored power"
+      },
+      "energia_non_monitorato_quota_oggi": {
+        "name": "Unmonitored share today"
+      },
+      "energia_prezzo": {
+        "name": "Energy price"
+      },
+      "energia_fascia": {
+        "name": "Time band",
+        "state": {
+          "f1": "F1",
+          "f2": "F2",
+          "f3": "F3"
+        }
+      },
+      "energia_picco_oggi": {
+        "name": "Peak today"
+      },
+      "energia_bolletta_mese": {
+        "name": "Estimated bill this month"
+      },
+      "energia_bolletta_mese_scorso": {
+        "name": "Estimated bill last month"
+      },
+      "energia_bolletta_anno": {
+        "name": "Estimated bill this year"
+      },
+      "energia_energia_oggi": {
+        "name": "Energy today"
+      },
+      "energia_costo_oggi": {
+        "name": "Cost today"
+      },
+      "energia_non_monitorato_energia_oggi": {
+        "name": "Unmonitored energy today"
+      },
+      "energia_energia_settimana": {
+        "name": "Energy this week"
+      },
+      "energia_costo_settimana": {
+        "name": "Cost this week"
+      },
+      "energia_non_monitorato_energia_settimana": {
+        "name": "Unmonitored energy this week"
+      },
+      "energia_energia_mese": {
+        "name": "Energy this month"
+      },
+      "energia_costo_mese": {
+        "name": "Cost this month"
+      },
+      "energia_non_monitorato_energia_mese": {
+        "name": "Unmonitored energy this month"
+      },
+      "energia_energia_anno": {
+        "name": "Energy this year"
+      },
+      "energia_costo_anno": {
+        "name": "Cost this year"
+      },
+      "energia_non_monitorato_energia_anno": {
+        "name": "Unmonitored energy this year"
       }
     },
     "number": {
@@ -90,6 +249,9 @@
     "binary_sensor": {
       "elettrodomestici_in_funzione": {
         "name": "Running"
+      },
+      "energia_sovraccarico": {
+        "name": "Overload"
       }
     },
     "button": {
@@ -98,6 +260,71 @@
       },
       "elettrodomestici_manutenzione_fatta": {
         "name": "Maintenance done"
+      }
+    }
+  },
+  "config_subentries": {
+    "consumer": {
+      "initiate_flow": {
+        "user": "Add consumer"
+      },
+      "entry_type": "Consumer",
+      "step": {
+        "user": {
+          "title": "New consumer",
+          "description": "Something that draws power and has a sensor: a plug, a line, the wallbox. One of the two sensors is enough.",
+          "data": {
+            "name": "Name",
+            "icon": "Icon",
+            "power_entity": "Power sensor (W)",
+            "energy_entity": "Energy sensor (kWh)",
+            "parent": "It sits behind"
+          },
+          "data_description": {
+            "power_entity": "Used for live power. Without an energy sensor, energy is computed from it.",
+            "energy_entity": "A counter that grows over time (kWh or Wh): the most accurate source, and it brings its history.",
+            "parent": "Usually the main meter. If this consumer is on a line that already has its own sensor (for example \"Apartment\"), choose that line: it will not be counted twice."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit consumer",
+          "data": {
+            "name": "Name",
+            "icon": "Icon",
+            "power_entity": "Power sensor (W)",
+            "energy_entity": "Energy sensor (kWh)",
+            "parent": "It sits behind"
+          },
+          "data_description": {
+            "power_entity": "Used for live power. Without an energy sensor, energy is computed from it.",
+            "energy_entity": "A counter that grows over time (kWh or Wh): the most accurate source, and it brings its history.",
+            "parent": "Usually the main meter. If this consumer is on a line that already has its own sensor (for example \"Apartment\"), choose that line: it will not be counted twice."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "name_exists": "A consumer with this name already exists.",
+        "sensor_required": "Choose at least one sensor, power or energy.",
+        "parent_invalid": "This choice is not possible: a line that contains other consumers cannot sit behind another one."
+      },
+      "abort": {
+        "reconfigure_successful": "Consumer updated."
+      }
+    }
+  },
+  "selector": {
+    "tariff_mode": {
+      "options": {
+        "fixed": "Fixed price",
+        "entity": "Price from an entity",
+        "bands": "Price per band F1, F2, F3"
+      }
+    },
+    "report_period": {
+      "options": {
+        "last_month": "Last month",
+        "month": "Current month"
       }
     }
   }

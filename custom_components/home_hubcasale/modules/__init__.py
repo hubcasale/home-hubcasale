@@ -81,6 +81,7 @@ class ModuleInfo:
 
 def _catalog() -> tuple[ModuleInfo, ...]:
     from .elettrodomestici import ElettrodomesticiModule
+    from .energia import EnergiaModule
     from .luci import LuciModule
     from .meteo import MeteoModule
     from .schede import SchedeModule
@@ -91,7 +92,7 @@ def _catalog() -> tuple[ModuleInfo, ...]:
         ModuleInfo("luci", "Luci", "mdi:lightbulb-auto", "Timer di spegnimento di luci e prese (da Timer luci)", LuciModule),
         ModuleInfo("elettrodomestici", "Elettrodomestici", "mdi:washing-machine", "Cicli, consumi e costi degli elettrodomestici, umidostato, robot", ElettrodomesticiModule),
         ModuleInfo("meteo", "Meteo", "mdi:weather-partly-cloudy", "Stazione meteo personale (scheda Weather Hubcasale)", MeteoModule),
-        ModuleInfo("energia", "Energia", "mdi:flash", "Consumi elettrici, fasce e bolletta stimata"),
+        ModuleInfo("energia", "Energia", "mdi:flash", "Consumi elettrici, fasce e bolletta stimata", EnergiaModule),
         ModuleInfo("riscaldamento", "Riscaldamento", "mdi:radiator", "Stufa, termostato e impianto (boiler, puffer, CLESS)"),
         ModuleInfo("caldaia", "Caldaia Micronova", "mdi:fire", "Caldaia a pellet Micronova: Bluetooth, cloud o tramite la centralina"),
         ModuleInfo("schede", "Schede", "mdi:view-dashboard", "Ricarica dell'auto (EV Charge Flow) e videocitofono", SchedeModule),

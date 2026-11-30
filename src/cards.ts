@@ -11,6 +11,15 @@ import { startWatcher } from "./cards/videocitofono/overlay";
  */
 export const CARDS: LazyCard[] = [
   {
+    tag: "consumi-elettrici-card",
+    module: "energia",
+    name: "Consumi elettrici",
+    description: "Potenza di adesso, classifica dei consumatori, energia e costo per periodo, bolletta stimata.",
+    size: 8,
+    grid: () => ({ columns: 12, rows: "auto", min_columns: 6, min_rows: 3 }),
+    load: () => import("./cards/energia/consumi-elettrici-card").then((m) => m.ConsumiElettriciCard),
+  },
+  {
     tag: "weather-hubcasale-card",
     module: "meteo",
     name: "Weather Hubcasale",

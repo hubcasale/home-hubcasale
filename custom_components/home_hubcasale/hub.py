@@ -39,6 +39,10 @@ class Hub:
         self.entry = entry
         self.states: dict[str, ModuleState] = {info.key: ModuleState(info) for info in (modules if modules is not None else catalog())}
         self._listeners: list[Callable[[], None]] = []
+        #: sotto-voci con cui la voce è partita (se cambiano, la voce si ricarica)
+        self.subentries_seen: dict[str, Any] | None = None
+        #: il flusso delle opzioni chiede di ricaricare la voce al prossimo aggiornamento
+        self.reload_requested = False
 
     # --- avvio e arresto ---------------------------------------------------------------
 

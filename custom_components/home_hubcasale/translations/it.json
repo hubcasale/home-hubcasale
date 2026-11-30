@@ -16,16 +16,107 @@
   },
   "options": {
     "step": {
-      "init": {
+      "modules": {
         "title": "Moduli",
         "description": "Accendi o spegni i moduli. Un modulo spento non crea entità; i suoi dati salvati restano.",
         "data": {
           "modules": "Moduli accesi"
         }
+      },
+      "init": {
+        "title": "Home Hubcasale",
+        "menu_options": {
+          "modules": "Moduli accesi",
+          "energia_meter": "Energia: contatore generale",
+          "energia_tariff": "Energia: tariffa",
+          "energia_bill": "Energia: bolletta",
+          "energia_alerts": "Energia: avvisi e report"
+        }
+      },
+      "energia_meter": {
+        "title": "Contatore generale",
+        "data": {
+          "meter_power": "Sensori di potenza del contatore (W)",
+          "meter_energy": "Sensori di energia del contatore (kWh)",
+          "contract_kw": "Potenza del contratto",
+          "contract_kw_f3": "Potenza in fascia F3 (0 = uguale)"
+        },
+        "data_description": {
+          "meter_power": "Il totale di casa. Con più sensori i valori si sommano.",
+          "meter_energy": "Facoltativo ma consigliato: senza, l'energia si calcola dalla potenza.",
+          "contract_kw": "Potenza impegnata (per esempio 3, 4,5 o 6 kW): serve per l'avviso di sovraccarico e per la bolletta.",
+          "contract_kw_f3": "Per chi aderisce alla sperimentazione ARERA per la ricarica dei veicoli elettrici: 6 kW di notte (23-7), la domenica e i festivi. L'avviso di sovraccarico segue la potenza valida in quel momento."
+        }
+      },
+      "energia_tariff": {
+        "title": "Tariffa",
+        "description": "Le fasce seguono il calendario ARERA: F1 lun-ven 8-19; F2 lun-ven 7-8 e 19-23, sabato 7-23; F3 notte, domeniche e festivi. I kWh per fascia si contano sempre, anche con il prezzo fisso.",
+        "data": {
+          "tariff_mode": "Tipo di prezzo",
+          "price": "Prezzo fisso",
+          "price_entity": "Entità con il prezzo",
+          "price_f1": "Prezzo F1",
+          "price_f2": "Prezzo F2",
+          "price_f3": "Prezzo F3",
+          "entity_f1": "Entità con il prezzo F1",
+          "entity_f2": "Entità con il prezzo F2",
+          "entity_f3": "Entità con il prezzo F3"
+        },
+        "data_description": {
+          "price": "Vale anche quando l'entità del prezzo non è disponibile.",
+          "entity_f1": "Facoltative: se indicate, hanno la precedenza sui prezzi scritti sopra."
+        }
+      },
+      "energia_bill": {
+        "title": "Bolletta",
+        "description": "Le voci oltre al prezzo dell'energia: le trovi nella bolletta o nelle condizioni del contratto.",
+        "data": {
+          "bill_enabled": "Stima la bolletta",
+          "full_cost": "Costi comprensivi di trasporto, oneri, accise e IVA",
+          "energy_fixed_year": "Quota fissa materia energia",
+          "energy_extra_kwh": "Altri corrispettivi dell'energia al kWh",
+          "other_month": "Altre partite al mese",
+          "transport_fixed_year": "Quota fissa trasporto",
+          "transport_power_year": "Quota potenza",
+          "transport_kwh": "Trasporto, quota energia",
+          "charges_kwh": "Oneri di sistema, quota energia",
+          "excise_kwh": "Accise",
+          "vat": "IVA"
+        },
+        "data_description": {
+          "energy_fixed_year": "Commercializzazione e altre quote fisse della materia energia, sommate su un anno.",
+          "energy_extra_kwh": "Voci della materia energia che non sono nel prezzo, per esempio il dispacciamento (CdispD). Se il prezzo non comprende le perdite di rete, aggiungile qui.",
+          "transport_fixed_year": "Trasporto quota fissa, su un anno.",
+          "transport_power_year": "Trasporto quota potenza più UC6 fisso, per kW e su un anno.",
+          "transport_kwh": "Trasporto quota energia più UC3 e UC6 variabile.",
+          "charges_kwh": "ASOS più ARIM.",
+          "excise_kwh": "Imposta erariale: 0,0227 €/kWh. Sotto i 370 kWh al mese, per residenti fino a 3 kW, una parte è esente: qui non se ne tiene conto.",
+          "other_month": "Sconti o addebiti fissi mensili, con il segno: uno sconto di 7,80 € si scrive -7,80.",
+          "full_cost": "Se attivo, i costi di contatore e consumatori sono quelli veri in bolletta (senza le quote fisse); altrimenti solo l'energia."
+        }
+      },
+      "energia_alerts": {
+        "title": "Avvisi e report",
+        "data": {
+          "notify_services": "A chi mandare il report",
+          "overload_notify": "A chi mandare l'avviso di sovraccarico",
+          "monthly_report": "Report del mese, il primo giorno del mese",
+          "overload_alert": "Avvisa quando si supera la potenza disponibile",
+          "overload_minutes": "Minuti oltre la soglia prima dell'avviso"
+        },
+        "data_description": {
+          "overload_notify": "Vuoto = gli stessi del report.",
+          "notify_services": "Servizi di notifica. Gli eventi consumi_elettrici_report e consumi_elettrici_sovraccarico partono comunque.",
+          "overload_alert": "La soglia è la potenza del contratto più il 10%. L'integrazione avvisa soltanto: non spegne nulla."
+        }
       }
     },
     "abort": {
       "no_modules": "Non ci sono ancora moduli da scegliere: per ora c'è solo il modulo di sistema, sempre acceso."
+    },
+    "error": {
+      "meter_required": "Scegli almeno un sensore di potenza.",
+      "entity_required": "Scegli l'entità con il prezzo."
     }
   },
   "entity": {
@@ -69,6 +160,74 @@
       },
       "elettrodomestici_manutenzione": {
         "name": "Manutenzione"
+      },
+      "energia_potenza": {
+        "name": "Potenza"
+      },
+      "energia_non_monitorato_potenza": {
+        "name": "Non monitorato potenza"
+      },
+      "energia_non_monitorato_quota_oggi": {
+        "name": "Non monitorato quota oggi"
+      },
+      "energia_prezzo": {
+        "name": "Prezzo energia"
+      },
+      "energia_fascia": {
+        "name": "Fascia oraria",
+        "state": {
+          "f1": "F1",
+          "f2": "F2",
+          "f3": "F3"
+        }
+      },
+      "energia_picco_oggi": {
+        "name": "Picco di oggi"
+      },
+      "energia_bolletta_mese": {
+        "name": "Bolletta stimata mese"
+      },
+      "energia_bolletta_mese_scorso": {
+        "name": "Bolletta stimata mese scorso"
+      },
+      "energia_bolletta_anno": {
+        "name": "Bolletta stimata anno"
+      },
+      "energia_energia_oggi": {
+        "name": "Energia oggi"
+      },
+      "energia_costo_oggi": {
+        "name": "Costo oggi"
+      },
+      "energia_non_monitorato_energia_oggi": {
+        "name": "Non monitorato energia oggi"
+      },
+      "energia_energia_settimana": {
+        "name": "Energia settimana"
+      },
+      "energia_costo_settimana": {
+        "name": "Costo settimana"
+      },
+      "energia_non_monitorato_energia_settimana": {
+        "name": "Non monitorato energia settimana"
+      },
+      "energia_energia_mese": {
+        "name": "Energia mese"
+      },
+      "energia_costo_mese": {
+        "name": "Costo mese"
+      },
+      "energia_non_monitorato_energia_mese": {
+        "name": "Non monitorato energia mese"
+      },
+      "energia_energia_anno": {
+        "name": "Energia anno"
+      },
+      "energia_costo_anno": {
+        "name": "Costo anno"
+      },
+      "energia_non_monitorato_energia_anno": {
+        "name": "Non monitorato energia anno"
       }
     },
     "number": {
@@ -90,6 +249,9 @@
     "binary_sensor": {
       "elettrodomestici_in_funzione": {
         "name": "In funzione"
+      },
+      "energia_sovraccarico": {
+        "name": "Sovraccarico"
       }
     },
     "button": {
@@ -98,6 +260,71 @@
       },
       "elettrodomestici_manutenzione_fatta": {
         "name": "Manutenzione fatta"
+      }
+    }
+  },
+  "config_subentries": {
+    "consumer": {
+      "initiate_flow": {
+        "user": "Aggiungi consumatore"
+      },
+      "entry_type": "Consumatore",
+      "step": {
+        "user": {
+          "title": "Nuovo consumatore",
+          "description": "Qualcosa che consuma e ha un sensore: una presa, una linea, la wallbox. Basta uno dei due sensori.",
+          "data": {
+            "name": "Nome",
+            "icon": "Icona",
+            "power_entity": "Sensore di potenza (W)",
+            "energy_entity": "Sensore di energia (kWh)",
+            "parent": "Si trova sotto"
+          },
+          "data_description": {
+            "power_entity": "Serve per la potenza dal vivo. Se manca il sensore di energia, l'energia si calcola da qui.",
+            "energy_entity": "Contatore che cresce nel tempo (kWh o Wh): è la misura più precisa, e porta con sé lo storico.",
+            "parent": "Di solito il contatore generale. Se questo consumatore è su una linea che ha già il suo sensore (per esempio «Appartamento»), scegli quella linea: così non viene contato due volte."
+          }
+        },
+        "reconfigure": {
+          "title": "Modifica consumatore",
+          "data": {
+            "name": "Nome",
+            "icon": "Icona",
+            "power_entity": "Sensore di potenza (W)",
+            "energy_entity": "Sensore di energia (kWh)",
+            "parent": "Si trova sotto"
+          },
+          "data_description": {
+            "power_entity": "Serve per la potenza dal vivo. Se manca il sensore di energia, l'energia si calcola da qui.",
+            "energy_entity": "Contatore che cresce nel tempo (kWh o Wh): è la misura più precisa, e porta con sé lo storico.",
+            "parent": "Di solito il contatore generale. Se questo consumatore è su una linea che ha già il suo sensore (per esempio «Appartamento»), scegli quella linea: così non viene contato due volte."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Scrivi un nome.",
+        "name_exists": "C'è già un consumatore con questo nome.",
+        "sensor_required": "Scegli almeno un sensore, di potenza o di energia.",
+        "parent_invalid": "Questa scelta non è possibile: una linea che contiene altri consumatori non può stare sotto un'altra."
+      },
+      "abort": {
+        "reconfigure_successful": "Consumatore aggiornato."
+      }
+    }
+  },
+  "selector": {
+    "tariff_mode": {
+      "options": {
+        "fixed": "Prezzo fisso",
+        "entity": "Prezzo da un'entità",
+        "bands": "Prezzo per fasce F1, F2, F3"
+      }
+    },
+    "report_period": {
+      "options": {
+        "last_month": "Mese scorso",
+        "month": "Mese in corso"
       }
     }
   }

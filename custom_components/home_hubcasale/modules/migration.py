@@ -5,7 +5,7 @@ integrazione presente. Gli entity_id e i dispositivi (con aree e nomi scelti) re
 quindi storico, statistiche, dashboard e automazioni continuano a funzionare.
 
 1. la vecchia voce viene disattivata (si ferma e salva i suoi dati);
-2. impostazioni e file di dati vengono copiati;
+2. impostazioni, file di dati ed eventuali sotto-voci (con lo stesso id) vengono copiati;
 3. le entità passano alla piattaforma ``home_hubcasale`` con i nuovi unique_id;
 4. i dispositivi passano alla voce di Home Hubcasale con i nuovi identificativi.
 
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import logging
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler
+from homeassistant.config_entries import ConfigEntry, ConfigEntryDisabler, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -53,6 +53,10 @@ class Migration:
     unique_id: Callable[[str, str], str]
     #: nuovo identificativo di dispositivo: «resto» None = dispositivo generale
     identifier: Callable[[str, str | None], str]
+    #: tipi di sotto-voce da portare nella voce di Home Hubcasale (con lo stesso id, così entità e dispositivi le ritrovano)
+    subentry_types: tuple[str, ...] = ()
+    #: identificativi di dispositivo che non cominciano con l'id della vecchia voce (es. l'id di una sotto-voce): nuovo valore o None
+    foreign_identifier: Callable[[str, str], str | None] | None = None
 
 
 @dataclass
@@ -95,10 +99,21 @@ async def async_migrate(hass: HomeAssistant, entry: ConfigEntry, options: dict[s
             await hass.config_entries.async_set_disabled_by(old_id, None)
         raise
 
+    _copy_subentries(hass, entry, old, spec)
     entities = _move_entities(hass, entry.entry_id, old_id, spec)
     devices = _move_devices(hass, entry.entry_id, old_id, spec)
     _LOGGER.info("%s traslocato in Home Hubcasale: %s entità, %s dispositivi", spec.old_domain, entities, devices)
     return new_options, Migrated(old_id, entities, devices)
+
+
+def _copy_subentries(hass: HomeAssistant, entry: ConfigEntry, old: ConfigEntry, spec: Migration) -> None:
+    for sub in old.subentries.values():
+        if sub.subentry_type not in spec.subentry_types or sub.subentry_id in entry.subentries:
+            continue
+        hass.config_entries.async_add_subentry(
+            entry,
+            ConfigSubentry(data=sub.data, subentry_type=sub.subentry_type, title=sub.title, unique_id=sub.unique_id, subentry_id=sub.subentry_id),
+        )
 
 
 def _move_entities(hass: HomeAssistant, entry_id: str, old_id: str, spec: Migration) -> int:
@@ -109,7 +124,8 @@ def _move_entities(hass: HomeAssistant, entry_id: str, old_id: str, spec: Migrat
         if rest is None:
             _LOGGER.warning("Entità %s di %s con un identificativo inatteso: lasciata dov'è", ent.entity_id, spec.old_domain)
             continue
-        ereg.async_update_entity_platform(ent.entity_id, DOMAIN, new_config_entry_id=entry_id, new_unique_id=spec.unique_id(entry_id, rest))
+        sub = {"new_config_subentry_id": ent.config_subentry_id} if ent.config_subentry_id else {}
+        ereg.async_update_entity_platform(ent.entity_id, DOMAIN, new_config_entry_id=entry_id, new_unique_id=spec.unique_id(entry_id, rest), **sub)
         if ent.disabled_by is er.RegistryEntryDisabler.CONFIG_ENTRY:
             ereg.async_update_entity(ent.entity_id, disabled_by=None)
         moved += 1
@@ -128,7 +144,13 @@ def _move_devices(hass: HomeAssistant, entry_id: str, old_id: str, spec: Migrati
                 identifiers.add((DOMAIN, spec.identifier(entry_id, None)))
             elif (rest := _rest(old_id, value)) is not None:
                 identifiers.add((DOMAIN, spec.identifier(entry_id, rest)))
+            elif spec.foreign_identifier is not None and (other := spec.foreign_identifier(entry_id, value)) is not None:
+                identifiers.add((DOMAIN, other))
+            else:
+                identifiers.add((domain, value))  # sconosciuto: si lascia com'è piuttosto che perderlo
         changes: dict[str, Any] = {"new_identifiers": identifiers}
+        if device.config_subentry_id:
+            changes["new_config_subentry_id"] = device.config_subentry_id
         if device.disabled_by is dr.DeviceEntryDisabler.CONFIG_ENTRY:
             changes["disabled_by"] = None
         dreg.async_update_device(device.id, new_config_entry_id=entry_id, **changes)
