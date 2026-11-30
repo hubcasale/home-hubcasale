@@ -1,0 +1,95 @@
+"""I moduli di Home Hubcasale.
+
+Ogni parte della casa (luci, elettrodomestici, meteo, energia, riscaldamento,
+caldaia...) è un modulo: si accende o si spegne dalle opzioni o dal pannello,
+e un modulo che va in errore non ferma gli altri.
+
+Per aggiungere un modulo:
+
+1. crea ``modules/<chiave>.py`` con una sottoclasse di :class:`Module`;
+2. aggiungila a ``CATALOG`` qui sotto (l'ordine è quello del pannello);
+3. se usa una piattaforma nuova (``switch``, ``number``...) aggiungi il file
+   della piattaforma alla radice dell'integrazione (vedi ``sensor.py``).
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+if TYPE_CHECKING:
+    from ..hub import Hub
+
+
+class Module:
+    """Un modulo: si prepara in ``async_setup``, crea le entità per piattaforma, si chiude in ``async_unload``."""
+
+    #: piattaforme in cui il modulo crea entità
+    platforms: tuple[Platform, ...] = ()
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, hub: Hub, info: ModuleInfo) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.hub = hub
+        self.info = info
+
+    async def async_setup(self) -> None:
+        """Prepara il modulo (lettura dei dati salvati, ascolto degli stati...). Un'eccezione lo mette in errore."""
+
+    async def async_setup_platform(self, platform: Platform, async_add_entities: AddEntitiesCallback) -> None:
+        """Crea le entità del modulo per una piattaforma."""
+
+    async def async_unload(self) -> None:
+        """Chiude il modulo (ascoltatori, salvataggi)."""
+
+
+@dataclass(frozen=True)
+class ModuleInfo:
+    """Scheda di un modulo nel catalogo."""
+
+    key: str
+    name: str
+    icon: str
+    description: str
+    #: None = modulo ancora da portare dentro Home Hubcasale (il pannello lo mostra «in arrivo»)
+    factory: Callable[..., Module] | None = None
+    #: sempre acceso, non si può spegnere (il modulo di sistema)
+    always_on: bool = False
+
+    @property
+    def available(self) -> bool:
+        return self.factory is not None
+
+    @property
+    def selectable(self) -> bool:
+        return self.available and not self.always_on
+
+
+def _catalog() -> tuple[ModuleInfo, ...]:
+    from .sistema import SistemaModule
+
+    return (
+        ModuleInfo("sistema", "Sistema", "mdi:home-heart", "Stato dei moduli e versione", SistemaModule, always_on=True),
+        ModuleInfo("luci", "Luci", "mdi:lightbulb-auto", "Timer di spegnimento di luci e prese"),
+        ModuleInfo("elettrodomestici", "Elettrodomestici", "mdi:washing-machine", "Cicli, consumi e costi degli elettrodomestici, umidostato"),
+        ModuleInfo("meteo", "Meteo", "mdi:weather-partly-cloudy", "Stazione meteo personale"),
+        ModuleInfo("energia", "Energia", "mdi:flash", "Consumi elettrici, fasce e bolletta stimata"),
+        ModuleInfo("riscaldamento", "Riscaldamento", "mdi:radiator", "Stufa, termostato e impianto (boiler, puffer, CLESS)"),
+        ModuleInfo("caldaia", "Caldaia Micronova", "mdi:fire", "Caldaia a pellet Micronova: Bluetooth, cloud o tramite la centralina"),
+        ModuleInfo("schede", "Schede", "mdi:view-dashboard", "Ricarica dell'auto, Leapmotor, videocitofono"),
+    )
+
+
+def catalog() -> tuple[ModuleInfo, ...]:
+    """Tutti i moduli, nell'ordine del pannello."""
+    return _catalog()
+
+
+def selectable_keys() -> list[str]:
+    """Chiavi dei moduli che si possono accendere o spegnere."""
+    return [info.key for info in catalog() if info.selectable]

@@ -1,0 +1,146 @@
+"""Home Hubcasale: un'unica integrazione per la casa, fatta di moduli che si accendono e si spengono.
+
+Questa voce avvia i moduli accesi (vedi ``hub.py`` e ``modules/``), serve i file
+del frontend (caricatore delle schede e pannello) e registra i comandi websocket
+usati dal pannello.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
+
+from .const import (
+    CONF_MODULES,
+    DOMAIN,
+    FRONTEND_DIR,
+    LOADER_FILE,
+    PANEL_ELEMENT,
+    PANEL_FILE,
+    PANEL_URL_PATH,
+    STATIC_URL,
+    TITLE,
+)
+from .hub import Hub
+from .modules import selectable_keys
+
+_LOGGER = logging.getLogger(__name__)
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+type HubConfigEntry = ConfigEntry[Hub]
+
+
+def _version() -> str:
+    try:
+        return json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
+    except (OSError, ValueError, KeyError):
+        return "0"
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Una volta sola: file del frontend e comandi websocket."""
+    version = await hass.async_add_executor_job(_version)
+    hass.data[DOMAIN] = {"version": version}
+    folder = Path(__file__).parent / FRONTEND_DIR
+    if await hass.async_add_executor_job((folder / LOADER_FILE).is_file):
+        await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(folder), cache_headers=False)])
+        frontend.add_extra_js_url(hass, f"{STATIC_URL}/{LOADER_FILE}?v={version}")
+    else:
+        _LOGGER.warning("Frontend non trovato in %s: costruiscilo con npm run build", folder)
+    websocket_api.async_register_command(hass, ws_info)
+    websocket_api.async_register_command(hass, ws_set_modules)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
+    hub = Hub(hass, entry)
+    entry.runtime_data = hub
+    await hub.async_start()
+    hass.data[DOMAIN]["platforms"] = platforms = hub.platforms()
+    await hass.config_entries.async_forward_entry_setups(entry, platforms)
+    await _register_panel(hass)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
+    ok = await hass.config_entries.async_unload_platforms(entry, hass.data[DOMAIN].get("platforms", []))
+    if ok:
+        await entry.runtime_data.async_stop()
+        frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
+    return ok
+
+
+async def _register_panel(hass: HomeAssistant) -> None:
+    """Pannello «Home Hubcasale» nella barra laterale (solo amministratori): moduli e preferenze."""
+    if PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
+        return
+    if not await hass.async_add_executor_job((Path(__file__).parent / FRONTEND_DIR / PANEL_FILE).is_file):
+        return
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL_PATH,
+        webcomponent_name=PANEL_ELEMENT,
+        sidebar_title=TITLE,
+        sidebar_icon="mdi:home-heart",
+        module_url=f"{STATIC_URL}/{PANEL_FILE}?v={hass.data[DOMAIN]['version']}",
+        require_admin=True,
+        config={},
+    )
+
+
+@callback
+def _entry(hass: HomeAssistant) -> HubConfigEntry | None:
+    entries = hass.config_entries.async_entries(DOMAIN)
+    return entries[0] if entries else None
+
+
+def _info(hass: HomeAssistant, entry: HubConfigEntry) -> dict[str, Any]:
+    loaded = entry.state is ConfigEntryState.LOADED
+    return {
+        "version": hass.data[DOMAIN]["version"],
+        "entry_id": entry.entry_id,
+        "loaded": loaded,
+        "modules": entry.runtime_data.info() if loaded else [],
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/info"})
+@websocket_api.async_response
+async def ws_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Home Hubcasale non è configurata")
+        return
+    connection.send_result(msg["id"], _info(hass, entry))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/set_modules", vol.Required("modules"): [str]}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_modules(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Accende/spegne i moduli dal pannello: salva le opzioni e ricarica la voce."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Home Hubcasale non è configurata")
+        return
+    allowed = selectable_keys()
+    unknown = [key for key in msg["modules"] if key not in allowed]
+    if unknown:
+        connection.send_error(msg["id"], "invalid_format", f"Moduli sconosciuti: {', '.join(unknown)}")
+        return
+    modules = [key for key in allowed if key in msg["modules"]]
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_MODULES: modules})
+    await hass.config_entries.async_reload(entry.entry_id)
+    connection.send_result(msg["id"], _info(hass, entry))

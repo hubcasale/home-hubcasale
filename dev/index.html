@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Hubcasale – pannello (prova)</title>
+<style>
+  body { margin: 0; }
+  :root { --primary-color:#03a9f4; --primary-background-color:#fafafa; --primary-text-color:#212121; --secondary-text-color:#727272; --card-background-color:#fff; --divider-color:#e0e0e0; --error-color:#db4437; --success-color:#43a047; --rgb-primary-color:3,169,244; }
+  body.dark { --primary-background-color:#111; --primary-text-color:#e1e1e1; --secondary-text-color:#9b9b9b; --card-background-color:#1c1c1c; --divider-color:#2f2f2f; }
+  .bar { position: fixed; right: 8px; bottom: 8px; z-index: 9; font: 13px sans-serif; background:#fff8; padding:4px; border-radius:6px }
+</style>
+<script>
+  // segnaposto minimi degli elementi di Home Assistant
+  customElements.define("ha-icon", class extends HTMLElement { set icon(v) { this.textContent = "◆"; this.title = v; } });
+  customElements.define("ha-menu-button", class extends HTMLElement { connectedCallback() { this.textContent = "☰"; } });
+  customElements.define("ha-switch", class extends HTMLElement {
+    connectedCallback() { if (!this.box) { this.box = document.createElement("input"); this.box.type = "checkbox"; this.box.style.transform = "scale(1.6)"; this.appendChild(this.box);
+      this.box.addEventListener("change", (e) => { e.stopPropagation(); this.dispatchEvent(new Event("change")); }); } this.box.checked = !!this._c; this.box.disabled = !!this._d; }
+    set checked(v) { this._c = v; if (this.box) this.box.checked = v; } get checked() { return this.box ? this.box.checked : this._c; }
+    set disabled(v) { this._d = v; if (this.box) this.box.disabled = v; }
+  });
+</script>
+</head>
+<body>
+<div class="bar"><label><input type="checkbox" onchange="document.body.classList.toggle('dark', this.checked)"> scuro</label>
+  <label><input type="checkbox" id="err"> errore</label></div>
+<home-hubcasale-panel></home-hubcasale-panel>
+<script type="module">
+  import "./build/panel.js";
+  const catalog = [
+    ["sistema", "Sistema", "Stato dei moduli e versione", true, true],
+    ["luci", "Luci", "Timer di spegnimento di luci e prese", true, false],
+    ["elettrodomestici", "Elettrodomestici", "Cicli, consumi e costi degli elettrodomestici, umidostato", true, false],
+    ["meteo", "Meteo", "Stazione meteo personale", false, false],
+    ["energia", "Energia", "Consumi elettrici, fasce e bolletta stimata", false, false],
+    ["riscaldamento", "Riscaldamento", "Stufa, termostato e impianto (boiler, puffer, CLESS)", false, false],
+    ["caldaia", "Caldaia Micronova", "Caldaia a pellet Micronova: Bluetooth, cloud o tramite la centralina", false, false],
+    ["schede", "Schede", "Ricarica dell'auto, Leapmotor, videocitofono", false, false],
+  ];
+  let enabled = ["luci"];
+  const info = () => ({ version: "0.1.0", entry_id: "x", loaded: true, modules: catalog.map(([key, name, description, available, always]) => {
+    const on = always || enabled.includes(key);
+    const broken = document.getElementById("err").checked && key === "elettrodomestici" && on;
+    return { key, name, icon: "mdi:x", description, available, selectable: available && !always, always_on: always, enabled: on,
+      status: !available || !on ? "spento" : broken ? "errore" : "attivo", error: broken ? "RuntimeError: dati salvati illeggibili" : null };
+  }) });
+  const hass = { callWS: async (msg) => { await new Promise((r) => setTimeout(r, 300)); if (msg.type.endsWith("set_modules")) enabled = msg.modules; return info(); } };
+  document.querySelector("home-hubcasale-panel").hass = hass;
+</script>
+</body>
+</html>

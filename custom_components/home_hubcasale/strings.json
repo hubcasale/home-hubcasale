@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Hubcasale",
+        "description": "Choose the modules to turn on. You can change them any time from the options or the Home Hubcasale panel.",
+        "data": {
+          "modules": "Modules"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Home Hubcasale is already configured.",
+      "single_instance_allowed": "Home Hubcasale is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Modules",
+        "description": "Turn modules on or off. A module that is off creates no entities; its saved data is kept.",
+        "data": {
+          "modules": "Modules on"
+        }
+      }
+    },
+    "abort": {
+      "no_modules": "There are no modules to choose yet: for now there is only the system module, always on."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "moduli_attivi": {
+        "name": "Active modules"
+      }
+    }
+  }
+}

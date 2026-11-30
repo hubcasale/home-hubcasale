@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Hubcasale",
+        "description": "Scegli i moduli da accendere. Potrai cambiarli quando vuoi dalle opzioni o dal pannello Home Hubcasale.",
+        "data": {
+          "modules": "Moduli"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Home Hubcasale è già configurata.",
+      "single_instance_allowed": "Home Hubcasale è già configurata."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Moduli",
+        "description": "Accendi o spegni i moduli. Un modulo spento non crea entità; i suoi dati salvati restano.",
+        "data": {
+          "modules": "Moduli accesi"
+        }
+      }
+    },
+    "abort": {
+      "no_modules": "Non ci sono ancora moduli da scegliere: per ora c'è solo il modulo di sistema, sempre acceso."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "moduli_attivi": {
+        "name": "Moduli attivi"
+      }
+    }
+  }
+}
