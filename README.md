@@ -2,7 +2,7 @@
 
 Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si accendono e si spengono: luci, elettrodomestici, meteo, energia, riscaldamento, caldaia Micronova e schede varie. Un solo aggiornamento da HACS, un solo file JS per tutte le schede, un pannello comune per i moduli e le preferenze.
 
-> **Stato:** v0.4.0. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci) ed **Elettrodomestici**, questi ultimi due con trasloco automatico dalle vecchie integrazioni. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
+> **Stato:** v0.5.0. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Elettrodomestici** e **Meteo** (Weather Hubcasale), questi ultimi tre con trasloco automatico dalle vecchie integrazioni. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
 
 ## Come funziona
 
@@ -17,7 +17,7 @@ Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si 
 | Sistema | ✅ sempre acceso | — |
 | Luci | ✅ | `luci-timer` ([guida e trasloco](docs/moduli/luci.md)) |
 | Elettrodomestici | ✅ | `elettrodomestici` ([guida e trasloco](docs/moduli/elettrodomestici.md)) |
-| Meteo | in arrivo | `weather-hubcasale-card` |
+| Meteo | ✅ | `weather-hubcasale-card` ([guida e trasloco](docs/moduli/meteo.md)) |
 | Energia | in arrivo | `consumi-elettrici` |
 | Riscaldamento | in arrivo | `impianto-riscaldamento`, `impianto-riscaldamento-dashboard` |
 | Caldaia Micronova | in arrivo | `home_assistant_micronova_agua_iot_hubcasale` |

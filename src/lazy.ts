@@ -23,6 +23,8 @@ export interface LazyCard {
   stub?: Record<string, unknown>;
   /** altezza indicativa finché la scheda vera non è pronta */
   size?: number;
+  /** dimensioni nella vista a sezioni finché la scheda vera non è pronta (le stesse della scheda, dalla sua configurazione) */
+  grid?: (config: Record<string, unknown>) => unknown;
   /** altre proprietà da passare alla scheda vera (oltre a configurazione e `hass`) */
   props?: readonly string[];
   /** metodi della scheda vera; chiamati prima che sia pronta, aspettano che lo sia */
@@ -160,7 +162,8 @@ export function createLazyCardClass(
     }
 
     getGridOptions(): unknown {
-      return this._inner?.getGridOptions?.();
+      if (this._inner) return this._inner.getGridOptions?.();
+      return card.grid?.((this._config ?? {}) as Record<string, unknown>);
     }
 
     getLayoutOptions(): unknown {

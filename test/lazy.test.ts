@@ -223,3 +223,12 @@ test("defineLazyCards registra segnaposto ed elenco", () => {
   // una seconda volta non fa nulla (nomi già presi)
   assert.deepEqual(defineLazyCards([card("x-card")], reg, FakeElement as unknown as typeof HTMLElement, () => new FakeElement() as unknown as HTMLElement, picker), []);
 });
+
+test("dimensioni nella vista a sezioni prima e dopo lo scaricamento", async () => {
+  const c = { ...card(), grid: (cfg: Record<string, unknown>) => ({ columns: cfg.piccola ? 3 : 12 }) };
+  const { el } = lazy(c);
+  el.setConfig({ piccola: true });
+  assert.deepEqual(el.getGridOptions(), { columns: 3 }); // dalla configurazione, finché la scheda vera non c'è
+  await tick();
+  assert.deepEqual(el.getGridOptions(), { columns: 6 }); // poi quelle della scheda vera
+});

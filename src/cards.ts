@@ -11,11 +11,21 @@ import { startWatcher } from "./cards/videocitofono/overlay";
  */
 export const CARDS: LazyCard[] = [
   {
+    tag: "weather-hubcasale-card",
+    module: "meteo",
+    name: "Weather Hubcasale",
+    description: "Stazione meteo personale: blocchi con barra temporale, mappa radar e grafici in popup.",
+    size: 9,
+    grid: () => ({ columns: 12, rows: "auto", min_columns: 4, max_columns: 12, min_rows: 5, max_rows: 40 }),
+    load: () => import("./cards/meteo/weather-hubcasale-card").then((m) => m.WeatherHubcasaleCard),
+  },
+  {
     tag: "elettrodomestici-card",
     module: "elettrodomestici",
     name: "Elettrodomestici",
     description: "Lavatrice, lavastoviglie, asciugatrice, forno, frigorifero, microonde, robot aspirapolvere e umidostato: stato, consumi, costi, statistiche, grafici e controllo.",
     size: 6,
+    grid: () => ({ columns: 12, rows: "auto", min_columns: 3, min_rows: 2 }),
     load: () => import("./cards/elettrodomestici/elettrodomestici-card").then((m) => m.ElettrodomesticiCard),
   },
   {
@@ -24,6 +34,9 @@ export const CARDS: LazyCard[] = [
     name: "Timer luci",
     description: "Luci con timer di spegnimento: conto alla rovescia, +5 minuti, tieni accesa, statistiche e preferenze.",
     size: 4,
+    // come LuciTimerCard.getGridOptions: senza intestazione e in modo «pulsante» è piccola
+    grid: (c) =>
+      c.header === false && (c.display ?? "button") === "button" ? { columns: 3, rows: 1, min_columns: 1, min_rows: 1 } : { columns: 12, min_columns: 4 },
     load: () => import("./cards/luci-timer/luci-timer-card").then((m) => m.LuciTimerCard),
   },
   {
@@ -40,6 +53,7 @@ export const CARDS: LazyCard[] = [
     name: "Videocitofono",
     description: "Video e audio bidirezionale del videocitofono, apertura automatica alla suonata, apriporta con conferma.",
     size: 8,
+    grid: () => ({ columns: 12, min_columns: 6, min_rows: 5 }),
     // usate dalla finestra che si apre da sola alla suonata (cards/videocitofono/overlay.ts)
     props: ["overlay"],
     methods: ["ring"],
