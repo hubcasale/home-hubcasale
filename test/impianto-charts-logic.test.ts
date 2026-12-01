@@ -143,19 +143,26 @@ test("gruppo allsky: irraggiamento orizzontale a sinistra e copertura a destra",
   assert.ok(g.series.filter((s) => s.on).length >= 2);
 });
 
-test("le sonde dell'accumulo CLESS hanno tutte l'etichetta «Puffer …» e c'e' il gruppo Puffer (niente pompa di integrazione)", () => {
+test("le sonde dell'accumulo CLESS hanno i nomi dei pozzetti e il gruppo Puffer va dall'alto in basso (niente pompa di integrazione)", () => {
   const g = chartGroups();
   assert.equal(g, CHART_GROUPS);
   assert.ok(!g.some((x) => x.id === "integrazione"));
   const puffer = g.find((x) => x.id === "puffer");
   assert.deepEqual(
     puffer?.series.map((x) => x.label),
-    ["Puffer alto (S3)", "Puffer basso (S2)", "Puffer S. BOILER (caldaia)", "Puffer generatore (c)", "Puffer minima riscaldamento (b)"],
+    ["Puffer a-sol (S3)", "Puffer a-acs (S. BOILER)", "Puffer b-sx (PUF.H)", "Puffer b-dx (minima riscaldamento)", "Puffer c-sx (PUF.L)", "Puffer c-dx", "Puffer d-sol (S2)"],
   );
   const labels = [...g.flatMap((x) => x.series.map((y) => y.label)), ...allSeries().map((x) => x.label)];
-  assert.ok(!labels.some((l) => /Boiler|50 L|pozzetto|ntegrazione|Elios/.test(l)));
+  assert.ok(!labels.some((l) => /Boiler|50 L|pozzetto|ntegrazione|Elios|alto \(S3\)|basso \(S2\)|generatore/.test(l)));
   assert.ok(!allSeries().some((x) => x.id === "integW" || x.entityKey === "integration_power"));
-  assert.ok(allSeries().some((x) => x.label === "Puffer alto (S3)"));
+});
+
+test("gruppo Riscaldamento: mandata, ritorno e b-dx a sinistra, kW ai termosifoni a destra; Caldaia con PUF.H e PUF.L", () => {
+  const r = CHART_GROUPS.find((x) => x.id === "riscaldamento");
+  assert.deepEqual(r?.series.map((s) => s.entityKey), ["heating_flow_temp", "heating_return_temp", "coil_integ_out", "heating_power"]);
+  const c = CHART_GROUPS.find((x) => x.id === "caldaia");
+  assert.ok(c?.series.some((s) => s.entityKey === "puffer_left_b" && s.on));
+  assert.ok(c?.series.some((s) => s.entityKey === "puffer_left_c" && s.on));
 });
 
 import { drawsIn, drawSummary, drawsByDay, formatMinutes } from "../src/cards/impianto/charts-logic";

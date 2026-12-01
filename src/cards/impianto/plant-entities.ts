@@ -8,6 +8,9 @@ export interface PlantEntities {
   solar_power: string;
   /** potenza ceduta ai termosifoni (kW): portata della pompa x (mandata - ritorno) */
   heating_power: string;
+  /** termosifoni: temperature di mandata e ritorno (sonde della centralina) */
+  heating_flow_temp: string;
+  heating_return_temp: string;
   collector_temp: string;
   puffer: string;
   stove_state: string;
@@ -59,7 +62,7 @@ export interface PlantEntities {
   coil_solar_in: string;
   /** temperatura misurata in uscita dalla serpentina solare (ritorno al collettore) */
   coil_solar_out: string;
-  /** sonde ESP32 nei pozzetti del CLESS: coil_integ_in = pozzetto c di destra (generatore), coil_integ_out = pozzetto b di sinistra (minima per il riscaldamento) */
+  /** sonde ESP32 nei pozzetti del CLESS lato caldaia: coil_integ_out = b-dx (minima per il riscaldamento), coil_integ_in = c-dx (oggi senza sonda) */
   coil_integ_in: string;
   coil_integ_out: string;
   /** massima prevista del collettore oggi e massima gia' raggiunta */
@@ -119,6 +122,8 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   boiler_bottom: "sensor.boiler_solare_basso_stimato",
   solar_power: "sensor.solare_termico_potenza",
   heating_power: "sensor.termosifoni_potenza",
+  heating_flow_temp: "sensor.locale_caldaia_centralina_caldaia_termosifoni_mandata",
+  heating_return_temp: "sensor.locale_caldaia_centralina_caldaia_termosifoni_ritorno",
   collector_temp: "sensor.solare_collettore",
   puffer: "sensor.casale_temperatura_boiler",
   stove_state: "sensor.casale_stato",

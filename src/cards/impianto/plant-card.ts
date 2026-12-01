@@ -483,7 +483,7 @@ export class ImpiantoOverviewCard extends LitElement {
     boilerOn: boolean;
     /** la pompa del riscaldamento gira (il termostato ambiente chiama calore) */
     heatingOn: boolean;
-    /** sonde nei pozzetti: b sinistra (minima per il riscaldamento), c destra (generatore), b destra (S. BOILER della caldaia) */
+    /** sonde nei pozzetti del lato caldaia: b-dx (minima per il riscaldamento) e c-dx */
     minProbe: number | null;
     genProbe: number | null;
     boilerProbe: number | null;

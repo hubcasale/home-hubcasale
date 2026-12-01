@@ -98,7 +98,7 @@ Apre una finestra con poche righe su cosa sta succedendo: la caldaia (in lavoro,
 
 ## Pulsante «Grafici»
 
-Lo storico (dal recorder di Home Assistant, nessuna libreria esterna) a gruppi: *Temperature*, *Caldaia*, *Puffer* (le sonde dell'accumulo con i nomi di Home Assistant: *Puffer alto (S3)*, *Puffer basso (S2)*, *Puffer S. BOILER (caldaia)*…), *Acqua calda*, *AllSky*, *Irraggiamento* e *Solare*, più un *Confronto libero*.
+Lo storico (dal recorder di Home Assistant, nessuna libreria esterna) a gruppi: *Temperature*; *Puffer* (le sonde dell'accumulo dall'alto in basso, con i nomi dei pozzetti del CLESS: *Puffer a-sol (S3)*, *a-acs (S. BOILER)*, *b-sx (PUF.H)*, *b-dx*, *c-sx (PUF.L)*, *c-dx* se c'è la sonda, *d-sol (S2)*); *Caldaia* (acqua, PUF.H e PUF.L con cui lo schema 03 decide ECO STOP e ripartenza, S. BOILER, fumi, potenza); *Riscaldamento* (mandata e ritorno dei termosifoni, `heating_flow_temp` e `heating_return_temp`, b-dx e kW ai termosifoni); *Acqua calda*; *Solare*; *Irraggiamento* e *AllSky*; più un *Confronto libero*. Le serie il cui sensore non esiste non compaiono.
 
 - **Periodo:** 6 ore, 24 ore, 3 o 7 giorni.
 - **Sovrapporre:** ogni serie si accende e si spegne; «Confronta con il periodo prima» disegna in tratteggio lo stesso intervallo precedente; «Confronta le forme (0–100 %)» riporta ogni serie al proprio minimo-massimo.
@@ -148,6 +148,7 @@ Le entità di partenza si cambiano dall'editor («Entità dell'impianto») o con
 | `coil_integ_out`, `coil_integ_in` | pozzetti b e c del lato caldaia | centralina del locale caldaia |
 | `puffer_left_b`, `puffer_left_c` | `sensor.garage_casale_temperatura_puffer_alta`, `sensor.garage_casale_temperatura_puffer_bassa` | sonde PUF.H e PUF.L della caldaia nei pozzetti del lato riscaldamento (schema 03) |
 | `solar_power`, `heating_power` | `sensor.solare_termico_potenza`, `sensor.termosifoni_potenza` | `solare_termico.yaml`; potenza dei termosifoni |
+| `heating_flow_temp`, `heating_return_temp` | `sensor.locale_caldaia_centralina_caldaia_termosifoni_mandata`, `…_ritorno` | sonde della centralina sui tubi dei termosifoni (grafico *Riscaldamento*) |
 | `collector_temp`, `collector_pump` | `sensor.solare_collettore`, `binary_sensor.caldaia_pompa_collettore_attiva` | centralina, `pompa_solare.yaml` |
 | `stove_state`, `stove_water`, `smoke`, `flame`, `power`, `water_pressure`, `brazier_pressure`, `extractor`, `pump`, `alarm` | `sensor.casale_*` | integrazione `aguaiot_hubcasale` |
 | `set_boiler`, `set_water` | `number.casale_setpoint_boiler`, `climate.casale_acqua` | integrazione |
