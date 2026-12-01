@@ -24,7 +24,7 @@ I sensori che le schede leggono (sonde, modello delle docce, pannello solare, Al
 
 Il modello dell'accumulo (510 L, zona alta circa il 45 %) e l'avviso di caldaia spenta stanno in `ha-packages/impianto_cless.yaml`.
 
-- **A sinistra**, dall'alto: *Alto (S3)* e *Acqua calda (a)* (la sonda S. BOILER della caldaia, con le docce stimate), ciascuno con il richiamo al suo punto dell'accumulo; *b* e *c* del **lato riscaldamento** (`puffer_left_b`, `puffer_left_c`: le sonde della caldaia nei pozzetti di sinistra, con il trattino finché non ci sono); i termosifoni con la pompa; il riquadro **Minima (b)** con la soglia «parte sopra 40 °C» (arancione quando il riscaldamento aspetta che l'accumulo si scaldi); *Basso (S2)*.
+- **A sinistra**, dall'alto: *Alto (S3)* e *Acqua calda (a)* (la sonda S. BOILER della caldaia, con le docce stimate), ciascuno con il richiamo al suo punto dell'accumulo; *b* e *c* del **lato riscaldamento** (`puffer_left_b`, `puffer_left_c`: le sonde PUF.H e PUF.L della caldaia nei pozzetti di sinistra, con il trattino quando non arrivano); i termosifoni con la pompa; il riquadro **Minima (b)** con la soglia «parte sopra 40 °C» (arancione quando il riscaldamento aspetta che l'accumulo si scaldi); *Basso (S2)*.
 - **A destra**, dall'alto: i pulsanti **Stato** e **Grafici**; le potenze **Solare**, **Riscaldamento** e **Acqua calda** in kW (`solar_power`, `heating_power`, `dhw_power`); quando non c'è un prelievo il riquadro dell'acqua calda mostra invece **Acqua calda oggi**, litri e kWh del giorno (`dhw_litres_today`, `dhw_energy_today`: i contatori giornalieri degli helper «Integrale» di `ha-packages/acqua_calda_consumi.yaml`); *b* e *c* del **lato caldaia**; i tubi della caldaia con il flusso quando la sua pompa gira; il pannello solare con la temperatura del collettore, la massima prevista e quella raggiunta oggi.
 - I richiami di b e c hanno la riga spezzata e i puntini a un quarto della larghezza dell'accumulo, simmetrici rispetto all'asse.
 - Il colore dell'acqua segue le temperature delle sonde; le serpentine si animano quando gira la pompa del solare.
@@ -144,11 +144,12 @@ Le entità di partenza si cambiano dall'editor («Entità dell'impianto») o con
 | `boiler_top`, `boiler_bottom` | `sensor.boiler_solare_alto_stimato`, `sensor.boiler_solare_basso_stimato` | `boiler_solare.yaml` (dalle sonde S3 e S2 del regolatore solare) |
 | `puffer`, `puffer_effective` | `sensor.casale_temperatura_boiler`, `sensor.puffer_temperatura_effettiva` | integrazione, `puffer_effettiva.yaml` |
 | `coil_integ_out`, `coil_integ_in` | pozzetti b e c del lato caldaia | centralina del locale caldaia |
-| `puffer_left_b`, `puffer_left_c` | *(vuote)* | sonde della caldaia nei pozzetti del lato riscaldamento |
+| `puffer_left_b`, `puffer_left_c` | `sensor.garage_casale_temperatura_puffer_alta`, `sensor.garage_casale_temperatura_puffer_bassa` | sonde PUF.H e PUF.L della caldaia nei pozzetti del lato riscaldamento (schema 03) |
 | `solar_power`, `heating_power` | `sensor.solare_termico_potenza`, `sensor.termosifoni_potenza` | `solare_termico.yaml`; potenza dei termosifoni |
 | `collector_temp`, `collector_pump` | `sensor.solare_collettore`, `binary_sensor.caldaia_pompa_collettore_attiva` | centralina, `pompa_solare.yaml` |
 | `stove_state`, `stove_water`, `smoke`, `flame`, `power`, `water_pressure`, `brazier_pressure`, `extractor`, `pump`, `alarm` | `sensor.casale_*` | integrazione `aguaiot_hubcasale` |
 | `set_boiler`, `set_water` | `number.casale_setpoint_boiler`, `climate.casale_acqua` | integrazione |
+| `set_puffer` | `number.garage_casale_setpoint_puffer` | set del puffer (schema 03): quando c'è, la scheda della caldaia mostra «Set puffer» al posto di «Set acqua» |
 | `starts_today`, `starts_yesterday`, `standby_today`, `work_hours_today`, `request_heating` | `sensor.caldaia_*`, `binary_sensor.caldaia_richiesta_riscaldamento` | `caldaia_contatori.yaml` |
 
 Opzioni: `settings`, `summary`, `charts`, `schedule`, `thermostat`, `stufa`, `rooms`, `show`, `color` (vedi sopra).

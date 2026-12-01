@@ -794,7 +794,9 @@ export class ImpiantoOverviewCard extends LitElement {
         <div class="tiles">
           ${this._tile("Sonda S. BOILER", `${fmt(this._n(this.hass.states[e.puffer_effective] ? e.puffer_effective : e.puffer), 1)} °C${this.hass.states[e.puffer_effective]?.attributes?.fonte === "sonda pozzetto" ? " (stima)" : ""}`, "#f59e0b")}
           ${this._tile("Set boiler", `${fmt(this._n(e.set_boiler), 0)} °C`)}
-          ${this._tile("Set acqua", `${fmt(this._n(e.set_water), 0)} °C`)}
+          ${this._n(e.set_puffer) !== null || this._n(e.set_water) === null
+            ? this._tile("Set puffer", `${fmt(this._n(e.set_puffer), 0)} °C`)
+            : this._tile("Set acqua", `${fmt(this._n(e.set_water), 0)} °C`)}
           ${this._tile("Potenza reale", `${fmt(this._n(e.power), 0)} %`)}
         </div>
         <div class="counters">

@@ -106,6 +106,9 @@ set("input_number.caldaia_accumulo_t_accendi", 53, { min: 35, max: 70, step: 1, 
 set("sensor.casale_allarme", q.get("allarme") || "____");
 if (q.get("ripristino")) { set("input_boolean.caldaia_ripristino_in_attesa", "on"); set("script.caldaia_ripristina_dopo_allarme", "off"); }
 set("number.casale_setpoint_boiler", 45, { min: 45, max: 70, step: 1, unit_of_measurement: "°C" });
+set("number.garage_casale_setpoint_puffer", 65, { min: 30, max: 80, step: 1, unit_of_measurement: "°C" });
+set("sensor.garage_casale_temperatura_puffer_alta", 41, { unit_of_measurement: "°C" });
+set("sensor.garage_casale_temperatura_puffer_bassa", 28, { unit_of_measurement: "°C" });
 set("climate.casale_acqua", "heat", { temperature: 65, min_temp: 50, max_temp: 75, target_temp_step: 1 });
 set("sensor.caldaia_accensioni_oggi", 6);
 set("sensor.caldaia_accensioni_ieri", 7);

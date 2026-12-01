@@ -28,6 +28,8 @@ export interface PlantEntities {
   restore_script: string;
   set_boiler: string;
   set_water: string;
+  /** set del puffer (schema 03, sonda PUF.H): sostituisce il «Set acqua» nella scheda quando c'è */
+  set_puffer: string;
   starts_today: string;
   starts_yesterday: string;
   standby_today: string;
@@ -65,7 +67,7 @@ export interface PlantEntities {
   panel_max_today: string;
   /** sonda S. BOILER: lettura della caldaia oppure, senza Internet, stima dalla sonda del pozzetto */
   puffer_effective: string;
-  /** CLESS: pozzetti b e c del lato riscaldamento (sinistra), letti dalla caldaia quando le sue sonde saranno montate */
+  /** CLESS: pozzetti b e c del lato riscaldamento (sinistra): sonde PUF.H e PUF.L della caldaia (schema 03, montate il 1/12/2026) */
   puffer_left_b: string;
   puffer_left_c: string;
   /** acqua calda sanitaria, sonde sui tubi della centralina: calda miscelata verso le utenze, fredda dalla rete, prelievo in corso e calo dell'ultimo prelievo */
@@ -131,6 +133,7 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   restore_script: "script.caldaia_ripristina_dopo_allarme",
   set_boiler: "number.casale_setpoint_boiler",
   set_water: "climate.casale_acqua",
+  set_puffer: "number.garage_casale_setpoint_puffer",
   starts_today: "sensor.caldaia_accensioni_oggi",
   starts_yesterday: "sensor.caldaia_accensioni_ieri",
   standby_today: "sensor.caldaia_stand_by_oggi",
@@ -155,8 +158,8 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   panel_max: "sensor.solare_pannello_massima_prevista",
   panel_max_today: "sensor.solare_pannello_massima_oggi",
   puffer_effective: "sensor.puffer_temperatura_effettiva",
-  puffer_left_b: "",
-  puffer_left_c: "",
+  puffer_left_b: "sensor.garage_casale_temperatura_puffer_alta",
+  puffer_left_c: "sensor.garage_casale_temperatura_puffer_bassa",
   dhw_hot: "sensor.locale_caldaia_centralina_caldaia_acs_miscelata",
   dhw_cold: "sensor.locale_caldaia_centralina_caldaia_acs_fredda",
   dhw_draw: "binary_sensor.locale_caldaia_centralina_caldaia_acqua_calda_prelievo",

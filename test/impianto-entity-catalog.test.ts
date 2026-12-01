@@ -28,7 +28,7 @@ test("entità: niente chiavi del vecchio impianto (boiler solare, puffer da 50 L
 test("entità: i valori sono quelli di partenza finché non si cambiano", () => {
   const v = groupValues(BASE, G("caldaia"));
   assert.equal(v.stove_state, "sensor.casale_stato");
-  assert.equal(groupValues(BASE, G("accumulo")).puffer_left_b, "");
+  assert.equal(groupValues(BASE, G("accumulo")).puffer_left_b, "sensor.garage_casale_temperatura_puffer_alta");
   assert.equal(groupChanged(BASE, G("caldaia")), 0);
 });
 
@@ -54,7 +54,8 @@ test("entità: quelle che non esistono si contano, le facoltative vuote no", () 
 test("entità: dominio per il selettore", () => {
   assert.equal(keyDomain("set_water"), "climate");
   assert.equal(keyDomain("restore_script"), "script");
-  assert.equal(keyDomain("puffer_left_b"), null);
+  assert.equal(keyDomain("puffer_left_b"), "sensor");
+  assert.equal(keyDomain("non_esiste" as never), null);
 });
 
 test("stufa e termostato: titolo e voce", () => {
