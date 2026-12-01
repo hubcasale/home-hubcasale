@@ -119,15 +119,15 @@ export function kwhTodayText(kw: number | null, kwhToday: number | null): string
   return `${fmt(kwhToday, kwhToday < 10 ? 2 : 1)} kWh`;
 }
 
-/** Tendenza di una sonda: sale, scende o (null) stabile / non nota. */
-export type Trend = "up" | "down" | null;
+/** Tendenza di una sonda: sale, scende, stabile, oppure (null) non nota. */
+export type Trend = "up" | "down" | "flat" | null;
 /** finestra in cui si guarda la tendenza (minuti) e variazione minima perche' conti (°C) */
 export const TREND_WINDOW_MIN = 15;
 export const TREND_MIN_DELTA = 0.5;
 
 /**
  * Tendenza dal valore di adesso rispetto a quello di `windowMin` minuti fa (l'ultimo punto non piu' recente di
- * allora, oppure il piu' vecchio che c'e'). Sotto `minDelta` di differenza la sonda e' stabile.
+ * allora, oppure il piu' vecchio che c'e'). Sotto `minDelta` di differenza la sonda e' stabile ("flat").
  */
 export function trendOf(
   points: { t: number; v: number }[],
@@ -147,7 +147,7 @@ export function trendOf(
   const d = current - ref;
   if (d >= minDelta) return "up";
   if (d <= -minDelta) return "down";
-  return null;
+  return "flat";
 }
 
 /** Numero da uno stato testuale di entità; null se non numerico. */

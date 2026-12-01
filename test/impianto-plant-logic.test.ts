@@ -144,7 +144,7 @@ test("tendenza delle sonde: rispetto a 15 minuti fa, con mezzo grado di soglia",
   const m = (min: number) => now - min * 60000;
   const pts = [{ t: m(20), v: 50 }, { t: m(10), v: 51 }, { t: m(2), v: 52 }];
   assert.equal(trendOf(pts, now, 52), "up");     // da 50 (valore di 15 minuti fa) a 52
-  assert.equal(trendOf(pts, now, 50.3), null);   // meno di mezzo grado
+  assert.equal(trendOf(pts, now, 50.3), "flat"); // meno di mezzo grado: stabile
   assert.equal(trendOf(pts, now, 48), "down");
   assert.equal(trendOf([{ t: m(5), v: 60 }], now, 59), "down"); // solo punti recenti: si usa il piu' vecchio
   assert.equal(trendOf([], now, 50), null);

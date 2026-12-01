@@ -640,11 +640,12 @@ export class ImpiantoOverviewCard extends LitElement {
     }
   }
 
-  /** Freccia della tendenza dopo il nome di una sonda (▲ sale, ▼ scende, niente se stabile). */
+  /** Freccia della tendenza dopo il nome di una sonda (▲ sale, ▼ scende, = stabile, niente se non si sa). */
   private _trendMark(id: string | undefined) {
     if (!id) return nothing;
     const t: Trend = trendOf(this._trendPts[id] ?? [], Date.now(), this._n(id));
     if (!t) return nothing;
+    if (t === "flat") return svg`<tspan class="trend flat" dx="4">=</tspan>`;
     return svg`<tspan class="trend" fill=${t === "up" ? "#ef4444" : "#3b82f6"} dx="4">${t === "up" ? "▲" : "▼"}</tspan>`;
   }
 
@@ -1612,6 +1613,10 @@ export class ImpiantoOverviewCard extends LitElement {
     }
     .trend {
       font-size: 0.8em;
+    }
+    .trend.flat {
+      fill: var(--secondary-text-color);
+      font-weight: 700;
     }
     .lead {
       stroke: var(--secondary-text-color);
