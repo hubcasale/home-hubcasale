@@ -2245,24 +2245,24 @@ import{a as Se,b as Ft,c as St}from"./chunk-5QTXY33K.js";import{a as pe,b as ht,
         <circle cx="222" cy="168" r="8" class="probe" />
         <polyline points="150,128 184,128 214,168" class="lead" fill="none" />
         <rect x="14" y="96" width="136" height="64" rx="14" class="card hi" />
-        <text x="82" y="116" class="t2" font-size=${Math.round(14*O)} text-anchor="middle">Alto (S3)${this._trendMark(e.boiler_top)}</text>
+        <text x="82" y="116" class="t2" font-size=${Math.round(14*O)} text-anchor="middle">a-sol${this._trendMark(e.boiler_top)}</text>
         <text x="82" y="148" class="b" font-size=${Math.round(26*O)} text-anchor="middle" fill="#ef4444">${R(o,1)} °C</text>
 
         <circle cx="222" cy="650" r="8" class="probe" />
         <line x1="214" y1="650" x2="150" y2="650" class="lead" />
         <rect x="14" y=${T} width="136" height="72" rx="14" class="card lo" />
-        <text x="82" y=${T+24} class="t2" font-size=${Math.round(14*O)} text-anchor="middle">Basso (S2)${this._trendMark(e.boiler_bottom)}</text>
+        <text x="82" y=${T+24} class="t2" font-size=${Math.round(14*O)} text-anchor="middle">d-sol${this._trendMark(e.boiler_bottom)}</text>
         <text x="82" y=${T+58} class="b" font-size=${Math.round(27*O)} text-anchor="middle" fill="#3b82f6">${R(a,1)} °C</text>
 
         <!-- acqua calda (sonda S. BOILER) e pozzetti del lato riscaldamento -->
         <polyline points="150,214 184,214 214,280" class="lead" fill="none" />
         <circle cx="222" cy="280" r="8" class="probe" />
         <rect x="14" y="170" width="136" height="88" rx="14" class="card eta" />
-        <text x="82" y="190" class="t2" font-size=${Math.round(13*O)} text-anchor="middle">Acqua calda (a)${this._trendMark(e.puffer)}</text>
+        <text x="82" y="190" class="t2" font-size=${Math.round(13*O)} text-anchor="middle">a-acs${this._trendMark(e.puffer)}</text>
         <text x="82" y="226" class="t1 b" font-size=${Math.round(28*O)} text-anchor="middle">${this._n(e.puffer)===null?"\u2013":`${R(this._n(e.puffer),1)} \xB0C`}</text>
         <text x="82" y="248" class="t1 b" font-size=${Math.round(13*O)} text-anchor="middle">${n===null?"(\u2013)":`\u2248 ${n} ${n===1?"doccia":"docce"}`}</text>
-        ${this._clessProbeLeft("b",this._n(e.puffer_left_b),400,304,200,e.puffer_left_b)}
-        ${this._clessProbeLeft("c",this._n(e.puffer_left_c),429,338,180,e.puffer_left_c)}
+        ${this._clessProbeLeft("b-sx",this._n(e.puffer_left_b),400,304,200,e.puffer_left_b)}
+        ${this._clessProbeLeft("c-sx",this._n(e.puffer_left_c),429,338,180,e.puffer_left_c)}
 
         <text x="528" y="46" class="b s14" fill="#ef4444">Acqua calda</text>
         <text x="528" y="62" class="t2 s13">verso utenze</text>
@@ -2337,8 +2337,8 @@ import{a as Se,b as Ft,c as St}from"./chunk-5QTXY33K.js";import{a as pe,b as ht,
       ${this._dhwBox(244,e)}
 
       <!-- compensatore: le sonde dei pozzetti b e c (quelle che mancano non compaiono) -->
-      ${this._clessProbe("b",e.minProbe,400,304,441,this._e.coil_integ_out)}
-      ${this._clessProbe("c",e.genProbe,429,338,461,this._e.coil_integ_in)}
+      ${this._clessProbe("b-dx",e.minProbe,400,304,441,this._e.coil_integ_out)}
+      ${this._clessProbe("c-dx",e.genProbe,429,338,461,this._e.coil_integ_in)}
 
       <!-- impianto di riscaldamento, a sinistra: la pompa spinge l'acqua nella mandata (esce), il ritorno entra -->
       <rect x="188" y="390" width="16" height="12" rx="2" class="stub" />
@@ -2356,7 +2356,7 @@ import{a as Se,b as Ft,c as St}from"./chunk-5QTXY33K.js";import{a as pe,b as ht,
       <text x="43" y="370" class="t1 b" font-size="14" text-anchor="middle">Impianto</text>
       <!-- consenso del riscaldamento: la sonda b deve superare la soglia perche' la pompa parta -->
       <rect x="14" y="456" width="136" height="84" rx="14" class="card eta" />
-      <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">Minima (b)</text>
+      <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">Minima (b-dx)</text>
       <text x="82" y="506" class="t1 b" font-size="24" text-anchor="middle">${n}</text>
       <text x="82" y="529" class="b" font-size="13" text-anchor="middle" fill=${l}>${e.threshold===null?"blocco spento":e.waiting?`attende ${R(e.threshold,0)} \xB0C`:`parte sopra ${R(e.threshold,0)} \xB0C`}</text>
     `}_trendIds(){let e=this._e;return[e.boiler_top,e.boiler_bottom,e.puffer,e.puffer_left_b,e.puffer_left_c,e.coil_integ_out,e.coil_integ_in].filter(t=>!!t&&this.hass?.states[t]!==void 0)}async _loadTrends(){if(!this.hass)return;this._trendLoadedAt=Date.now();let e=this._trendIds();if(!e.length)return;let t=Date.now();try{let a=await this.hass.callWS.call(this.hass,{type:"history/history_during_period",start_time:new Date(t-(xt+5)*6e4).toISOString(),end_time:new Date(t).toISOString(),entity_ids:e,include_start_time_state:!0,significant_changes_only:!1,minimal_response:!0,no_attributes:!0}),n={};for(let s of e)n[s]=E(a[s]);this._trendPts=n}catch{}}_trendMark(e){if(!e)return u;let t=vt(this._trendPts[e]??[],Date.now(),this._n(e));return t?t==="flat"?x`<tspan class="trend flat" dx="4">=</tspan>`:x`<tspan class="trend" fill=${t==="up"?"#ef4444":"#3b82f6"} dx="4">${t==="up"?"\u25B2":"\u25BC"}</tspan>`:u}_kwBox(e,t,o,a,n){return x`
@@ -2768,8 +2768,9 @@ import{a as Se,b as Ft,c as St}from"./chunk-5QTXY33K.js";import{a as pe,b as ht,
       font-size: 0.8em;
     }
     .trend.flat {
-      fill: var(--secondary-text-color);
-      font-weight: 700;
+      fill: var(--primary-text-color);
+      font-size: 1.25em;
+      font-weight: 800;
     }
     .lead {
       stroke: var(--secondary-text-color);

@@ -412,24 +412,24 @@ export class ImpiantoOverviewCard extends LitElement {
         <circle cx="222" cy="168" r="8" class="probe" />
         <polyline points="150,128 184,128 214,168" class="lead" fill="none" />
         <rect x="14" y="96" width="136" height="64" rx="14" class="card hi" />
-        <text x="82" y="116" class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">Alto (S3)${this._trendMark(e.boiler_top)}</text>
+        <text x="82" y="116" class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">a-sol${this._trendMark(e.boiler_top)}</text>
         <text x="82" y="148" class="b" font-size=${Math.round(26 * fs)} text-anchor="middle" fill="#ef4444">${fmt(top, 1)} °C</text>
 
         <circle cx="222" cy="650" r="8" class="probe" />
         <line x1="214" y1="650" x2="150" y2="650" class="lead" />
         <rect x="14" y=${s2y} width="136" height="72" rx="14" class="card lo" />
-        <text x="82" y=${s2y + 24} class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">Basso (S2)${this._trendMark(e.boiler_bottom)}</text>
+        <text x="82" y=${s2y + 24} class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">d-sol${this._trendMark(e.boiler_bottom)}</text>
         <text x="82" y=${s2y + 58} class="b" font-size=${Math.round(27 * fs)} text-anchor="middle" fill="#3b82f6">${fmt(bottom, 1)} °C</text>
 
         <!-- acqua calda (sonda S. BOILER) e pozzetti del lato riscaldamento -->
         <polyline points="150,214 184,214 214,280" class="lead" fill="none" />
         <circle cx="222" cy="280" r="8" class="probe" />
         <rect x="14" y="170" width="136" height="88" rx="14" class="card eta" />
-        <text x="82" y="190" class="t2" font-size=${Math.round(13 * fs)} text-anchor="middle">Acqua calda (a)${this._trendMark(e.puffer)}</text>
+        <text x="82" y="190" class="t2" font-size=${Math.round(13 * fs)} text-anchor="middle">a-acs${this._trendMark(e.puffer)}</text>
         <text x="82" y="226" class="t1 b" font-size=${Math.round(28 * fs)} text-anchor="middle">${this._n(e.puffer) === null ? "–" : `${fmt(this._n(e.puffer), 1)} °C`}</text>
         <text x="82" y="248" class="t1 b" font-size=${Math.round(13 * fs)} text-anchor="middle">${showers === null ? "(–)" : `≈ ${showers} ${showers === 1 ? "doccia" : "docce"}`}</text>
-        ${this._clessProbeLeft("b", this._n(e.puffer_left_b), 400, 304, 200, e.puffer_left_b)}
-        ${this._clessProbeLeft("c", this._n(e.puffer_left_c), 429, 338, 180, e.puffer_left_c)}
+        ${this._clessProbeLeft("b-sx", this._n(e.puffer_left_b), 400, 304, 200, e.puffer_left_b)}
+        ${this._clessProbeLeft("c-sx", this._n(e.puffer_left_c), 429, 338, 180, e.puffer_left_c)}
 
         <text x="528" y="46" class="b s14" fill="#ef4444">Acqua calda</text>
         <text x="528" y="62" class="t2 s13">verso utenze</text>
@@ -578,8 +578,8 @@ export class ImpiantoOverviewCard extends LitElement {
       ${this._dhwBox(244, o)}
 
       <!-- compensatore: le sonde dei pozzetti b e c (quelle che mancano non compaiono) -->
-      ${this._clessProbe("b", o.minProbe, 400, 304, 441, this._e.coil_integ_out)}
-      ${this._clessProbe("c", o.genProbe, 429, 338, 461, this._e.coil_integ_in)}
+      ${this._clessProbe("b-dx", o.minProbe, 400, 304, 441, this._e.coil_integ_out)}
+      ${this._clessProbe("c-dx", o.genProbe, 429, 338, 461, this._e.coil_integ_in)}
 
       <!-- impianto di riscaldamento, a sinistra: la pompa spinge l'acqua nella mandata (esce), il ritorno entra -->
       <rect x="188" y="390" width="16" height="12" rx="2" class="stub" />
@@ -599,7 +599,7 @@ export class ImpiantoOverviewCard extends LitElement {
       <text x="43" y="370" class="t1 b" font-size="14" text-anchor="middle">Impianto</text>
       <!-- consenso del riscaldamento: la sonda b deve superare la soglia perche' la pompa parta -->
       <rect x="14" y="456" width="136" height="84" rx="14" class="card eta" />
-      <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">Minima (b)</text>
+      <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">Minima (b-dx)</text>
       <text x="82" y="506" class="t1 b" font-size="24" text-anchor="middle">${minTxt}</text>
       <text x="82" y="529" class="b" font-size="13" text-anchor="middle" fill=${tag}>${o.threshold === null ? "blocco spento" : o.waiting ? `attende ${fmt(o.threshold, 0)} °C` : `parte sopra ${fmt(o.threshold, 0)} °C`}</text>
     `;
@@ -1615,8 +1615,9 @@ export class ImpiantoOverviewCard extends LitElement {
       font-size: 0.8em;
     }
     .trend.flat {
-      fill: var(--secondary-text-color);
-      font-weight: 700;
+      fill: var(--primary-text-color);
+      font-size: 1.25em;
+      font-weight: 800;
     }
     .lead {
       stroke: var(--secondary-text-color);
