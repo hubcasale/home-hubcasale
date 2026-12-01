@@ -136,3 +136,10 @@ test("caldaia spenta con il cronotermostato spento = avviso che col CLESS dovreb
   const away = summarize({ ...base, stoveState: "OFF", cronoOn: false, awayFlag: true });
   assert.ok(away.some((l) => /nessuno era in casa/.test(l.text)));
 });
+
+test("schema 03: in lavoro e in ECO STOP si parla del set puffer", () => {
+  const work = summarize({ ...base, stoveState: "WORK", setPuffer: 65, setBoiler: 55 });
+  assert.ok(work.some((l) => /scalda il puffer fino a 65 °C/.test(l.text)));
+  const eco = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 65, setBoiler: 55 });
+  assert.ok(eco.some((l) => /puffer ha raggiunto 65 °C\. Riparte quando scende sotto circa 55 °C o quando la sonda S\. BOILER scende sotto circa 45 °C/.test(l.text)));
+});

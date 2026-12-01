@@ -305,3 +305,16 @@ test("stagione: stati in inglese con la maiuscola e stato non disponibile", () =
   assert.equal(seasonKey("Estate"), "summer");
   assert.equal(seasonKey("unknown"), null);
 });
+
+test("schema 03: il set puffer sostituisce la temperatura dell'acqua", () => {
+  const v = buildSettingsView({
+    "climate.casale_acqua": { state: "heat", attributes: { temperature: null, min_temp: null, max_temp: null } },
+    "number.garage_casale_setpoint_puffer": { state: "65", attributes: { min: 30, max: 80, step: 1, unit_of_measurement: "°C" } },
+    "number.casale_setpoint_boiler": { state: "55", attributes: { min: 45, max: 70, step: 1, unit_of_measurement: "°C" } },
+    "select.garage_casale_stagione": { state: "winter", attributes: { options: ["summer", "winter"] } },
+  }).find((s) => s.id === "caldaia")!;
+  assert.deepEqual(v.rows.map((r) => r.entity), ["number.garage_casale_setpoint_puffer", "number.casale_setpoint_boiler", "select.garage_casale_stagione"]);
+  assert.equal(v.rows[0].value, 65);
+  assert.match(v.rows[0].hint ?? "", /10 °C/);
+  assert.equal(v.summary, "Set puffer 65 °C · set boiler 55 °C · Inverno");
+});

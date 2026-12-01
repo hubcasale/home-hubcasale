@@ -149,7 +149,7 @@ Le entità di partenza si cambiano dall'editor («Entità dell'impianto») o con
 | `collector_temp`, `collector_pump` | `sensor.solare_collettore`, `binary_sensor.caldaia_pompa_collettore_attiva` | centralina, `pompa_solare.yaml` |
 | `stove_state`, `stove_water`, `smoke`, `flame`, `power`, `water_pressure`, `brazier_pressure`, `extractor`, `pump`, `alarm` | `sensor.casale_*` | integrazione `aguaiot_hubcasale` |
 | `set_boiler`, `set_water` | `number.casale_setpoint_boiler`, `climate.casale_acqua` | integrazione |
-| `set_puffer` | `number.garage_casale_setpoint_puffer` | set del puffer (schema 03): quando c'è, la scheda della caldaia mostra «Set puffer» al posto di «Set acqua» |
+| `set_puffer` | `number.garage_casale_setpoint_puffer` | set del puffer (schema 03): quando c'è, la scheda della caldaia mostra «Set puffer» al posto di «Set acqua», le Preferenze lo regolano al posto della temperatura dell'acqua della caldaia e il riepilogo «Stato» parla di puffer (ECO STOP al set, ripartenza 10 °C sotto) |
 | `starts_today`, `starts_yesterday`, `standby_today`, `work_hours_today`, `request_heating` | `sensor.caldaia_*`, `binary_sensor.caldaia_richiesta_riscaldamento` | `caldaia_contatori.yaml` |
 
 Opzioni: `settings`, `summary`, `charts`, `schedule`, `thermostat`, `stufa`, `rooms`, `show`, `color` (vedi sopra).

@@ -13,6 +13,8 @@ export interface SummaryLine {
 
 /** Di quanto la sonda S. BOILER (il «puffer» della caldaia) deve scendere sotto il Set boiler perché la Polygon riparta da ECO STOP (ricavato dallo storico). */
 export const RESTART_BELOW_SETPOINT = 4;
+/** Delta riaccensione della Polygon con lo schema 03 (impostato dal tecnico il 1/12/2026, non modificabile). */
+export const PUFFER_RESTART_DELTA = 10;
 
 export interface SummaryInput {
   /** stato della caldaia come lo legge l'integrazione (WORK, ECO STOP, OFF ...) */
@@ -21,6 +23,8 @@ export interface SummaryInput {
   alarm: string | null;
   power: number | null;
   setWater: number | null;
+  /** set del puffer (schema 03): quando c'è, la caldaia scalda il puffer e non l'acqua */
+  setPuffer?: number | null;
   setBoiler: number | null;
   puffer: number | null;
   /** il puffer non viene dalla caldaia ma dalla stima con la sonda */
@@ -67,6 +71,12 @@ function stoveLine(i: SummaryInput): SummaryLine {
     };
   }
   if (raw === "ECO STOP") {
+    if (i.setPuffer != null)
+      return {
+        icon: "mdi:pause-circle-outline",
+        text: `Caldaia ferma in ECO STOP: il puffer ha raggiunto ${fmt(i.setPuffer)} °C. Riparte quando scende sotto circa ${fmt(i.setPuffer - PUFFER_RESTART_DELTA)} °C o quando la sonda S. BOILER scende sotto circa ${i.setBoiler !== null ? fmt(i.setBoiler - PUFFER_RESTART_DELTA) : "–"} °C.`,
+        tone: "info",
+      };
     const dove =
       i.setBoiler !== null
         ? ` Riparte quando la sonda S. BOILER dell'accumulo scende a circa ${fmt(i.setBoiler - RESTART_BELOW_SETPOINT)} °C${
@@ -79,7 +89,11 @@ function stoveLine(i: SummaryInput): SummaryLine {
     return {
       icon: "mdi:fire",
       text: `Caldaia in lavoro${i.power !== null ? ` al ${fmt(i.power)} %` : ""}${
-        i.setWater !== null ? `: scalda l'acqua fino a ${fmt(i.setWater)} °C, poi va in ECO STOP` : ""
+        i.setPuffer != null
+          ? `: scalda il puffer fino a ${fmt(i.setPuffer)} °C, poi va in ECO STOP`
+          : i.setWater !== null
+            ? `: scalda l'acqua fino a ${fmt(i.setWater)} °C, poi va in ECO STOP`
+            : ""
       }.`,
       tone: "ok",
     };

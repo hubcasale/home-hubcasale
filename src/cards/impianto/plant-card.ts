@@ -942,6 +942,7 @@ export class ImpiantoOverviewCard extends LitElement {
       alarm: noAlarm ? null : alarmRaw,
       power: this._n(e.power),
       setWater: this._n(e.set_water),
+      setPuffer: this._n(e.set_puffer),
       setBoiler: this._n(e.set_boiler),
       puffer: this._n(pufferId),
       pufferEstimated: this.hass.states[pufferId]?.attributes?.fonte === "sonda pozzetto",
