@@ -322,8 +322,8 @@ const S = {
   puffer: { id: "puffer", entityKey: "puffer_effective", label: "Puffer a-acs (S. BOILER)", unit: "°C", color: "#f97316", axis: "l", decimals: 1 },
   boilerTop: { id: "boilerTop", entityKey: "boiler_top", label: "Puffer a-sol (S3)", unit: "°C", color: "#ef4444", axis: "l", decimals: 1 },
   boilerBottom: { id: "boilerBottom", entityKey: "boiler_bottom", label: "Puffer d-sol (S2)", unit: "°C", color: "#3b82f6", axis: "l", decimals: 1 },
-  integIn: { id: "integIn", entityKey: "coil_integ_in", label: "Puffer c-dx", unit: "°C", color: "#ec4899", axis: "l", decimals: 1 },
-  integOut: { id: "integOut", entityKey: "coil_integ_out", label: "Puffer b-dx (minima riscaldamento)", unit: "°C", color: "#0ea5e9", axis: "l", decimals: 1 },
+  integIn: { id: "integIn", entityKey: "coil_integ_in", label: "Puffer c-dx (PUF.L)", unit: "°C", color: "#ec4899", axis: "l", decimals: 1 },
+  integOut: { id: "integOut", entityKey: "coil_integ_out", label: "Puffer b-dx (PUF.H)", unit: "°C", color: "#0ea5e9", axis: "l", decimals: 1 },
   stoveWater: { id: "stoveWater", entityKey: "stove_water", label: "Acqua caldaia", unit: "°C", color: "#a855f7", axis: "l", decimals: 1 },
   collector: { id: "collector", entityKey: "collector_temp", label: "Collettore solare (S1)", unit: "°C", color: "#eab308", axis: "l", decimals: 1 },
   smoke: { id: "smoke", entityKey: "smoke", label: "Fumi", unit: "°C", color: "#94a3b8", axis: "l", decimals: 0 },
@@ -343,8 +343,8 @@ const S = {
   dhwPower: { id: "dhwPower", entityKey: "dhw_power", label: "Potenza dell'acqua calda", unit: "kW", color: "#f59e0b", axis: "r", decimals: 2 },
   dhwFlow: { id: "dhwFlow", entityKey: "dhw_flow", label: "Portata dell'acqua calda", unit: "L/min", color: "#14b8a6", axis: "r", decimals: 1 },
   dhwCold: { id: "dhwCold", entityKey: "dhw_cold", label: "Acqua fredda dalla rete", unit: "°C", color: "#3b82f6", axis: "l", decimals: 1 },
-  pufferLeftB: { id: "pufferLeftB", entityKey: "puffer_left_b", label: "Puffer b-sx (PUF.H)", unit: "°C", color: "#f43f5e", axis: "l", decimals: 1 },
-  pufferLeftC: { id: "pufferLeftC", entityKey: "puffer_left_c", label: "Puffer c-sx (PUF.L)", unit: "°C", color: "#8b5cf6", axis: "l", decimals: 1 },
+  pufferLeftB: { id: "pufferLeftB", entityKey: "puffer_left_b", label: "Puffer b-sx (consenso pompa)", unit: "°C", color: "#f43f5e", axis: "l", decimals: 1 },
+  pufferLeftC: { id: "pufferLeftC", entityKey: "puffer_left_c", label: "Puffer c-sx", unit: "°C", color: "#8b5cf6", axis: "l", decimals: 1 },
   heatFlow: { id: "heatFlow", entityKey: "heating_flow_temp", label: "Termosifoni, mandata", unit: "°C", color: "#ef4444", axis: "l", decimals: 1 },
   heatReturn: { id: "heatReturn", entityKey: "heating_return_temp", label: "Termosifoni, ritorno", unit: "°C", color: "#3b82f6", axis: "l", decimals: 1 },
   heatKw: { id: "heatKw", entityKey: "heating_power", label: "Potenza ai termosifoni", unit: "kW", color: "#f59e0b", axis: "r", decimals: 2 },
@@ -358,7 +358,7 @@ export const CHART_GROUPS: GroupDef[] = [
   {
     id: "temperature",
     title: "Temperature",
-    series: [on(S.boilerTop), on(S.puffer), on(S.integOut), on(S.boilerBottom), on(S.stoveWater), off(S.collector)],
+    series: [on(S.boilerTop), on(S.puffer), on(S.pufferLeftB), on(S.boilerBottom), on(S.stoveWater), off(S.collector)],
   },
   {
     id: "puffer",
@@ -369,13 +369,13 @@ export const CHART_GROUPS: GroupDef[] = [
   {
     id: "caldaia",
     title: "Caldaia",
-    // schema 03: la caldaia va in ECO STOP con c-sx (PUF.L) al set puffer e riparte con b-sx (PUF.H) a set - 10
-    series: [on(S.stoveWater), on(S.pufferLeftB), on(S.pufferLeftC), on(S.puffer), off(S.smoke), on(S.power)],
+    // schema 03: la caldaia va in ECO STOP con PUF.L al set puffer e riparte quando PUF.L scende a set - 10 (dal 2/12 PUF.H in b-dx, PUF.L in c-dx)
+    series: [on(S.stoveWater), on(S.integOut), on(S.integIn), on(S.puffer), off(S.smoke), on(S.power)],
   },
   {
     id: "riscaldamento",
     title: "Riscaldamento",
-    series: [on(S.heatFlow), on(S.heatReturn), on(S.integOut), on(S.heatKw)],
+    series: [on(S.heatFlow), on(S.heatReturn), on(S.pufferLeftB), on(S.heatKw)],
   },
   {
     id: "acqua",

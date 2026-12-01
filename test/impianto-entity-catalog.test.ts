@@ -28,7 +28,7 @@ test("entità: niente chiavi del vecchio impianto (boiler solare, puffer da 50 L
 test("entità: i valori sono quelli di partenza finché non si cambiano", () => {
   const v = groupValues(BASE, G("caldaia"));
   assert.equal(v.stove_state, "sensor.casale_stato");
-  assert.equal(groupValues(BASE, G("accumulo")).puffer_left_b, "sensor.garage_casale_temperatura_puffer_alta");
+  assert.equal(groupValues(BASE, G("accumulo")).coil_integ_out, "sensor.garage_casale_temperatura_puffer_alta");
   assert.equal(groupChanged(BASE, G("caldaia")), 0);
 });
 

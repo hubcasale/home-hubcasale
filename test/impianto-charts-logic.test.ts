@@ -150,19 +150,19 @@ test("le sonde dell'accumulo CLESS hanno i nomi dei pozzetti e il gruppo Puffer 
   const puffer = g.find((x) => x.id === "puffer");
   assert.deepEqual(
     puffer?.series.map((x) => x.label),
-    ["Puffer a-sol (S3)", "Puffer a-acs (S. BOILER)", "Puffer b-sx (PUF.H)", "Puffer b-dx (minima riscaldamento)", "Puffer c-sx (PUF.L)", "Puffer c-dx", "Puffer d-sol (S2)"],
+    ["Puffer a-sol (S3)", "Puffer a-acs (S. BOILER)", "Puffer b-sx (consenso pompa)", "Puffer b-dx (PUF.H)", "Puffer c-sx", "Puffer c-dx (PUF.L)", "Puffer d-sol (S2)"],
   );
   const labels = [...g.flatMap((x) => x.series.map((y) => y.label)), ...allSeries().map((x) => x.label)];
   assert.ok(!labels.some((l) => /Boiler|50 L|pozzetto|ntegrazione|Elios|alto \(S3\)|basso \(S2\)|generatore/.test(l)));
   assert.ok(!allSeries().some((x) => x.id === "integW" || x.entityKey === "integration_power"));
 });
 
-test("gruppo Riscaldamento: mandata, ritorno e b-dx a sinistra, kW ai termosifoni a destra; Caldaia con PUF.H e PUF.L", () => {
+test("gruppo Riscaldamento: mandata, ritorno e b-sx (consenso) a sinistra, kW a destra; Caldaia con PUF.H e PUF.L a destra (b-dx, c-dx)", () => {
   const r = CHART_GROUPS.find((x) => x.id === "riscaldamento");
-  assert.deepEqual(r?.series.map((s) => s.entityKey), ["heating_flow_temp", "heating_return_temp", "coil_integ_out", "heating_power"]);
+  assert.deepEqual(r?.series.map((s) => s.entityKey), ["heating_flow_temp", "heating_return_temp", "puffer_left_b", "heating_power"]);
   const c = CHART_GROUPS.find((x) => x.id === "caldaia");
-  assert.ok(c?.series.some((s) => s.entityKey === "puffer_left_b" && s.on));
-  assert.ok(c?.series.some((s) => s.entityKey === "puffer_left_c" && s.on));
+  assert.ok(c?.series.some((s) => s.entityKey === "coil_integ_out" && s.on));
+  assert.ok(c?.series.some((s) => s.entityKey === "coil_integ_in" && s.on));
 });
 
 import { drawsIn, drawSummary, drawsByDay, formatMinutes } from "../src/cards/impianto/charts-logic";

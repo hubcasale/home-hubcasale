@@ -382,6 +382,7 @@ export class ImpiantoOverviewCard extends LitElement {
     const solarOut = this._n(e.coil_solar_out);
     const integIn = this._n(e.coil_integ_in);
     const integOut = this._n(e.coil_integ_out);
+    const consent = this._n(e.consent_probe);
     const thermo = (this.hass.states[e.thermo_mode]?.attributes ?? {}) as Record<string, unknown>;
     // layout split a schede larghe: dati a sinistra piu' grandi (la grafica resta com'e')
     const fs = this._config.layout === "split" && this._wide && !this._narrow ? 1.22 : 1;
@@ -401,7 +402,7 @@ export class ImpiantoOverviewCard extends LitElement {
         ${this._clessSection({
           cTop, cMid, cBot, solarOn: collectorOn, boilerOn: stovePumpRunning(this._s(e.pump)) === true,
           heatingOn: this._yes(e.heat_call) === true,
-          minProbe: integOut, genProbe: integIn, boilerProbe: this._n(e.puffer),
+          minProbe: consent, rightB: integOut, genProbe: integIn, minPocket: this._pocketOf(e.consent_probe), boilerProbe: this._n(e.puffer),
           threshold: toNumber(thermo.puffer_soglia as string | null | undefined), waiting: thermo.puffer_in_attesa === true, showers,
           solarKw, heatingKw: this._n(e.heating_power), dhwKw: this._n(e.dhw_power),
           dhwDraw: this._yes(e.dhw_draw) === true, dhwKwhToday: this._n(e.dhw_energy_today), dhwLitresToday: this._n(e.dhw_litres_today),
@@ -483,8 +484,11 @@ export class ImpiantoOverviewCard extends LitElement {
     boilerOn: boolean;
     /** la pompa del riscaldamento gira (il termostato ambiente chiama calore) */
     heatingOn: boolean;
-    /** sonde nei pozzetti del lato caldaia: b-dx (minima per il riscaldamento) e c-dx */
+    /** sonda del consenso della pompa (riquadro «Minima») e sonda nel pozzetto c-dx */
     minProbe: number | null;
+    /** sonda nel pozzetto b di destra (b-dx) e nome del pozzetto della sonda del consenso */
+    rightB: number | null;
+    minPocket: string | null;
     genProbe: number | null;
     boilerProbe: number | null;
     /** temperatura minima del puffer perche' il riscaldamento parta, e se il termostato sta aspettando */
@@ -578,7 +582,7 @@ export class ImpiantoOverviewCard extends LitElement {
       ${this._dhwBox(244, o)}
 
       <!-- compensatore: le sonde dei pozzetti b e c (quelle che mancano non compaiono) -->
-      ${this._clessProbe("b-dx", o.minProbe, 400, 304, 441, this._e.coil_integ_out)}
+      ${this._clessProbe("b-dx", o.rightB, 400, 304, 441, this._e.coil_integ_out)}
       ${this._clessProbe("c-dx", o.genProbe, 429, 338, 461, this._e.coil_integ_in)}
 
       <!-- impianto di riscaldamento, a sinistra: la pompa spinge l'acqua nella mandata (esce), il ritorno entra -->
@@ -597,12 +601,20 @@ export class ImpiantoOverviewCard extends LitElement {
         ${[32, 41, 50, 59].map((x) => svg`<line x1=${x} y1="386" x2=${x} y2="436" class="radfin" />`)}
       </g>
       <text x="43" y="370" class="t1 b" font-size="14" text-anchor="middle">Impianto</text>
-      <!-- consenso del riscaldamento: la sonda b deve superare la soglia perche' la pompa parta -->
+      <!-- consenso del riscaldamento: la sonda del consenso (consent_probe) deve superare la soglia perche' la pompa parta -->
       <rect x="14" y="456" width="136" height="84" rx="14" class="card eta" />
-      <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">Minima (b-dx)</text>
+      <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">${o.minPocket ? `Minima (${o.minPocket})` : "Minima"}</text>
       <text x="82" y="506" class="t1 b" font-size="24" text-anchor="middle">${minTxt}</text>
       <text x="82" y="529" class="b" font-size="13" text-anchor="middle" fill=${tag}>${o.threshold === null ? "blocco spento" : o.waiting ? `attende ${fmt(o.threshold, 0)} °C` : `parte sopra ${fmt(o.threshold, 0)} °C`}</text>
     `;
+  }
+
+  /** Il nome del pozzetto (b-sx, c-sx, b-dx, c-dx) in cui sta l'entita', se e' una di quelle dei pozzetti. */
+  private _pocketOf(id: string | undefined): string | null {
+    if (!id) return null;
+    const e = this._e;
+    const pockets: [string, string][] = [[e.puffer_left_b, "b-sx"], [e.puffer_left_c, "c-sx"], [e.coil_integ_out, "b-dx"], [e.coil_integ_in, "c-dx"]];
+    return pockets.find(([ent]) => ent === id)?.[1] ?? null;
   }
 
   /** Le sonde del CLESS che hanno la freccia della tendenza. */
@@ -699,9 +711,10 @@ export class ImpiantoOverviewCard extends LitElement {
 
   /**
    * Richiamo di un pozzetto del compensatore sul lato sinistro (riscaldamento): riquadro nella colonna di sinistra
-   * all'altezza `boxY`, riga dritta fino a `bendX` e poi inclinata fino al puntino. Senza sonda resta con il trattino.
+   * all'altezza `boxY`, riga dritta fino a `bendX` e poi inclinata fino al puntino. Senza entita' non compare; con l'entita' senza valore resta il trattino.
    */
   private _clessProbeLeft(name: string, value: number | null, y: number, boxY: number, bendX: number, id?: string) {
+    if (!id || this.hass?.states[id] === undefined) return nothing;
     return svg`
       <polyline points="150,${boxY} ${bendX},${boxY} 275,${y}" class="lead" fill="none" stroke="#cbd5e1" />
       <circle cx="275" cy=${y} r="6" class="probe" />

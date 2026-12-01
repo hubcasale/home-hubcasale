@@ -62,7 +62,7 @@ export interface PlantEntities {
   coil_solar_in: string;
   /** temperatura misurata in uscita dalla serpentina solare (ritorno al collettore) */
   coil_solar_out: string;
-  /** sonde ESP32 nei pozzetti del CLESS lato caldaia: coil_integ_out = b-dx (minima per il riscaldamento), coil_integ_in = c-dx (oggi senza sonda) */
+  /** pozzetti del CLESS lato caldaia (destra): coil_integ_out = b-dx, coil_integ_in = c-dx. Dal 2/12/2026 ci sono PUF.H e PUF.L della caldaia */
   coil_integ_in: string;
   coil_integ_out: string;
   /** massima prevista del collettore oggi e massima gia' raggiunta */
@@ -73,6 +73,8 @@ export interface PlantEntities {
   /** CLESS: pozzetti b e c del lato riscaldamento (sinistra): sonde PUF.H e PUF.L della caldaia (schema 03, montate il 1/12/2026) */
   puffer_left_b: string;
   puffer_left_c: string;
+  /** la sonda su cui la centralina decide il consenso della pompa dei termosifoni (riquadro «Minima»): oggi in b-sx */
+  consent_probe: string;
   /** acqua calda sanitaria, sonde sui tubi della centralina: calda miscelata verso le utenze, fredda dalla rete, prelievo in corso e calo dell'ultimo prelievo */
   dhw_hot: string;
   dhw_cold: string;
@@ -161,13 +163,14 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   pellet_bag: "input_number.caldaia_pellet_sacco_kg",
   coil_solar_in: "sensor.solare_termico_solare_serpentina_ingresso",
   coil_solar_out: "sensor.solare_termico_solare_serpentina_uscita",
-  coil_integ_in: "sensor.locale_caldaia_solare_termico_puffer_generatore",
-  coil_integ_out: "sensor.locale_caldaia_solare_termico_puffer_minima_riscaldamento",
+  coil_integ_in: "sensor.garage_casale_temperatura_puffer_bassa",
+  coil_integ_out: "sensor.garage_casale_temperatura_puffer_alta",
   panel_max: "sensor.solare_pannello_massima_prevista",
   panel_max_today: "sensor.solare_pannello_massima_oggi",
   puffer_effective: "sensor.puffer_temperatura_effettiva",
-  puffer_left_b: "sensor.garage_casale_temperatura_puffer_alta",
-  puffer_left_c: "sensor.garage_casale_temperatura_puffer_bassa",
+  puffer_left_b: "sensor.locale_caldaia_solare_termico_puffer_minima_riscaldamento",
+  consent_probe: "sensor.locale_caldaia_solare_termico_puffer_minima_riscaldamento",
+  puffer_left_c: "",
   dhw_hot: "sensor.locale_caldaia_centralina_caldaia_acs_miscelata",
   dhw_cold: "sensor.locale_caldaia_centralina_caldaia_acs_fredda",
   dhw_draw: "binary_sensor.locale_caldaia_centralina_caldaia_acqua_calda_prelievo",
