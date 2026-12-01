@@ -109,6 +109,47 @@ export function dhwTodayText(kwh: number | null, litres: number | null): string 
   return parts.length ? parts.join(" · ") : null;
 }
 
+/**
+ * Testo dell'energia di oggi da mostrare al posto della potenza quando e' ferma (0 kW o assente):
+ * null se la potenza c'e' (va mostrata quella) o se il contatore di oggi manca.
+ */
+export function kwhTodayText(kw: number | null, kwhToday: number | null): string | null {
+  if (kw !== null && kw > 0) return null;
+  if (kwhToday === null) return null;
+  return `${fmt(kwhToday, kwhToday < 10 ? 2 : 1)} kWh`;
+}
+
+/** Tendenza di una sonda: sale, scende o (null) stabile / non nota. */
+export type Trend = "up" | "down" | null;
+/** finestra in cui si guarda la tendenza (minuti) e variazione minima perche' conti (°C) */
+export const TREND_WINDOW_MIN = 15;
+export const TREND_MIN_DELTA = 0.5;
+
+/**
+ * Tendenza dal valore di adesso rispetto a quello di `windowMin` minuti fa (l'ultimo punto non piu' recente di
+ * allora, oppure il piu' vecchio che c'e'). Sotto `minDelta` di differenza la sonda e' stabile.
+ */
+export function trendOf(
+  points: { t: number; v: number }[],
+  now: number,
+  current: number | null,
+  windowMin = TREND_WINDOW_MIN,
+  minDelta = TREND_MIN_DELTA,
+): Trend {
+  if (current === null || !points.length) return null;
+  const from = now - windowMin * 60000;
+  let ref: number | null = null;
+  for (const p of points) {
+    if (p.t <= from) ref = p.v;
+    else break;
+  }
+  if (ref === null) ref = points[0].v;
+  const d = current - ref;
+  if (d >= minDelta) return "up";
+  if (d <= -minDelta) return "down";
+  return null;
+}
+
 /** Numero da uno stato testuale di entità; null se non numerico. */
 export function toNumber(state: string | undefined | null): number | null {
   if (state === undefined || state === null || state === "" || state === "unknown" || state === "unavailable") return null;

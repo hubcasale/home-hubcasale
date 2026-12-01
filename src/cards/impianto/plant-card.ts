@@ -8,6 +8,7 @@ import "./info-dialog";
 import type { DetailGroup, ImpiantoDetailsDialog } from "./details-dialog";
 import "./details-dialog";
 import type { ImpiantoChartsDialog } from "./charts-dialog";
+import { parseNumeric, type Pt, type RawState } from "./charts-logic";
 import "./charts-dialog";
 import "./rooms-card";
 import { DEFAULT_ROOMS, normalizeRooms, roomExists } from "./rooms-logic";
@@ -27,7 +28,7 @@ import { DEFAULT_ENTITIES, type PlantEntities } from "./plant-entities";
 import { summarize, type SummaryLine } from "./summary-logic";
 import { tintColor } from "./color-logic";
 import { CLESS_MASK, CLESS_RENDER } from "./cless-render";
-import { DEFAULT_MODEL, SEASON_LABEL, seasonKey, dhwTodayText, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
+import { DEFAULT_MODEL, SEASON_LABEL, seasonKey, dhwTodayText, kwhTodayText, trendOf, TREND_WINDOW_MIN, type Trend, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
 
 const CARD_TAG = "impianto-overview-card";
 
@@ -157,6 +158,10 @@ export class ImpiantoOverviewCard extends LitElement {
   private _importTimer?: number;
   /** esito del caricamento diretto dei file delle schede collegate (elemento -> messaggio), mostrato nel segnaposto */
   @state() private _loadInfo: Record<string, string> = {};
+  /** storia recente delle sonde del CLESS (per le frecce della tendenza), ricaricata ogni 5 minuti */
+  @state() private _trendPts: Record<string, Pt[]> = {};
+  private _trendTimer?: number;
+  private _trendLoadedAt = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -172,6 +177,7 @@ export class ImpiantoOverviewCard extends LitElement {
     // il termostato arriva da un'altra integrazione: se il suo file si carica dopo la scheda, ridisegna
     this._waitTimer = window.setTimeout(() => (this._waited = true), 4000);
     this._importTimer = window.setTimeout(() => void this._loadLinkedCards(), 1500);
+    this._trendTimer = window.setInterval(() => void this._loadTrends(), 5 * 60000);
     void customElements.whenDefined("termostato-card").then(() => this.requestUpdate());
     // la scheda della stufa arriva anch'essa da un'altra integrazione e puo' caricarsi dopo questa: senza questo la stufa
     // restava assente finche' non si ricaricava la pagina
@@ -220,6 +226,7 @@ export class ImpiantoOverviewCard extends LitElement {
       this._pelletChartsDlg.perDay = this._pelletPerDay();
     }
     if (this._config?.layout === "split") this._observeFit();
+    if (changed.has("hass") && this.hass && this._trendLoadedAt === 0) void this._loadTrends();
     if (this._config?.stufa && this._sections.stufa && this.hass && !this._stufaLoading && Date.now() - this._stufaLoadedAt > 5 * 60000) void this._loadStufa();
   }
 
@@ -227,6 +234,7 @@ export class ImpiantoOverviewCard extends LitElement {
     super.disconnectedCallback();
     if (this._waitTimer) window.clearTimeout(this._waitTimer);
     if (this._importTimer) window.clearTimeout(this._importTimer);
+    if (this._trendTimer) window.clearInterval(this._trendTimer);
     this._dialog?.remove();
     this._dialog = undefined;
     this._info?.remove();
@@ -397,30 +405,31 @@ export class ImpiantoOverviewCard extends LitElement {
           threshold: toNumber(thermo.puffer_soglia as string | null | undefined), waiting: thermo.puffer_in_attesa === true, showers,
           solarKw, heatingKw: this._n(e.heating_power), dhwKw: this._n(e.dhw_power),
           dhwDraw: this._yes(e.dhw_draw) === true, dhwKwhToday: this._n(e.dhw_energy_today), dhwLitresToday: this._n(e.dhw_litres_today),
+          solarKwhToday: this._n(e.solar_energy_today), heatingKwhToday: this._n(e.heating_energy_today),
         })}
 
         <!-- sonde -->
         <circle cx="222" cy="168" r="8" class="probe" />
         <polyline points="150,128 184,128 214,168" class="lead" fill="none" />
         <rect x="14" y="96" width="136" height="64" rx="14" class="card hi" />
-        <text x="82" y="116" class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">Alto (S3)</text>
+        <text x="82" y="116" class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">Alto (S3)${this._trendMark(e.boiler_top)}</text>
         <text x="82" y="148" class="b" font-size=${Math.round(26 * fs)} text-anchor="middle" fill="#ef4444">${fmt(top, 1)} °C</text>
 
         <circle cx="222" cy="650" r="8" class="probe" />
         <line x1="214" y1="650" x2="150" y2="650" class="lead" />
         <rect x="14" y=${s2y} width="136" height="72" rx="14" class="card lo" />
-        <text x="82" y=${s2y + 24} class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">Basso (S2)</text>
+        <text x="82" y=${s2y + 24} class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">Basso (S2)${this._trendMark(e.boiler_bottom)}</text>
         <text x="82" y=${s2y + 58} class="b" font-size=${Math.round(27 * fs)} text-anchor="middle" fill="#3b82f6">${fmt(bottom, 1)} °C</text>
 
         <!-- acqua calda (sonda S. BOILER) e pozzetti del lato riscaldamento -->
         <polyline points="150,214 184,214 214,280" class="lead" fill="none" />
         <circle cx="222" cy="280" r="8" class="probe" />
         <rect x="14" y="170" width="136" height="88" rx="14" class="card eta" />
-        <text x="82" y="190" class="t2" font-size=${Math.round(13 * fs)} text-anchor="middle">Acqua calda (a)</text>
+        <text x="82" y="190" class="t2" font-size=${Math.round(13 * fs)} text-anchor="middle">Acqua calda (a)${this._trendMark(e.puffer)}</text>
         <text x="82" y="226" class="t1 b" font-size=${Math.round(28 * fs)} text-anchor="middle">${this._n(e.puffer) === null ? "–" : `${fmt(this._n(e.puffer), 1)} °C`}</text>
         <text x="82" y="248" class="t1 b" font-size=${Math.round(13 * fs)} text-anchor="middle">${showers === null ? "(–)" : `≈ ${showers} ${showers === 1 ? "doccia" : "docce"}`}</text>
-        ${this._clessProbeLeft("b", this._n(e.puffer_left_b), 400, 304, 200)}
-        ${this._clessProbeLeft("c", this._n(e.puffer_left_c), 429, 338, 180)}
+        ${this._clessProbeLeft("b", this._n(e.puffer_left_b), 400, 304, 200, e.puffer_left_b)}
+        ${this._clessProbeLeft("c", this._n(e.puffer_left_c), 429, 338, 180, e.puffer_left_c)}
 
         <text x="528" y="46" class="b s14" fill="#ef4444">Acqua calda</text>
         <text x="528" y="62" class="t2 s13">verso utenze</text>
@@ -491,6 +500,9 @@ export class ImpiantoOverviewCard extends LitElement {
     dhwDraw: boolean;
     dhwKwhToday: number | null;
     dhwLitresToday: number | null;
+    /** energia di oggi del solare e dei termosifoni (kWh), da mostrare quando sono fermi */
+    solarKwhToday: number | null;
+    heatingKwhToday: number | null;
   }) {
     const water = "M195 112 H477 A95 95 0 0 1 572 207 V1395 A95 95 0 0 1 477 1490 H195 A95 95 0 0 1 100 1395 V207 A95 95 0 0 1 195 112 Z";
     const silhouette =
@@ -561,13 +573,13 @@ export class ImpiantoOverviewCard extends LitElement {
           </g>`}
 
       <!-- potenze: solare (entra nell'accumulo), riscaldamento (esce verso i termosifoni) e acqua calda (esce dalla serpentina sanitaria) -->
-      ${this._kwBox(156, "Solare", o.solarKw, "#22c55e", "sun")}
-      ${this._kwBox(200, "Riscaldamento", o.heatingKw, "#ef4444", "hi")}
+      ${this._kwOrTodayBox(156, "Solare", o.solarKw, o.solarKwhToday, "#22c55e", "sun")}
+      ${this._kwOrTodayBox(200, "Riscaldamento", o.heatingKw, o.heatingKwhToday, "#ef4444", "hi")}
       ${this._dhwBox(244, o)}
 
       <!-- compensatore: le sonde dei pozzetti b e c (quelle che mancano non compaiono) -->
-      ${this._clessProbe("b", o.minProbe, 400, 304, 441)}
-      ${this._clessProbe("c", o.genProbe, 429, 338, 461)}
+      ${this._clessProbe("b", o.minProbe, 400, 304, 441, this._e.coil_integ_out)}
+      ${this._clessProbe("c", o.genProbe, 429, 338, 461, this._e.coil_integ_in)}
 
       <!-- impianto di riscaldamento, a sinistra: la pompa spinge l'acqua nella mandata (esce), il ritorno entra -->
       <rect x="188" y="390" width="16" height="12" rx="2" class="stub" />
@@ -593,12 +605,68 @@ export class ImpiantoOverviewCard extends LitElement {
     `;
   }
 
+  /** Le sonde del CLESS che hanno la freccia della tendenza. */
+  private _trendIds(): string[] {
+    const e = this._e;
+    return [e.boiler_top, e.boiler_bottom, e.puffer, e.puffer_left_b, e.puffer_left_c, e.coil_integ_out, e.coil_integ_in].filter(
+      (id): id is string => !!id && this.hass?.states[id] !== undefined,
+    );
+  }
+
+  /** Carica gli ultimi minuti di storia delle sonde, per la tendenza. */
+  private async _loadTrends(): Promise<void> {
+    if (!this.hass) return;
+    this._trendLoadedAt = Date.now();
+    const ids = this._trendIds();
+    if (!ids.length) return;
+    const now = Date.now();
+    try {
+      const cw = this.hass.callWS as unknown as (m: Record<string, unknown>) => Promise<Record<string, RawState[]>>;
+      const raw = await cw.call(this.hass, {
+        type: "history/history_during_period",
+        start_time: new Date(now - (TREND_WINDOW_MIN + 5) * 60000).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: ids,
+        include_start_time_state: true,
+        significant_changes_only: false,
+        minimal_response: true,
+        no_attributes: true,
+      });
+      const out: Record<string, Pt[]> = {};
+      for (const id of ids) out[id] = parseNumeric(raw[id]);
+      this._trendPts = out;
+    } catch {
+      // senza storia niente frecce: la scheda funziona lo stesso
+    }
+  }
+
+  /** Freccia della tendenza dopo il nome di una sonda (▲ sale, ▼ scende, niente se stabile). */
+  private _trendMark(id: string | undefined) {
+    if (!id) return nothing;
+    const t: Trend = trendOf(this._trendPts[id] ?? [], Date.now(), this._n(id));
+    if (!t) return nothing;
+    return svg`<tspan class="trend" fill=${t === "up" ? "#ef4444" : "#3b82f6"} dx="4">${t === "up" ? "▲" : "▼"}</tspan>`;
+  }
+
   /** Riquadro di una potenza (kW) nella colonna di destra, alto 40, in cima a `y`. */
   private _kwBox(y: number, label: string, kw: number | null, color: string, cls: string) {
     return svg`
       <rect x="491" y=${y} width="136" height="40" rx="14" class="card ${cls}" />
       <text x="505" y=${y + 16} class="t2" font-size="12">${label}</text>
       <text x="613" y=${y + 34} class="b" font-size="18" text-anchor="end" fill=${color}>${kw === null ? "–" : `${fmt(kw, 1)} kW`}</text>`;
+  }
+
+  /**
+   * Riquadro di una potenza che, quando e' ferma (0 kW), mostra al suo posto l'energia di oggi: «Solare oggi · 3,2 kWh».
+   * Senza il contatore di oggi resta la potenza.
+   */
+  private _kwOrTodayBox(y: number, label: string, kw: number | null, kwhToday: number | null, color: string, cls: string) {
+    const today = kwhTodayText(kw, kwhToday);
+    if (today === null) return this._kwBox(y, label, kw, color, cls);
+    return svg`
+      <rect x="491" y=${y} width="136" height="40" rx="14" class="card ${cls}" />
+      <text x="505" y=${y + 16} class="t2" font-size="12">${label} oggi</text>
+      <text x="613" y=${y + 34} class="b" font-size="15" text-anchor="end" fill=${color}>${today}</text>`;
   }
 
   /**
@@ -618,13 +686,13 @@ export class ImpiantoOverviewCard extends LitElement {
    * Richiamo di una sonda nel compensatore del CLESS: puntino a un quarto della larghezza dal lato destro, all'altezza `y`, riga spezzata
    * (un tratto inclinato fino a `bendX`, poi dritto) ed etichetta fuori dall'accumulo, a destra, all'altezza `boxY`.
    */
-  private _clessProbe(name: string, value: number | null, y: number, boxY: number, bendX: number) {
+  private _clessProbe(name: string, value: number | null, y: number, boxY: number, bendX: number, id?: string) {
     if (value === null) return nothing;
     return svg`
       <polyline points="366,${y} ${bendX},${boxY} 491,${boxY}" class="lead" fill="none" stroke="#cbd5e1" />
       <circle cx="366" cy=${y} r="6" class="probe" />
       <rect x="491" y=${boxY - 14} width="136" height="28" rx="14" class="card eta" />
-      <text x="507" y=${boxY + 5} class="t2 b" font-size="13">${name}</text>
+      <text x="507" y=${boxY + 5} class="t2 b" font-size="13">${name}${this._trendMark(id)}</text>
       <text x="613" y=${boxY + 6} class="t1 b" font-size="17" text-anchor="end">${fmt(value, 1)} °C</text>`;
   }
 
@@ -632,12 +700,12 @@ export class ImpiantoOverviewCard extends LitElement {
    * Richiamo di un pozzetto del compensatore sul lato sinistro (riscaldamento): riquadro nella colonna di sinistra
    * all'altezza `boxY`, riga dritta fino a `bendX` e poi inclinata fino al puntino. Senza sonda resta con il trattino.
    */
-  private _clessProbeLeft(name: string, value: number | null, y: number, boxY: number, bendX: number) {
+  private _clessProbeLeft(name: string, value: number | null, y: number, boxY: number, bendX: number, id?: string) {
     return svg`
       <polyline points="150,${boxY} ${bendX},${boxY} 275,${y}" class="lead" fill="none" stroke="#cbd5e1" />
       <circle cx="275" cy=${y} r="6" class="probe" />
       <rect x="14" y=${boxY - 14} width="136" height="28" rx="14" class="card eta" />
-      <text x="30" y=${boxY + 5} class="t2 b" font-size="13">${name}</text>
+      <text x="30" y=${boxY + 5} class="t2 b" font-size="13">${name}${this._trendMark(id)}</text>
       <text x="136" y=${boxY + 6} class="t1 b" font-size="17" text-anchor="end">${value === null ? "–" : `${fmt(value, 1)} °C`}</text>`;
   }
 
@@ -1541,6 +1609,9 @@ export class ImpiantoOverviewCard extends LitElement {
       fill: var(--card-background-color);
       stroke: var(--primary-text-color);
       stroke-width: 3;
+    }
+    .trend {
+      font-size: 0.8em;
     }
     .lead {
       stroke: var(--secondary-text-color);

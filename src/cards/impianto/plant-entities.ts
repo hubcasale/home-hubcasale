@@ -81,6 +81,9 @@ export interface PlantEntities {
   /** acqua calda di oggi (contatori giornalieri degli helper «Integrale»): kWh e litri, mostrati quando non c'e' un prelievo */
   dhw_energy_today: string;
   dhw_litres_today: string;
+  /** energia di oggi del solare e dei termosifoni (kWh): si vedono al posto di 0 kW quando sono fermi */
+  solar_energy_today: string;
+  heating_energy_today: string;
   /** il termostato del riscaldamento (modalita', con soglia e attesa del puffer) e il suo "sta scaldando" */
   thermo_mode: string;
   heat_call: string;
@@ -168,6 +171,8 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   dhw_power: "sensor.acqua_calda_potenza",
   dhw_energy_today: "sensor.acqua_calda_energia_oggi",
   dhw_litres_today: "sensor.acqua_calda_litri_oggi",
+  solar_energy_today: "sensor.solare_termico_energia_giornaliera",
+  heating_energy_today: "sensor.termosifoni_energia_oggi",
   thermo_mode: "sensor.termostato_riscaldamento_modalita",
   heat_call: "binary_sensor.termostato_riscaldamento_sta_scaldando",
   gti_station: "sensor.solare_termico_irraggiamento_sul_piano",

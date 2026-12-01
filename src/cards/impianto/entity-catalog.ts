@@ -42,7 +42,9 @@ export const ENTITY_GROUPS: EntityGroup[] = [
     items: [
       { key: "collector_temp", label: "Temperatura del collettore" },
       { key: "solar_power", label: "Potenza solare" },
+      { key: "solar_energy_today", label: "Solare di oggi (kWh)" },
       { key: "heating_power", label: "Potenza del riscaldamento (termosifoni)" },
+      { key: "heating_energy_today", label: "Riscaldamento di oggi (kWh)" },
       { key: "coil_solar_in", label: "Serpentina solare: ingresso" },
       { key: "coil_solar_out", label: "Serpentina solare: uscita" },
       { key: "collector_pump", label: "Pompa del collettore in funzione" },

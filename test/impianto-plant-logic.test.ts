@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_MODEL, dhwTodayText, stovePumpRunning, panelColor, panelModel, fmt, pelletStatus, showersFromZones, stoveLook, tempColor, toNumber, sinceText, stufaButton, stufaKey, STUFA_LABEL } from "../src/cards/impianto/plant-logic";
+import { DEFAULT_MODEL, dhwTodayText, kwhTodayText, trendOf, stovePumpRunning, panelColor, panelModel, fmt, pelletStatus, showersFromZones, stoveLook, tempColor, toNumber, sinceText, stufaButton, stufaKey, STUFA_LABEL } from "../src/cards/impianto/plant-logic";
 
 test("stato della stufa", () => {
   assert.equal(stoveLook("WORK"), "work");
@@ -130,4 +130,23 @@ test("acqua calda di oggi", () => {
   assert.equal(dhwTodayText(12.34, null), "12,3 kWh");
   assert.equal(dhwTodayText(null, 0), "0 L");
   assert.equal(dhwTodayText(null, null), null);
+});
+
+test("solare e riscaldamento fermi: energia di oggi al posto di 0 kW", () => {
+  assert.equal(kwhTodayText(0, 3.21), "3,21 kWh");
+  assert.equal(kwhTodayText(null, 12.34), "12,3 kWh");
+  assert.equal(kwhTodayText(5.4, 3.21), null);
+  assert.equal(kwhTodayText(0, null), null);
+});
+
+test("tendenza delle sonde: rispetto a 15 minuti fa, con mezzo grado di soglia", () => {
+  const now = 1_000_000_000;
+  const m = (min: number) => now - min * 60000;
+  const pts = [{ t: m(20), v: 50 }, { t: m(10), v: 51 }, { t: m(2), v: 52 }];
+  assert.equal(trendOf(pts, now, 52), "up");     // da 50 (valore di 15 minuti fa) a 52
+  assert.equal(trendOf(pts, now, 50.3), null);   // meno di mezzo grado
+  assert.equal(trendOf(pts, now, 48), "down");
+  assert.equal(trendOf([{ t: m(5), v: 60 }], now, 59), "down"); // solo punti recenti: si usa il piu' vecchio
+  assert.equal(trendOf([], now, 50), null);
+  assert.equal(trendOf(pts, now, null), null);
 });
