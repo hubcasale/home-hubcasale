@@ -13,8 +13,10 @@ export interface SummaryLine {
 
 /** Di quanto la sonda S. BOILER (il «puffer» della caldaia) deve scendere sotto il Set boiler perché la Polygon riparta da ECO STOP (ricavato dallo storico). */
 export const RESTART_BELOW_SETPOINT = 4;
-/** Delta riaccensione della Polygon con lo schema 03 (impostato dal tecnico il 1/12/2026, non modificabile). */
+/** Delta riaccensione della Polygon con lo schema 03, se la caldaia non lo comunica (il tecnico lo ha messo a 10 il 1/12/2026). */
 export const PUFFER_RESTART_DELTA = 10;
+/** Di quanto la sonda S. BOILER deve scendere sotto il Set boiler perché riparta dallo schema 03 (non si legge dalla caldaia). */
+export const BOILER_RESTART_DELTA = 10;
 
 export interface SummaryInput {
   /** stato della caldaia come lo legge l'integrazione (WORK, ECO STOP, OFF ...) */
@@ -25,6 +27,8 @@ export interface SummaryInput {
   setWater: number | null;
   /** set del puffer (schema 03): quando c'è, la caldaia scalda il puffer e non l'acqua */
   setPuffer?: number | null;
+  /** Delta riaccensione del puffer letto dalla caldaia (EEPROM 33154); null = non disponibile, si usa PUFFER_RESTART_DELTA */
+  pufferRestartDelta?: number | null;
   setBoiler: number | null;
   puffer: number | null;
   /** il puffer non viene dalla caldaia ma dalla stima con la sonda */
@@ -71,12 +75,14 @@ function stoveLine(i: SummaryInput): SummaryLine {
     };
   }
   if (raw === "ECO STOP") {
-    if (i.setPuffer != null)
+    if (i.setPuffer != null) {
+      const delta = i.pufferRestartDelta != null && i.pufferRestartDelta > 0 ? i.pufferRestartDelta : PUFFER_RESTART_DELTA;
       return {
         icon: "mdi:pause-circle-outline",
-        text: `Caldaia ferma in ECO STOP: il puffer ha raggiunto ${fmt(i.setPuffer)} °C. Riparte quando scende sotto circa ${fmt(i.setPuffer - PUFFER_RESTART_DELTA)} °C o quando la sonda S. BOILER scende sotto circa ${i.setBoiler !== null ? fmt(i.setBoiler - PUFFER_RESTART_DELTA) : "–"} °C.`,
+        text: `Caldaia ferma in ECO STOP: il puffer ha raggiunto ${fmt(i.setPuffer)} °C. Riparte quando scende sotto circa ${fmt(i.setPuffer - delta)} °C o quando la sonda S. BOILER scende sotto circa ${i.setBoiler !== null ? fmt(i.setBoiler - BOILER_RESTART_DELTA) : "–"} °C.`,
         tone: "info",
       };
+    }
     const dove =
       i.setBoiler !== null
         ? ` Riparte quando la sonda S. BOILER dell'accumulo scende a circa ${fmt(i.setBoiler - RESTART_BELOW_SETPOINT)} °C${

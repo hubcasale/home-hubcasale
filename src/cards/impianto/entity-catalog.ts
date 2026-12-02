@@ -77,6 +77,7 @@ export const ENTITY_GROUPS: EntityGroup[] = [
       { key: "set_boiler", label: "Set boiler" },
       { key: "set_water", label: "Set acqua (climate)" },
       { key: "set_puffer", label: "Set puffer (schema 03)" },
+      { key: "puffer_restart_delta", label: "Delta riaccensione del puffer (schema 03)" },
       { key: "crono_master", label: "Cronotermostato settimanale" },
       { key: "program_active", label: "Programma attivo adesso" },
     ],

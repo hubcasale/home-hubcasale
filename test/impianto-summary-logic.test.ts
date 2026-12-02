@@ -143,3 +143,13 @@ test("schema 03: in lavoro e in ECO STOP si parla del set puffer", () => {
   const eco = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 65, setBoiler: 55 });
   assert.ok(eco.some((l) => /puffer ha raggiunto 65 °C\. Riparte quando scende sotto circa 55 °C o quando la sonda S\. BOILER scende sotto circa 45 °C/.test(l.text)));
 });
+
+test("schema 03: la ripartenza del puffer usa il delta letto dalla caldaia", () => {
+  const eco = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 60, setBoiler: 55, pufferRestartDelta: 15 });
+  assert.ok(eco.some((l) => /Riparte quando scende sotto circa 45 °C o quando la sonda S\. BOILER scende sotto circa 45 °C/.test(l.text)));
+  // delta non disponibile o assurdo: resta il 10 del tecnico
+  for (const d of [null, 0]) {
+    const old = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 60, setBoiler: 55, pufferRestartDelta: d });
+    assert.ok(old.some((l) => /Riparte quando scende sotto circa 50 °C/.test(l.text)));
+  }
+});

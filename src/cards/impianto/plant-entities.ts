@@ -33,6 +33,8 @@ export interface PlantEntities {
   set_water: string;
   /** set del puffer (schema 03, sonda PUF.H): sostituisce il «Set acqua» nella scheda quando c'è */
   set_puffer: string;
+  /** delta riaccensione del puffer letto dalla caldaia (fork Agua dalla v2.7.0-hubcasale.2), facoltativo */
+  puffer_restart_delta?: string;
   starts_today: string;
   starts_yesterday: string;
   standby_today: string;
@@ -144,6 +146,7 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   set_boiler: "number.casale_setpoint_boiler",
   set_water: "climate.casale_acqua",
   set_puffer: "number.garage_casale_setpoint_puffer",
+  puffer_restart_delta: "sensor.garage_casale_delta_riaccensione_puffer",
   starts_today: "sensor.caldaia_accensioni_oggi",
   starts_yesterday: "sensor.caldaia_accensioni_ieri",
   standby_today: "sensor.caldaia_stand_by_oggi",
