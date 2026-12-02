@@ -13,10 +13,10 @@ export interface SummaryLine {
 
 /** Di quanto la sonda S. BOILER (il «puffer» della caldaia) deve scendere sotto il Set boiler perché la Polygon riparta da ECO STOP (ricavato dallo storico). */
 export const RESTART_BELOW_SETPOINT = 4;
-/** Delta riaccensione della Polygon con lo schema 03, se la caldaia non lo comunica (il tecnico lo ha messo a 10 il 1/12/2026). */
+/** Delta della sonda alta del puffer (PRT 87 «Delta acc. h2o tecnica», schema 03) se la caldaia non lo comunica: 10 è il valore di fabbrica. */
 export const PUFFER_RESTART_DELTA = 10;
-/** Di quanto la sonda S. BOILER deve scendere sotto il Set boiler perché riparta dallo schema 03 (non si legge dalla caldaia). */
-export const BOILER_RESTART_DELTA = 10;
+/** Di quanto la sonda S. BOILER deve scendere sotto il Set boiler perché riparta con lo schema 03 (PRT 86 «Delta acc. h2o sani», 5 di fabbrica; non si legge dalla caldaia). */
+export const BOILER_RESTART_DELTA = 5;
 
 export interface SummaryInput {
   /** stato della caldaia come lo legge l'integrazione (WORK, ECO STOP, OFF ...) */
@@ -27,8 +27,10 @@ export interface SummaryInput {
   setWater: number | null;
   /** set del puffer (schema 03): quando c'è, la caldaia scalda il puffer e non l'acqua */
   setPuffer?: number | null;
-  /** Delta riaccensione del puffer letto dalla caldaia (EEPROM 33154); null = non disponibile, si usa PUFFER_RESTART_DELTA */
+  /** delta della sonda alta del puffer letto dalla caldaia (PRT 87, EEPROM 32924); null = non disponibile, si usa PUFFER_RESTART_DELTA */
   pufferRestartDelta?: number | null;
+  /** soglia fissa della sonda bassa del puffer letta dalla caldaia (PRT 88 «Pedesoglia h2o tecnica», EEPROM 32926); null = non la si nomina */
+  pufferLowThreshold?: number | null;
   setBoiler: number | null;
   puffer: number | null;
   /** il puffer non viene dalla caldaia ma dalla stima con la sonda */
@@ -79,7 +81,9 @@ function stoveLine(i: SummaryInput): SummaryLine {
       const delta = i.pufferRestartDelta != null && i.pufferRestartDelta > 0 ? i.pufferRestartDelta : PUFFER_RESTART_DELTA;
       return {
         icon: "mdi:pause-circle-outline",
-        text: `Caldaia ferma in ECO STOP: il puffer ha raggiunto ${fmt(i.setPuffer)} °C. Riparte quando scende sotto circa ${fmt(i.setPuffer - delta)} °C o quando la sonda S. BOILER scende sotto circa ${i.setBoiler !== null ? fmt(i.setBoiler - BOILER_RESTART_DELTA) : "–"} °C.`,
+        text: `Caldaia ferma in ECO STOP: il puffer ha raggiunto ${fmt(i.setPuffer)} °C. Riparte quando la sonda alta PUF.H scende a circa ${fmt(i.setPuffer - delta)} °C${
+          i.pufferLowThreshold != null && i.pufferLowThreshold > 0 ? `, la sonda bassa PUF.L a circa ${fmt(i.pufferLowThreshold)} °C` : ""
+        } o la sonda S. BOILER a circa ${i.setBoiler !== null ? fmt(i.setBoiler - BOILER_RESTART_DELTA) : "–"} °C.`,
         tone: "info",
       };
     }
