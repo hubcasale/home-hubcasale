@@ -315,7 +315,7 @@ export class ImpiantoSettingsDialog extends LitElement {
                   ${groups.map(
                     ({ g, secs, extra }) => html`
                       <h3 class="grp">${g.title}</h3>
-                      ${g.note ? html`<div class="gnote">${g.note}</div>` : nothing}
+                      ${g.note ? html`<div class="gnote ${g.warn ? "warn" : ""}">${g.note}</div>` : nothing}
                       ${secs.map((sec) => this._renderBlock(sec))}
                       ${extra}
                     `,
@@ -436,6 +436,15 @@ export class ImpiantoSettingsDialog extends LitElement {
       margin: 2px 2px 0;
       font-size: 12.5px;
       color: var(--secondary-text-color, #727272);
+    }
+    .gnote.warn {
+      margin: 4px 0 2px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border-left: 4px solid var(--warning-color, #ff9800);
+      background: rgba(255, 152, 0, 0.12);
+      color: var(--primary-text-color, #212121);
+      line-height: 1.4;
     }
     .intro {
       margin: 10px 0 2px;

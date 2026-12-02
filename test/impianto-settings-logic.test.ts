@@ -315,6 +315,23 @@ test("schema 03: il set puffer sostituisce la temperatura dell'acqua", () => {
   }).find((s) => s.id === "caldaia")!;
   assert.deepEqual(v.rows.map((r) => r.entity), ["number.garage_casale_setpoint_puffer", "number.casale_setpoint_boiler", "select.garage_casale_stagione"]);
   assert.equal(v.rows[0].value, 65);
-  assert.match(v.rows[0].hint ?? "", /10 °C/);
+  assert.match(v.rows[0].hint ?? "", /parametri dell.installatore/);
   assert.equal(v.summary, "Set puffer 65 °C · set boiler 55 °C · Inverno");
+});
+
+test("parametri dell'installatore: ultimo gruppo, con avviso, e riepilogo delle tre soglie", () => {
+  const last = SETTINGS_GROUPS[SETTINGS_GROUPS.length - 1];
+  assert.equal(last.id, "installatore");
+  assert.ok(last.warn);
+  assert.match(last.note ?? "", /Attenzione/);
+  const v = buildSettingsView({
+    "number.garage_casale_delta_riaccensione_puffer": st("15", { min: 5, max: 20, step: 1, unit_of_measurement: "°C" }),
+    "number.garage_casale_pedesoglia_puffer": st("40", { min: 30, max: 55, step: 1, unit_of_measurement: "°C" }),
+    "number.garage_casale_delta_acqua_sanitaria": st("5", { min: 2, max: 15, step: 1, unit_of_measurement: "°C" }),
+  });
+  assert.equal(v.length, 1);
+  assert.equal(v[0].group, "installatore");
+  assert.equal(v[0].rows.length, 3);
+  for (const r of v[0].rows) assert.ok(r.help?.what && r.help.when);
+  assert.match(v[0].summary, /PUF\.H: set − 15 °C · PUF\.L: 40 °C · S\. BOILER: set − 5 °C/);
 });

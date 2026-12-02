@@ -24,10 +24,16 @@ export interface FieldDef {
 }
 
 /** Gruppi in cui la finestra raccoglie i blocchi, nell'ordine in cui compaiono. */
-export const SETTINGS_GROUPS: { id: string; title: string; note?: string }[] = [
+export const SETTINGS_GROUPS: { id: string; title: string; note?: string; warn?: boolean }[] = [
   { id: "riscaldamento", title: "Caldaia e acqua calda" },
   { id: "casa", title: "Quando esci di casa" },
   { id: "taratura", title: "Taratura", note: "Valori che si cambiano di rado: con quelli giusti non serve toccarli." },
+  {
+    id: "installatore",
+    title: "Parametri dell'installatore",
+    warn: true,
+    note: "Attenzione: sono parametri del menu tecnico della caldaia. Cambiali solo se sai cosa fai: decidono quando la caldaia riparte e ogni modifica scrive nella sua memoria (massimo 20 scritture al giorno).",
+  },
 ];
 
 export interface SectionDef {
@@ -64,9 +70,9 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         kind: "number",
         entity: "number.garage_casale_setpoint_puffer",
         label: "Set puffer (lato riscaldamento del CLESS)",
-        hint: "Con lo schema 03 la caldaia scalda il lato riscaldamento del CLESS fino a questa temperatura, poi va in ECO STOP; riparte quando scende di 10 °C (Delta riaccensione, fisso sulla caldaia).",
+        hint: "Con lo schema 03 la caldaia scalda il CLESS finché la sonda bassa PUF.L arriva a questa temperatura, poi va in ECO STOP; quando riparte lo decidono i parametri dell'installatore in fondo.",
         help: H(
-          "Il «setpoint puffer» della Polygon con lo schema 03: la temperatura a cui la caldaia porta il lato riscaldamento del CLESS, letto dalle sue sonde PUF.H e PUF.L nei pozzetti b e c di sinistra. Raggiunta, va in ECO STOP; riparte quando il puffer scende di 10 °C sotto il set (Delta riaccensione, impostato dal tecnico e non modificabile).",
+          "Il «setpoint puffer» della Polygon con lo schema 03: la temperatura a cui la caldaia porta il CLESS, letta dalle sue sonde PUF.H (b) e PUF.L (c). Va in ECO STOP quando PUF.L arriva al set; riparte quando PUF.H scende al set meno il delta del puffer (PRT 87) o PUF.L scende alla pedesoglia (PRT 88), regolabili in «Parametri dell'installatore».",
           "Più alto: più calore accumulato a ogni accensione e pause più lunghe, ma acqua più calda di quanto servano i termosifoni. Più basso: la caldaia si ferma e riparte prima.",
           "60–65 °C.",
         ),
@@ -325,6 +331,51 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
       },
     ],
   },
+  {
+    id: "installatore",
+    group: "installatore",
+    icon: "mdi:alert-outline",
+    title: "Ripartenza della caldaia (schema 03)",
+    help: H(
+      "I tre parametri del menu installatore della Polygon (Parametri › Gestione accumuli h2o) che decidono quando la caldaia esce dall'ECO STOP: basta che una delle tre sonde scenda alla sua soglia. Sono gli stessi del display: cambiarli qui o là è uguale.",
+      "Solo per regolare quanto spesso riparte la caldaia. Valori troppo bassi lasciano il puffer freddo (termosifoni tiepidi, pompa bloccata dal consenso sotto 40 °C); troppo alti la fanno ripartire spesso. Se la caldaia rifiuta un valore, lo ignora e la riga torna a quello di prima.",
+    ),
+    fields: [
+      {
+        kind: "number",
+        entity: "number.garage_casale_delta_riaccensione_puffer",
+        label: "Delta del puffer (PRT 87)",
+        hint: "Riparte quando la sonda alta PUF.H scende al set puffer meno questo valore.",
+        help: H(
+          "PRT 87 «Delta acc. h2o tecnica»: la caldaia riparte quando la sonda alta del puffer (PUF.H, pozzetto b) scende di tanti gradi sotto il set puffer. È la ripartenza tipica a casa ferma, quando il puffer si raffredda piano.",
+          "Più alto: pause più lunghe e accensioni più rare, ma il puffer scende più freddo. Oltre 15 con set 60 la parte alta va sotto 45 °C e il consenso della pompa (40/42 °C su b-sx) può fermare i termosifoni.",
+          "10–15 °C (fabbrica 10).",
+        ),
+      },
+      {
+        kind: "number",
+        entity: "number.garage_casale_pedesoglia_puffer",
+        label: "Pedesoglia del puffer (PRT 88)",
+        hint: "Riparte quando la sonda bassa PUF.L scende a questa temperatura, qualunque sia il set.",
+        help: H(
+          "PRT 88 «Pedesoglia h2o tecnica»: soglia fissa sul fondo del puffer. La caldaia riparte quando la sonda bassa (PUF.L, pozzetto c) scende a questa temperatura, anche se la parte alta è ancora calda. È quella che scatta quando parte la pompa dei termosifoni e il ritorno freddo raffredda il fondo.",
+          "Più bassa: il ritorno freddo delle chiamate brevi non fa più ripartire la caldaia. Troppo bassa: la caldaia riparte con l'acqua molto fredda (cicli lunghi, condensa).",
+          "40 °C (fabbrica 45).",
+        ),
+      },
+      {
+        kind: "number",
+        entity: "number.garage_casale_delta_acqua_sanitaria",
+        label: "Delta dell'acqua sanitaria (PRT 86)",
+        hint: "Riparte quando la sonda S. BOILER scende al set boiler meno questo valore.",
+        help: H(
+          "PRT 86 «Delta acc. h2o sani»: la caldaia riparte quando la sonda dell'acqua calda (S. BOILER, in cima al CLESS) scende di tanti gradi sotto il set boiler. Interviene dopo prelievi grossi.",
+          "In inverno meglio basso, per avere sempre acqua calda. In estate (solo sanitario) 8–10 fa ripartire meno spesso e lascia più spazio al solare.",
+          "5 °C in inverno (fabbrica 5).",
+        ),
+      },
+    ],
+  },
 ];
 
 export interface StateLike {
@@ -554,6 +605,14 @@ export function sectionSummaryText(sec: Pick<SectionView, "id" | "master">, rows
     }
     case "pellet":
       return `${bare(g("input_number.caldaia_pellet_kg_h_min"))}–${italianValue(g("input_number.caldaia_pellet_kg_h_max"))} · fattore ${bare(g("input_number.caldaia_pellet_fattore"))}`;
+    case "installatore": {
+      const parts = [
+        ...(g("number.garage_casale_delta_riaccensione_puffer") ? [`PUF.H: set − ${italianValue(g("number.garage_casale_delta_riaccensione_puffer"))}`] : []),
+        ...(g("number.garage_casale_pedesoglia_puffer") ? [`PUF.L: ${italianValue(g("number.garage_casale_pedesoglia_puffer"))}`] : []),
+        ...(g("number.garage_casale_delta_acqua_sanitaria") ? [`S. BOILER: set − ${italianValue(g("number.garage_casale_delta_acqua_sanitaria"))}`] : []),
+      ];
+      return parts.length ? `Riparte a ${parts.join(" · ")}` : `${rows.length} ${rows.length === 1 ? "impostazione" : "impostazioni"}`;
+    }
     case "solare":
       return `k ${bare(g("input_number.solare_termico_k"))} · inerzia ${italianValue(g("input_number.solare_termico_tau"))} · ${bare(g("input_number.solare_termico_inclinazione"))}° verso ${bare(g("input_number.solare_termico_orientamento"))}°`;
     default: {
