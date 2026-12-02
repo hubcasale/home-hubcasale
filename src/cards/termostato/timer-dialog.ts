@@ -23,7 +23,8 @@ export class TermostatoTimerDialog extends LitElement {
     window.addEventListener("keydown", this._onKey);
     const s = this.info.settings;
     const heating = this.info.target !== null && this.info.target > s.antigelo + 0.01 && this.info.hvac_mode !== "off";
-    this._temp = clampStep(heating && this.info.target !== null ? this.info.target : s.default_target, s.min_target, s.max_target, 0.5);
+    const start = this._running() && this.info.timer_temp !== null ? this.info.timer_temp : heating && this.info.target !== null ? this.info.target : s.default_target;
+    this._temp = clampStep(start, s.min_target, s.max_target, 0.5);
   }
   disconnectedCallback(): void {
     super.disconnectedCallback();
@@ -32,6 +33,27 @@ export class TermostatoTimerDialog extends LitElement {
   private _close(): void {
     this.dispatchEvent(new CustomEvent("closed"));
     this.remove();
+  }
+
+  /** C'è un timer che non è ancora scaduto. */
+  private _running(): boolean {
+    const until = this.info.timer_until ? Date.parse(this.info.timer_until) : null;
+    return until !== null && until > Date.now();
+  }
+
+  /** Col timer in corso cambia solo la temperatura: la scadenza resta quella. */
+  private async _applyTemp(): Promise<void> {
+    this._busy = true;
+    this._error = "";
+    try {
+      await this.hass.callWS({ type: "termostato_riscaldamento/target", entry_id: this.info.entry_id, temperature: this._temp });
+      this.dispatchEvent(new CustomEvent("saved"));
+      this._close();
+    } catch (err) {
+      this._error = `Impossibile cambiare la temperatura: ${err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err)}`;
+    } finally {
+      this._busy = false;
+    }
   }
 
   private _bump(dir: 1 | -1): void {
@@ -67,6 +89,8 @@ export class TermostatoTimerDialog extends LitElement {
     const maxMin = this.info.settings.timer_max_hours * 60;
     const customMinutes = Number(this._custom.replace(",", "."));
     const presets = TIMER_PRESETS.filter((m) => m <= maxMin);
+    const running = until !== null && until > now;
+    const sameTemp = this.info.timer_temp !== null && Math.abs(this._temp - this.info.timer_temp) < 0.01;
     return html`
       <div class="backdrop" @click=${(e: Event) => e.target === e.currentTarget && this._close()}>
         <div class="panel" role="dialog" aria-modal="true" aria-label="Timer termostato">
@@ -85,7 +109,12 @@ export class TermostatoTimerDialog extends LitElement {
               <b>${fmtTemp(this._temp)} °C</b>
               <button class="st" aria-label="Più caldo" @click=${() => this._bump(1)}>+</button>
             </div>
-            <div class="lab">Scalda per</div>
+            ${running
+              ? html`<button class="btn primary apply" ?disabled=${this._busy || sameTemp} @click=${() => void this._applyTemp()}>
+                  ${sameTemp ? `Timer già a ${fmtTemp(this._temp)} °C` : `Applica ${fmtTemp(this._temp)} °C fino a ${whenText(until!, now)}`}
+                </button>`
+              : nothing}
+            <div class="lab">${running ? "Oppure ricomincia da adesso per" : "Scalda per"}</div>
             <div class="chips">
               ${presets.map((m) => html`<button class="chip" ?disabled=${this._busy} @click=${() => void this._start(m)}>${label(m)}</button>`)}
             </div>
@@ -115,6 +144,7 @@ export class TermostatoTimerDialog extends LitElement {
       .hint { font-size: 0.78rem; color: var(--secondary-text-color, #727272); line-height: 1.35; }
       .active { padding: 10px 12px; margin-bottom: 14px; border-radius: 12px; background: rgba(96, 165, 250, 0.16); font-size: 0.9rem; }
       .active .btn { margin-top: 8px; min-height: 44px; }
+      .apply { width: 100%; min-height: 52px; margin-bottom: 14px; }
     `,
   ];
 }

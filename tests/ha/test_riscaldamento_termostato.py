@@ -227,6 +227,24 @@ async def test_timer_cap_and_cancel(hass: HomeAssistant, freezer) -> None:
     assert ctl.timer_until is None and calls[-1] == ("temp", 5.0)
 
 
+async def test_target_change_during_timer_keeps_the_end(hass: HomeAssistant, hass_ws_client, freezer) -> None:
+    """Col timer in corso il + della scheda (e "Applica" nella finestra del timer) cambia la temperatura del timer, non la scadenza."""
+    _, ctl, calls = await _setup(hass, start=5.0)
+    client = await hass_ws_client(hass)
+    freezer.move_to(datetime(2030, 10, 21, 12, 0, tzinfo=ROME))
+    ctl.start_timer(120, 21.0)
+    await hass.async_block_till_done()
+    until = ctl.timer_until
+    freezer.move_to(datetime(2030, 10, 21, 12, 30, tzinfo=ROME))
+    await client.send_json({"id": 1, "type": "termostato_riscaldamento/target", "temperature": 22.0})
+    res = await client.receive_json()
+    assert res["success"] and res["result"]["target"] == 22.0
+    await hass.async_block_till_done()
+    assert calls[-1] == ("temp", 22.0) and ctl.timer_temp == 22.0 and ctl.timer_until == until and ctl.mode == "timer"
+    await _tick(hass, freezer, datetime(2030, 10, 21, 14, 1, tzinfo=ROME))        # a fine timer si torna all'antigelo come sempre
+    assert ctl.timer_until is None and calls[-1] == ("temp", 5.0)
+
+
 async def test_timer_survives_restart_and_expired_timer_is_closed(hass: HomeAssistant, freezer) -> None:
     freezer.move_to(datetime(2030, 10, 21, 12, 0, tzinfo=ROME))
     entry, ctl, calls = await _setup(hass, start=5.0)

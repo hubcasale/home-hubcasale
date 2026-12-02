@@ -426,9 +426,18 @@ class TermoController:
     # ------------------------------------------------------------------ comandi dalla scheda
     @callback
     def set_target(self, temperature: float) -> float:
-        """Cambia l'obiettivo a mano: il termostato si accende se serve; col programma attivo vale fino al prossimo cambio."""
+        """Cambia l'obiettivo a mano: il termostato si accende se serve; col programma attivo vale fino al prossimo cambio.
+
+        Col timer in corso cambia la temperatura del timer e lascia invariata la scadenza.
+        """
         now = dt_util.now()
         value = clamp_target(temperature, self.settings)
+        if self.timer_until is not None and now < self.timer_until:
+            self.timer_temp = value
+            self._apply_heat(value, "timer", now)
+            self._save_soon()
+            self._evaluate(now)
+            return value
         self._apply_heat(value, "manuale", now)
         if self.away_applied:
             self._start_override(now)
