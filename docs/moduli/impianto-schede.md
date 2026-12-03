@@ -151,6 +151,7 @@ Le entità di partenza si cambiano dall'editor («Entità dell'impianto») o con
 | `consent_below` / `consent_above` | `number.locale_caldaia_centralina_caldaia_pompa_blocco_sotto` / `…_libera_sopra` | soglie del blocco del puffer della centralina, riquadro «Minima» |
 | `consent_state` | `sensor.locale_caldaia_centralina_caldaia_consenso_pompa_stato` | stato del consenso della pompa (bloccata, libera, caldaia in carica, sanitario) |
 | `puffer_energy` | `sensor.puffer_energia_utile` | calore utile nel puffer (kWh sopra 40 °C), riquadro sotto «Minima» |
+| `heating_pump_power` | `sensor.pompa_riscaldamento_potenza` | watt assorbiti dalla pompa dei termosifoni: scritti sopra il suo disegno; sotto 3 W la pompa è disegnata ferma anche se il termostato chiama |
 | `solar_power`, `heating_power` | `sensor.solare_termico_potenza`, `sensor.termosifoni_potenza` | `solare_termico.yaml`; potenza dei termosifoni |
 | `heating_flow_temp`, `heating_return_temp` | `sensor.locale_caldaia_centralina_caldaia_termosifoni_mandata`, `…_ritorno` | sonde della centralina sui tubi dei termosifoni (grafico *Riscaldamento*) |
 | `collector_temp`, `collector_pump` | `sensor.solare_collettore`, `binary_sensor.caldaia_pompa_collettore_attiva` | centralina, `pompa_solare.yaml` |

@@ -1,6 +1,6 @@
 {
   "name": "home-hubcasale",
-  "version": "0.8.16",
+  "version": "0.8.17",
   "description": "Frontend di Home Hubcasale: caricatore delle schede e pannello, serviti dall'integrazione home_hubcasale.",
   "license": "MIT",
   "author": "Corrado Gamberoni",

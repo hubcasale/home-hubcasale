@@ -28,7 +28,7 @@ import { DEFAULT_ENTITIES, type PlantEntities } from "./plant-entities";
 import { summarize, type SummaryLine } from "./summary-logic";
 import { tintColor } from "./color-logic";
 import { CLESS_MASK, CLESS_RENDER } from "./cless-render";
-import { DEFAULT_MODEL, minimaStatus, type MinimaStatus, SEASON_LABEL, seasonKey, dhwTodayText, kwhTodayText, trendOf, TREND_WINDOW_MIN, type Trend, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
+import { DEFAULT_MODEL, minimaStatus, type MinimaStatus, SEASON_LABEL, seasonKey, dhwTodayText, kwhTodayText, trendOf, TREND_WINDOW_MIN, type Trend, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, heatingPumpRunning, pumpWattsText, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
 
 const CARD_TAG = "impianto-overview-card";
 
@@ -401,7 +401,8 @@ export class ImpiantoOverviewCard extends LitElement {
         <!-- accumulo -->
         ${this._clessSection({
           cTop, cMid, cBot, solarOn: collectorOn, boilerOn: stovePumpRunning(this._s(e.pump)) === true,
-          heatingOn: this._yes(e.heat_call) === true,
+          heatingOn: heatingPumpRunning(this._n(e.heating_pump_power), this._yes(e.heat_call) === true),
+          heatingPumpW: this._n(e.heating_pump_power),
           minProbe: consent, rightB: integOut, genProbe: integIn, minPocket: this._pocketOf(e.consent_probe), boilerProbe: this._n(e.puffer),
           minima: minimaStatus(
             { below: this._n(e.consent_below), above: this._n(e.consent_above), state: this._s(e.consent_state) ?? null },
@@ -487,8 +488,10 @@ export class ImpiantoOverviewCard extends LitElement {
     cBot: string;
     solarOn: boolean;
     boilerOn: boolean;
-    /** la pompa del riscaldamento gira (il termostato ambiente chiama calore) */
+    /** la pompa del riscaldamento gira (dai suoi watt; senza misura, il termostato ambiente chiama calore) */
     heatingOn: boolean;
+    /** watt assorbiti dalla pompa del riscaldamento, scritti sopra il suo disegno (null = niente scritta) */
+    heatingPumpW: number | null;
     /** sonda del consenso della pompa (riquadro «Minima») e sonda nel pozzetto c-dx */
     minProbe: number | null;
     /** sonda nel pozzetto b di destra (b-dx) e nome del pozzetto della sonda del consenso */
@@ -600,6 +603,7 @@ export class ImpiantoOverviewCard extends LitElement {
       <polygon points="112,389 96,396 112,403" fill="#ef4444" />
       <polygon points="104,419 120,426 104,433" fill="#3b82f6" />
       ${this._pumpIcon(152, 396, 11, o.heatingOn)}
+      ${pumpWattsText(o.heatingPumpW) === null ? nothing : svg`<text x="152" y="379" class=${o.heatingOn ? "t1 b" : "t2"} font-size="13" text-anchor="middle">${pumpWattsText(o.heatingPumpW)}</text>`}
       <g class="radiator">
         <rect x="22" y="380" width="42" height="62" rx="7" class="radbody" />
         ${[32, 41, 50, 59].map((x) => svg`<line x1=${x} y1="386" x2=${x} y2="436" class="radfin" />`)}

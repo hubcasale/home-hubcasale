@@ -95,6 +95,7 @@ export const ENTITY_GROUPS: EntityGroup[] = [
       { key: "request_heating", label: "Richiesta riscaldamento" },
       { key: "thermo_mode", label: "Termostato: modalità" },
       { key: "heat_call", label: "Termostato: sta scaldando" },
+      { key: "heating_pump_power", label: "Pompa dei termosifoni: watt (sopra il disegno della pompa)" },
       { key: "starts_today", label: "Accensioni oggi" },
       { key: "starts_yesterday", label: "Accensioni ieri" },
       { key: "standby_today", label: "Stand-by oggi" },

@@ -102,6 +102,8 @@ export interface PlantEntities {
   /** il termostato del riscaldamento (modalita', con soglia e attesa del puffer) e il suo "sta scaldando" */
   thermo_mode: string;
   heat_call: string;
+  /** potenza elettrica (W) assorbita dalla pompa dei termosifoni: scritta sopra il suo disegno, e dice se gira davvero */
+  heating_pump_power: string;
   /** irraggiamento sul piano dei collettori: misurato dalla stazione, previsto da Open-Meteo, osservato dal satellite; nuvolosita' prevista */
   gti_station: string;
   gti_forecast: string;
@@ -199,6 +201,7 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   heating_energy_today: "sensor.termosifoni_energia_oggi",
   thermo_mode: "sensor.termostato_riscaldamento_modalita",
   heat_call: "binary_sensor.termostato_riscaldamento_sta_scaldando",
+  heating_pump_power: "sensor.pompa_riscaldamento_potenza",
   gti_station: "sensor.solare_termico_irraggiamento_sul_piano",
   gti_forecast: "sensor.open_meteo_irraggiamento_previsto_sul_piano",
   gti_satellite: "sensor.open_meteo_irraggiamento_osservato_dal_satellite",

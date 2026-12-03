@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_MODEL, minimaStatus, dhwTodayText, kwhTodayText, trendOf, stovePumpRunning, panelColor, panelModel, fmt, pelletStatus, showersFromZones, stoveLook, tempColor, toNumber, sinceText, stufaButton, stufaKey, STUFA_LABEL } from "../src/cards/impianto/plant-logic";
+import { DEFAULT_MODEL, minimaStatus, heatingPumpRunning, pumpWattsText, dhwTodayText, kwhTodayText, trendOf, stovePumpRunning, panelColor, panelModel, fmt, pelletStatus, showersFromZones, stoveLook, tempColor, toNumber, sinceText, stufaButton, stufaKey, STUFA_LABEL } from "../src/cards/impianto/plant-logic";
 
 test("stato della stufa", () => {
   assert.equal(stoveLook("WORK"), "work");
@@ -149,6 +149,18 @@ test("tendenza delle sonde: rispetto a 15 minuti fa, con mezzo grado di soglia",
   assert.equal(trendOf([{ t: m(5), v: 60 }], now, 59), "down"); // solo punti recenti: si usa il piu' vecchio
   assert.equal(trendOf([], now, 50), null);
   assert.equal(trendOf(pts, now, null), null);
+});
+
+test("pompa dei termosifoni: gira secondo i watt, e la scritta sopra il disegno", () => {
+  assert.equal(heatingPumpRunning(15.2, false), true);      // gira anche se il termostato non risulta in chiamata
+  assert.equal(heatingPumpRunning(1.4, true), false);       // il termostato chiama ma la centralina la tiene ferma
+  assert.equal(heatingPumpRunning(3, true), true);
+  assert.equal(heatingPumpRunning(null, true), true);       // senza misura vale il termostato
+  assert.equal(heatingPumpRunning(null, false), false);
+  assert.equal(pumpWattsText(15.2), "15 W");
+  assert.equal(pumpWattsText(2.44), "2,4 W");
+  assert.equal(pumpWattsText(0), "0,0 W");
+  assert.equal(pumpWattsText(null), null);
 });
 
 test("minimaStatus: blocco della centralina, poi vecchio blocco del termostato", () => {

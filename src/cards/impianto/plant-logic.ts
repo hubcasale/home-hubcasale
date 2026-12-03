@@ -177,6 +177,23 @@ export function pelletStatus(reserve: boolean | null, empty: boolean | null, ope
   return { key: "ok", label: "OK" };
 }
 
+/** Sotto questi watt la pompa dei termosifoni è ferma (a riposo l'elettronica assorbe 1-2 W). */
+export const HEATING_PUMP_MIN_W = 3;
+
+/**
+ * La pompa dei termosifoni gira? Se c'è la misura dei watt vale quella (la centralina può tenerla ferma anche col
+ * termostato che chiama); senza misura vale il termostato.
+ */
+export function heatingPumpRunning(watts: number | null, thermostatCalls: boolean): boolean {
+  return watts === null ? thermostatCalls : watts >= HEATING_PUMP_MIN_W;
+}
+
+/** I watt della pompa da scrivere sopra il suo disegno: «15 W», «2,4 W» sotto i 10; null = niente scritta. */
+export function pumpWattsText(watts: number | null): string | null {
+  if (watts === null || watts < 0) return null;
+  return `${fmt(watts, watts < 10 ? 1 : 0)} W`;
+}
+
 /** Circolatore della caldaia (sensore con testo ON/OFF): in marcia se non e' OFF, null se il sensore manca o non risponde. */
 export function stovePumpRunning(state: string | undefined | null): boolean | null {
   if (state === undefined || state === null) return null;
