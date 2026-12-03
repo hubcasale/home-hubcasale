@@ -28,7 +28,7 @@ import { DEFAULT_ENTITIES, type PlantEntities } from "./plant-entities";
 import { summarize, type SummaryLine } from "./summary-logic";
 import { tintColor } from "./color-logic";
 import { CLESS_MASK, CLESS_RENDER } from "./cless-render";
-import { DEFAULT_MODEL, SEASON_LABEL, seasonKey, dhwTodayText, kwhTodayText, trendOf, TREND_WINDOW_MIN, type Trend, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
+import { DEFAULT_MODEL, minimaStatus, type MinimaStatus, SEASON_LABEL, seasonKey, dhwTodayText, kwhTodayText, trendOf, TREND_WINDOW_MIN, type Trend, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
 
 const CARD_TAG = "impianto-overview-card";
 
@@ -403,7 +403,10 @@ export class ImpiantoOverviewCard extends LitElement {
           cTop, cMid, cBot, solarOn: collectorOn, boilerOn: stovePumpRunning(this._s(e.pump)) === true,
           heatingOn: this._yes(e.heat_call) === true,
           minProbe: consent, rightB: integOut, genProbe: integIn, minPocket: this._pocketOf(e.consent_probe), boilerProbe: this._n(e.puffer),
-          threshold: toNumber(thermo.puffer_soglia as string | null | undefined), waiting: thermo.puffer_in_attesa === true, showers,
+          minima: minimaStatus(
+            { below: this._n(e.consent_below), above: this._n(e.consent_above), state: this._s(e.consent_state) ?? null },
+            { threshold: toNumber(thermo.puffer_soglia as string | null | undefined), waiting: thermo.puffer_in_attesa === true },
+          ), showers,
           solarKw, heatingKw: this._n(e.heating_power), dhwKw: this._n(e.dhw_power),
           dhwDraw: this._yes(e.dhw_draw) === true, dhwKwhToday: this._n(e.dhw_energy_today), dhwLitresToday: this._n(e.dhw_litres_today),
           solarKwhToday: this._n(e.solar_energy_today), heatingKwhToday: this._n(e.heating_energy_today),
@@ -493,9 +496,8 @@ export class ImpiantoOverviewCard extends LitElement {
     minPocket: string | null;
     genProbe: number | null;
     boilerProbe: number | null;
-    /** temperatura minima del puffer perche' il riscaldamento parta, e se il termostato sta aspettando */
-    threshold: number | null;
-    waiting: boolean;
+    /** riga del riquadro «Minima» (blocco della centralina o del termostato) */
+    minima: MinimaStatus;
     /** stima delle docce disponibili */
     showers: number | null;
     /** potenza entrata dal solare e potenza ceduta ai termosifoni (kW) */
@@ -515,7 +517,7 @@ export class ImpiantoOverviewCard extends LitElement {
       "M25 110 Q25 20 130 20 H540 Q645 20 645 110 V1470 Q645 1495 600 1502 V1640 Q600 1662 560 1662 H110 Q70 1662 70 1640 V1502 Q25 1495 25 1470 Z";
     const stubs = "M640 146 h36 v46 h-36 Z M640 372 h36 v26 h-36 Z M640 590 h36 v45 h-36 Z M640 700 h36 v200 h-36 Z";
     const minTxt = o.minProbe === null ? "–" : `${fmt(o.minProbe, 1)} °C`;
-    const tooCold = o.waiting || (o.threshold !== null && o.minProbe !== null && o.minProbe < o.threshold);
+    const tooCold = o.minima.waiting;
     const tag = tooCold ? "#f59e0b" : "#22c55e";
     return svg`
       <g transform="translate(190.3 100) scale(0.387)">
@@ -607,7 +609,7 @@ export class ImpiantoOverviewCard extends LitElement {
       <rect x="14" y="456" width="136" height="84" rx="14" class="card eta" />
       <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">${o.minPocket ? `Minima (${o.minPocket})` : "Minima"}</text>
       <text x="82" y="506" class="t1 b" font-size="24" text-anchor="middle">${minTxt}</text>
-      <text x="82" y="529" class="b" font-size="13" text-anchor="middle" fill=${tag}>${o.threshold === null ? "blocco spento" : o.waiting ? `attende ${fmt(o.threshold, 0)} °C` : `parte sopra ${fmt(o.threshold, 0)} °C`}</text>
+      <text x="82" y="529" class="b" font-size="13" text-anchor="middle" fill=${tag}>${o.minima.text}</text>
     `;
   }
 

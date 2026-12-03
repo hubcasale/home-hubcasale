@@ -299,3 +299,35 @@ export function seasonKey(state: string | null | undefined): SeasonKey | null {
   if (s === "winter" || s === "inverno") return "winter";
   return null;
 }
+
+/** Cosa mostra il riquadro «Minima» sotto la temperatura della sonda del consenso. */
+export interface MinimaStatus {
+  /** testo della riga sotto la temperatura */
+  text: string;
+  /** arancione: la pompa aspetta che il puffer si scaldi */
+  waiting: boolean;
+}
+
+/**
+ * Riga del riquadro «Minima». Dal 3/12/2026 il blocco del puffer lo fa la centralina (soglie «blocco sotto» e «libera sopra»,
+ * stato del consenso in parole): se ci sono le sue entità vale quello. Altrimenti il vecchio blocco del termostato di
+ * Home Assistant (soglia e attesa negli attributi del sensore della modalità).
+ */
+export function minimaStatus(
+  central: { below: number | null; above: number | null; state: string | null },
+  thermo: { threshold: number | null; waiting: boolean },
+): MinimaStatus {
+  const f = (v: number) => `${v}`.replace(".", ",");
+  if (central.below !== null) {
+    const st = (central.state ?? "").toLowerCase();
+    if (st.startsWith("manuale")) return { text: st.includes("bloccata") ? "bloccata a mano" : "libera a mano", waiting: st.includes("bloccata") };
+    if (st.includes("bloccata: puffer")) return { text: `attende ${f(central.above ?? central.below)} °C`, waiting: true };
+    if (st.includes("bloccata: caldaia in sanitario")) return { text: "ferma: sanitario", waiting: true };
+    if (st.includes("caldaia in carica")) return { text: "caldaia in carica", waiting: false };
+    return { text: `ferma sotto ${f(central.below)} °C`, waiting: false };
+  }
+  if (thermo.threshold === null) return { text: "blocco spento", waiting: false };
+  return thermo.waiting
+    ? { text: `attende ${f(thermo.threshold)} °C`, waiting: true }
+    : { text: `parte sopra ${f(thermo.threshold)} °C`, waiting: false };
+}

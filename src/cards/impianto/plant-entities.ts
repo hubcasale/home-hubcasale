@@ -79,6 +79,10 @@ export interface PlantEntities {
   puffer_left_c: string;
   /** la sonda su cui la centralina decide il consenso della pompa dei termosifoni (riquadro «Minima»): oggi in b-sx */
   consent_probe: string;
+  /** blocco del puffer fatto dalla centralina: soglie (number) e stato del consenso in parole (riquadro «Minima») */
+  consent_below: string;
+  consent_above: string;
+  consent_state: string;
   /** calore utile nel puffer (kWh sopra 40 °C, da tutte le sonde: ha-packages puffer_energia.yaml) */
   puffer_energy: string;
   /** acqua calda sanitaria, sonde sui tubi della centralina: calda miscelata verso le utenze, fredda dalla rete, prelievo in corso e calo dell'ultimo prelievo */
@@ -180,6 +184,9 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   consent_probe: "sensor.locale_caldaia_solare_termico_puffer_minima_riscaldamento",
   puffer_left_c: "",
   puffer_energy: "sensor.puffer_energia_utile",
+  consent_below: "number.locale_caldaia_centralina_caldaia_pompa_blocco_sotto",
+  consent_above: "number.locale_caldaia_centralina_caldaia_pompa_libera_sopra",
+  consent_state: "sensor.locale_caldaia_centralina_caldaia_consenso_pompa_stato",
   dhw_hot: "sensor.locale_caldaia_centralina_caldaia_acs_miscelata",
   dhw_cold: "sensor.locale_caldaia_centralina_caldaia_acs_fredda",
   dhw_draw: "binary_sensor.locale_caldaia_centralina_caldaia_acqua_calda_prelievo",
