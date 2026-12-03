@@ -20,7 +20,7 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
 from .logic import (
     HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, format_minutes, format_temp,
-    boiler_charging, is_idle, puffer_blocks, timer_target, valid_temp,
+    boiler_charging, is_idle, puffer_blocks, pump_wait, timer_target, valid_temp,
 )
 from .schedule import Schedule
 
@@ -104,7 +104,7 @@ class TermoController:
         started = saved.get("boiler_started")
         self.boiler_started = started if isinstance(started, str) and started else None
         self.gate_held = saved.get("gate_held") is True
-        entities = [e for e in (self.climate_entity, self.temp_entity, self.away_entity, self.guests_entity) if e]
+        entities = [e for e in (self.climate_entity, self.temp_entity, self.away_entity, self.guests_entity, self.settings.pump_block_entity) if e]
         self._unsubs.append(async_track_state_change_event(self.hass, entities, self._on_event))
         self._unsubs.append(async_track_time_interval(self.hass, self._on_tick, timedelta(seconds=TICK_SECONDS)))
         away = self._away_state()
@@ -225,6 +225,12 @@ class TermoController:
             state = "" if ss is None or ss.state in ("unavailable", "unknown") else ss.state
         return boiler_charging(water, s.boiler_charging_temp, state, s.boiler_working_state)
 
+    def pump_blocked(self) -> bool:
+        """Un altro dispositivo (la centralina del locale caldaia) tiene ferma la pompa dei radiatori?"""
+        entity = self.settings.pump_block_entity
+        st = self.hass.states.get(entity) if entity else None
+        return st is not None and st.state == "on"
+
     @callback
     def _run_puffer_gate(self) -> None:
         """Sotto la temperatura minima del puffer il termostato resta spento; sopra soglia + isteresi riparte.
@@ -239,9 +245,11 @@ class TermoController:
             return
         target = valid_temp(st.attributes.get("temperature"))
         wants_heat = target is not None and target > s.antigelo + 0.01
+        # blocco fatto da un altro dispositivo: qui non si comanda niente, si dice solo che il riscaldamento aspetta
+        outside = pump_wait(self.pump_blocked(), st.state, target, st.attributes.get("hvac_action"), s)
         if not (s.puffer_gate and s.puffer_sensor):
             self.gate_blocking = False
-            self.gate_waiting = False
+            self.gate_waiting = outside
             if self.gate_held:
                 self._release_gate(st.state, wants_heat)
             return
@@ -254,9 +262,9 @@ class TermoController:
                 self._save_soon()
                 self._call_many([("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": "off"})])
                 self._remember("attesa puffer", f"puffer sotto {format_temp(s.puffer_min_temp)} °C", dt_util.now(), None)
-            self.gate_waiting = wants_heat and (self.gate_held or st.state in HVAC_ACTIVE)
+            self.gate_waiting = outside or (wants_heat and (self.gate_held or st.state in HVAC_ACTIVE))
         else:
-            self.gate_waiting = False
+            self.gate_waiting = outside
             if self.gate_held:
                 self._release_gate(st.state, wants_heat)
 
@@ -613,6 +621,7 @@ class TermoController:
                 "min": self.settings.puffer_min_temp,
                 "hysteresis": self.settings.puffer_hysteresis,
                 "boiler_charging": self.boiler_is_charging(),
+                "pump_blocked": self.pump_blocked(),
                 "blocking": self.gate_blocking,
                 "waiting": self.gate_waiting,
             },

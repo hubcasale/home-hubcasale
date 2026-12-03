@@ -5,7 +5,7 @@ import { gaugeSvg } from "../src/cards/termostato/gauge";
 import { HELP } from "../src/cards/termostato/help";
 import type { SlotData, TermoSettings } from "../src/cards/termostato/types";
 
-const S: TermoSettings = { antigelo: 5, min_target: 10, max_target: 23, default_target: 20.5, timer_max_hours: 6, frost_keep_heat: true, away_setback: true, away_minutes: 30, notify_enabled: true, notify_service: "", notify_targets: [], boiler_program_pause: false, boiler_program_switch: "", boiler_climate: "", boiler_stop_after_timer: true, puffer_gate: false, puffer_sensor: "", puffer_min_temp: 40, puffer_hysteresis: 2, boiler_water_sensor: "", boiler_charging_temp: 50, boiler_state_sensor: "", boiler_working_state: "LAVORO" };
+const S: TermoSettings = { antigelo: 5, min_target: 10, max_target: 23, default_target: 20.5, timer_max_hours: 6, frost_keep_heat: true, away_setback: true, away_minutes: 30, notify_enabled: true, notify_service: "", notify_targets: [], boiler_program_pause: false, boiler_program_switch: "", boiler_climate: "", boiler_stop_after_timer: true, puffer_gate: false, puffer_sensor: "", puffer_min_temp: 40, puffer_hysteresis: 2, boiler_water_sensor: "", boiler_charging_temp: 50, boiler_state_sensor: "", boiler_working_state: "LAVORO", pump_block_entity: "" };
 
 test("fmtTemp e toNumber", () => {
   assert.equal(fmtTemp(20.5), "20,5");
@@ -111,8 +111,14 @@ test("blocco puffer: la sonda va indicata se il blocco e' acceso", () => {
   assert.deepEqual(validateSettings({ ...S, puffer_gate: true, puffer_sensor: "sensor.solare_termico_puffer_minima_riscaldamento" }), []);
 });
 
+test("blocco della pompa fatto da un altro dispositivo: solo interruttori o sensori", () => {
+  assert.deepEqual(validateSettings({ ...S, pump_block_entity: "switch.centralina_pompa_bloccata" }), []);
+  assert.deepEqual(validateSettings({ ...S, pump_block_entity: "binary_sensor.pompa_ferma" }), []);
+  assert.match(validateSettings({ ...S, pump_block_entity: "sensor.consenso_stato" })[0], /switch\.nome/);
+});
+
 test("ogni preferenza ha la sua spiegazione completa", () => {
-  const ids = ["block_temperature", "antigelo", "min_target", "max_target", "default_target", "frost_keep_heat", "block_timer", "timer_max_hours", "block_away", "away_setback", "away_minutes", "block_notify", "notify_enabled", "notify_service", "notify_targets", "block_boiler", "boiler_program_pause", "boiler_program_switch", "boiler_climate", "boiler_stop_after_timer", "block_puffer", "puffer_gate", "puffer_sensor", "puffer_min_temp", "puffer_hysteresis", "boiler_water_sensor", "boiler_charging_temp", "boiler_state_sensor", "boiler_working_state", "block_links", "climate", "temperature_sensor", "away_entity", "guests_entity"];
+  const ids = ["block_temperature", "antigelo", "min_target", "max_target", "default_target", "frost_keep_heat", "block_timer", "timer_max_hours", "block_away", "away_setback", "away_minutes", "block_notify", "notify_enabled", "notify_service", "notify_targets", "block_boiler", "boiler_program_pause", "boiler_program_switch", "boiler_climate", "boiler_stop_after_timer", "block_puffer", "puffer_gate", "puffer_sensor", "puffer_min_temp", "puffer_hysteresis", "boiler_water_sensor", "boiler_charging_temp", "boiler_state_sensor", "boiler_working_state", "pump_block_entity", "block_links", "climate", "temperature_sensor", "away_entity", "guests_entity"];
   for (const id of ids) {
     const h = HELP[id];
     assert.ok(h, id);

@@ -79,6 +79,7 @@ class ModeSensor(TermoEntity, SensorEntity):
             "puffer_temperatura": c.puffer_value(),
             "puffer_soglia": c.settings.puffer_min_temp if c.settings.puffer_gate else None,
             "caldaia_in_carica": c.boiler_is_charging() if c.settings.puffer_gate else None,
+            "pompa_bloccata": c.pump_blocked() if c.settings.pump_block_entity else None,
             "ultima_azione": c.last_action,
         }
 

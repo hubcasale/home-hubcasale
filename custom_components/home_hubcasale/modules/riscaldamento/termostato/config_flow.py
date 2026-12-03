@@ -70,6 +70,9 @@ def settings_schema(s: Settings) -> vol.Schema:
                 "boiler_state_sensor", description={"suggested_value": s.boiler_state_sensor or None}
             ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
             vol.Optional("boiler_working_state", default=s.boiler_working_state): selector.TextSelector(),
+            vol.Optional(
+                "pump_block_entity", description={"suggested_value": s.pump_block_entity or None}
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["switch", "binary_sensor", "input_boolean"])),
         }
     )
 

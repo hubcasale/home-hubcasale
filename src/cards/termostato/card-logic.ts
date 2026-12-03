@@ -251,6 +251,7 @@ export function validateSettings(s: TermoSettings): string[] {
   if (s.puffer_gate && !/^sensor\.[a-z0-9_]+$/.test(s.puffer_sensor.trim())) errs.push("Per far partire il riscaldamento col puffer caldo indica la sua sonda (sensor.nome).");
   if (s.boiler_water_sensor.trim() !== "" && !/^sensor\.[a-z0-9_]+$/.test(s.boiler_water_sensor.trim())) errs.push("La sonda acqua della caldaia va scritta come sensor.nome.");
   if (s.boiler_state_sensor.trim() !== "" && !/^sensor\.[a-z0-9_]+$/.test(s.boiler_state_sensor.trim())) errs.push("Lo stato della caldaia va scritto come sensor.nome.");
+  if (s.pump_block_entity.trim() !== "" && !/^(switch|binary_sensor|input_boolean)\.[a-z0-9_]+$/.test(s.pump_block_entity.trim())) errs.push("Il blocco della pompa va scritto come switch.nome (o binary_sensor.nome).");
   if (s.boiler_climate.trim() !== "" && !/^climate\.[a-z0-9_]+$/.test(s.boiler_climate.trim())) errs.push("La caldaia da accendere va scritta come climate.nome.");
   return errs;
 }

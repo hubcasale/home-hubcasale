@@ -657,6 +657,49 @@ async def test_puffer_gate_boiler_water_too_cold_or_state_missing(hass: HomeAssi
     assert hass.states.get(CLIMATE).state == "off" and ctl.gate_held is True
 
 
+PUMP_BLOCK = "switch.centralina_pompa_bloccata"
+
+
+async def test_pump_blocked_elsewhere_only_reports_waiting(hass: HomeAssistant, freezer) -> None:
+    """Il blocco lo fa la centralina: il termostato non viene toccato, si dice solo che il riscaldamento aspetta."""
+    freezer.move_to(datetime(2030, 10, 21, 8, 0, tzinfo=ROME))
+    hass.states.async_set(PUMP_BLOCK, "off")
+    _, ctl, calls = await _setup(hass, start=21.0, options={"pump_block_entity": PUMP_BLOCK})
+    assert ctl.gate_waiting is False
+    before = len(calls)
+    hass.states.async_set(PUMP_BLOCK, "on")
+    await hass.async_block_till_done()                     # il cambio dell'interruttore vale subito, senza aspettare il giro
+    assert ctl.gate_waiting is False                       # stanza a temperatura (idle): il termostato non sta chiedendo calore
+    _set_climate(hass, "heat", 21.0, 19.0, "heating")
+    await hass.async_block_till_done()
+    assert ctl.gate_waiting is True and ctl.gate_held is False
+    assert hass.states.get(CLIMATE).state == "heat" and len(calls) == before
+    assert ctl.info()["puffer"]["pump_blocked"] is True and ctl.info()["puffer"]["waiting"] is True
+    # all'antigelo il termostato non chiede calore: niente attesa anche con la pompa bloccata
+    ctl.set_mode("spento")
+    await hass.async_block_till_done()
+    assert ctl.gate_waiting is False
+    ctl.set_target(21.0)
+    await hass.async_block_till_done()
+    assert ctl.gate_waiting is True
+    hass.states.async_set(PUMP_BLOCK, "unavailable")       # centralina scollegata: nessun avviso
+    await hass.async_block_till_done()
+    assert ctl.gate_waiting is False
+
+
+def test_pump_wait_rules() -> None:
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import Settings, pump_wait
+
+    s = Settings()
+    assert pump_wait(True, "heat", 21.0, "heating", s) is True
+    assert pump_wait(True, "heat", 21.0, None, s) is True          # termostato che non dice cosa sta facendo
+    assert pump_wait(True, "heat", 21.0, "idle", s) is False       # stanza a temperatura: non sta chiedendo calore
+    assert pump_wait(True, "off", 21.0, "off", s) is False
+    assert pump_wait(True, "heat", 5.0, "heating", s) is False     # antigelo
+    assert pump_wait(True, "heat", None, "heating", s) is False
+    assert pump_wait(False, "heat", 21.0, "heating", s) is False
+
+
 def test_boiler_charging_rules() -> None:
     from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import boiler_charging, puffer_blocks
     assert boiler_charging(55.0, 50.0, None, "LAVORO") is True          # senza sensore di stato basta l'acqua

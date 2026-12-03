@@ -7,7 +7,7 @@ import type { HomeAssistant, TermoInfo, TermoSettings } from "./types";
 
 type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "puffer_min_temp" | "puffer_hysteresis" | "boiler_charging_temp";
 type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "puffer_gate";
-type BoilerKey = "boiler_program_switch" | "boiler_climate" | "puffer_sensor" | "boiler_water_sensor" | "boiler_state_sensor";
+type BoilerKey = "boiler_program_switch" | "boiler_climate" | "puffer_sensor" | "boiler_water_sensor" | "boiler_state_sensor" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
 
 interface NumField { key: NumKey; label: string; unit: string; min: number; max: number; step: number }
@@ -214,6 +214,7 @@ export class TermostatoSettingsDialog extends LitElement {
         return html`${this._boolRow("boiler_program_pause", "Sospendi il programma col timer")}${this._boilerRow("boiler_program_switch", "Interruttore del programma", "switch", true)}${this._boilerRow("boiler_climate", "Caldaia da accendere", "climate", false)}${this._boolRow("boiler_stop_after_timer", "A fine timer spegni la caldaia")}`;
       case "puffer":
         return html`${this._boolRow("puffer_gate", "Parte solo col puffer caldo")}${this._boilerRow("puffer_sensor", "Sonda del puffer", "sensor", true, "serve se il blocco è acceso")}${this._numRow("puffer_min_temp")}${this._numRow("puffer_hysteresis")}
+          ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}
           ${this._boilerRow("boiler_water_sensor", "Sonda acqua caldaia", "sensor", false)}${this._numRow("boiler_charging_temp")}${this._boilerRow("boiler_state_sensor", "Stato della caldaia", "sensor", false)}
           <div class="row col">
             <div class="t"><span class="lab">Stato «in lavoro»</span>${this._helpBtn("boiler_working_state")}</div>

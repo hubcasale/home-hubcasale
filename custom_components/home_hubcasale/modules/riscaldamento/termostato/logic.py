@@ -70,6 +70,7 @@ class Settings:
     boiler_charging_temp: float = 50.0    # la caldaia sta caricando quando la sua acqua è almeno a questa temperatura...
     boiler_state_sensor: str = ""         # ...e (se indicato) il suo stato (sensor.*) contiene il testo qui sotto
     boiler_working_state: str = "LAVORO"
+    pump_block_entity: str = ""           # un altro dispositivo blocca la pompa dei radiatori (acceso = bloccata): solo avviso
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "Settings":
@@ -193,6 +194,16 @@ def puffer_blocks(value: float | None, minimum: float, hysteresis: float, blocki
     if blocking:
         return value < minimum + hysteresis
     return value < minimum and not charging
+
+
+def pump_wait(blocked: bool, hvac_mode: str | None, target: float | None, action: str | None, s: Settings) -> bool:
+    """Il termostato chiede calore ma un altro dispositivo (la centralina) tiene ferma la pompa dei radiatori.
+
+    Chiede calore: acceso, obiettivo sopra l'antigelo e, se il termostato dice cosa sta facendo, sta scaldando.
+    """
+    if not blocked or hvac_mode not in HVAC_ACTIVE or target is None or target <= s.antigelo + 0.01:
+        return False
+    return action in (None, "heating")
 
 
 def boiler_charging(water: float | None, charging_temp: float, state: str | None, working_state: str) -> bool:

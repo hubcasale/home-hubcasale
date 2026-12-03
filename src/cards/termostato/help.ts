@@ -157,6 +157,11 @@ export const HELP: Record<string, HelpText> = {
     when: "Mettila poco sotto la temperatura che la valvola anticondensa tiene durante la carica.",
     suggested: "50 °C.",
   },
+  pump_block_entity: {
+    title: "Pompa bloccata da un altro dispositivo",
+    what: "Un interruttore o un sensore che è acceso quando qualcun altro tiene ferma la pompa dei radiatori, per esempio «Pompa bloccata» della centralina del locale caldaia. Serve solo per l'avviso: quando il termostato chiede calore ma la pompa è bloccata, la scheda mostra «Attende il puffer» invece di «Sta scaldando». Il termostato non viene toccato.",
+    when: "Indicalo se il blocco del puffer lo fa la centralina e non questa integrazione. Facoltativo.",
+  },
   boiler_state_sensor: {
     title: "Stato della caldaia",
     what: "Il sensore con lo stato della caldaia scritto a parole (per esempio LAVORO, ECO STOP). Serve a non confondere la caldaia appena spenta, con l'acqua ancora calda, con una caldaia che sta caricando.",

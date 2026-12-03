@@ -1,0 +1,28 @@
+{
+  "nota": "Testi che la centralina pubblica in «Consenso pompa: stato». La scheda impianto di Home Hubcasale li legge (minimaStatus in plant-logic.ts): una copia identica di questo file sta in home-hubcasale/test/fixtures/. Se cambi un testo nel firmware aggiorna tutti e due i file e la scheda.",
+  "modelli": [
+    " - Shelly non raggiungibile: la pompa segue il termostato",
+    "%s (sonda puffer b assente)",
+    "manuale: pompa bloccata",
+    "manuale: pompa libera",
+    "pompa bloccata: caldaia in sanitario",
+    "pompa bloccata: caldaia in sanitario da %u min",
+    "pompa bloccata: puffer b %.1f °C",
+    "pompa libera",
+    "pompa libera (puffer b %.1f °C)",
+    "pompa libera: caldaia in carica (puffer b %.1f °C)",
+    "pompa libera: sanitario oltre il massimo (puffer b %.1f °C)"
+  ],
+  "esempi": {
+    "libera": "pompa libera (puffer b 53.0 °C)",
+    "bloccata_puffer": "pompa bloccata: puffer b 43.4 °C",
+    "libera_in_carica": "pompa libera: caldaia in carica (puffer b 44.0 °C)",
+    "bloccata_sanitario": "pompa bloccata: caldaia in sanitario da 3 min",
+    "libera_sanitario_oltre_il_massimo": "pompa libera: sanitario oltre il massimo (puffer b 60.0 °C)",
+    "libera_sonda_assente": "pompa libera (sonda puffer b assente)",
+    "bloccata_sanitario_sonda_assente": "pompa bloccata: caldaia in sanitario (sonda puffer b assente)",
+    "manuale_bloccata": "manuale: pompa bloccata",
+    "manuale_libera": "manuale: pompa libera",
+    "bloccata_puffer_shelly_irraggiungibile": "pompa bloccata: puffer b 40.0 °C - Shelly non raggiungibile: la pompa segue il termostato"
+  }
+}

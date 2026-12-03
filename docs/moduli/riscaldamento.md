@@ -97,6 +97,8 @@ Con la **casa vuota** il termostato va all'antigelo dopo il tempo scelto e il pr
 
 **Riscaldamento e puffer.** Con *Parte solo col puffer caldo* il termostato viene spento quando la sonda del puffer scende sotto la temperatura minima e riacceso quando supera minima più isteresi, così la pompa dei radiatori non fa girare acqua fredda. Se indichi anche la **sonda acqua della caldaia** (e, consigliato, il suo **stato**), mentre la caldaia carica il puffer (acqua almeno alla temperatura scelta, 50 °C di partenza, e stato «LAVORO») la pompa che sta girando **non viene fermata**: durante la carica la sonda del puffer oscilla attorno alla soglia ma il calore sta arrivando. Un blocco già in corso aspetta comunque minima più isteresi; con la caldaia in ECO STOP e l'acqua ancora calda il blocco funziona come sempre.
 
+Se invece il blocco del puffer lo fa **un altro dispositivo** (per esempio la centralina del locale caldaia, che ferma la pompa da sola), lascia spento *Parte solo col puffer caldo* e indica in **Pompa bloccata da un altro dispositivo** il suo interruttore o sensore (acceso = pompa bloccata). Il termostato non viene toccato: quando chiede calore ma la pompa è bloccata, la scheda mostra «Attende il puffer» al posto di «Sta scaldando» e il sensore *in attesa del puffer* si accende.
+
 Le azioni partono **solo ai cambi**; fra un cambio e l'altro il termostato resta libero di essere cambiato a mano.
 
 ### Che cosa crea

@@ -38,6 +38,7 @@ export interface TermoSettings {
   boiler_charging_temp: number;
   boiler_state_sensor: string;
   boiler_working_state: string;
+  pump_block_entity: string;
 }
 
 /** Una fascia: giorni (0 = lunedì), "HH:MM" di inizio e fine e temperatura; se la fine non segue l'inizio finisce il giorno dopo. */
