@@ -62,6 +62,14 @@ def settings_schema(s: Settings) -> vol.Schema:
             ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature")),
             vol.Required("puffer_min_temp", default=s.puffer_min_temp): _number(20, 70, 0.5, "°C"),
             vol.Required("puffer_hysteresis", default=s.puffer_hysteresis): _number(0.5, 10, 0.5, "°C"),
+            vol.Optional(
+                "boiler_water_sensor", description={"suggested_value": s.boiler_water_sensor or None}
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
+            vol.Required("boiler_charging_temp", default=s.boiler_charging_temp): _number(30, 90, 0.5, "°C"),
+            vol.Optional(
+                "boiler_state_sensor", description={"suggested_value": s.boiler_state_sensor or None}
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
+            vol.Optional("boiler_working_state", default=s.boiler_working_state): selector.TextSelector(),
         }
     )
 

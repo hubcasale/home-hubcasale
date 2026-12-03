@@ -20,7 +20,7 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
 from .logic import (
     HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, format_minutes, format_temp,
-    is_idle, puffer_blocks, timer_target, valid_temp,
+    boiler_charging, is_idle, puffer_blocks, timer_target, valid_temp,
 )
 from .schedule import Schedule
 
@@ -212,6 +212,19 @@ class TermoController:
         st = self.hass.states.get(self.settings.puffer_sensor)
         return None if st is None else valid_temp(st.state)
 
+    def boiler_is_charging(self) -> bool:
+        """La caldaia sta caricando il puffer (sonda acqua sopra soglia e stato di lavoro)? Senza sonda acqua: mai."""
+        s = self.settings
+        if not s.boiler_water_sensor:
+            return False
+        st = self.hass.states.get(s.boiler_water_sensor)
+        water = None if st is None else valid_temp(st.state)
+        state: str | None = None
+        if s.boiler_state_sensor:
+            ss = self.hass.states.get(s.boiler_state_sensor)
+            state = "" if ss is None or ss.state in ("unavailable", "unknown") else ss.state
+        return boiler_charging(water, s.boiler_charging_temp, state, s.boiler_working_state)
+
     @callback
     def _run_puffer_gate(self) -> None:
         """Sotto la temperatura minima del puffer il termostato resta spento; sopra soglia + isteresi riparte.
@@ -232,7 +245,9 @@ class TermoController:
             if self.gate_held:
                 self._release_gate(st.state, wants_heat)
             return
-        self.gate_blocking = puffer_blocks(self.puffer_value(), s.puffer_min_temp, s.puffer_hysteresis, self.gate_blocking or self.gate_held)
+        self.gate_blocking = puffer_blocks(
+            self.puffer_value(), s.puffer_min_temp, s.puffer_hysteresis, self.gate_blocking or self.gate_held, self.boiler_is_charging()
+        )
         if self.gate_blocking:
             if st.state in HVAC_ACTIVE and wants_heat:
                 self.gate_held = True
@@ -597,6 +612,7 @@ class TermoController:
                 "value": self.puffer_value(),
                 "min": self.settings.puffer_min_temp,
                 "hysteresis": self.settings.puffer_hysteresis,
+                "boiler_charging": self.boiler_is_charging(),
                 "blocking": self.gate_blocking,
                 "waiting": self.gate_waiting,
             },

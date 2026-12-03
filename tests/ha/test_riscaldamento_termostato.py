@@ -614,3 +614,58 @@ async def test_puffer_gate_released_when_option_turned_off_while_held(hass: Home
     ctl.update_settings(ctl.settings.from_dict({**ctl.settings.to_dict(), "puffer_gate": False}))
     await hass.async_block_till_done()
     assert hass.states.get(CLIMATE).state == "heat" and ctl.gate_held is False
+
+
+BOILER_WATER = "sensor.caldaia_acqua"
+BOILER_STATE = "sensor.caldaia_stato"
+CHARGE_OPTS = {**GATE_OPTS, "boiler_water_sensor": BOILER_WATER, "boiler_state_sensor": BOILER_STATE}
+
+
+async def test_puffer_gate_does_not_stop_pump_while_boiler_charges(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(datetime(2030, 10, 21, 8, 0, tzinfo=ROME))
+    hass.states.async_set(PUFFER, "45.0")
+    hass.states.async_set(BOILER_WATER, "55.0")
+    hass.states.async_set(BOILER_STATE, "LAVORO")
+    _, ctl, _ = await _setup(hass, start=21.0, options=CHARGE_OPTS)
+    assert hass.states.get(CLIMATE).state == "heat"
+    # la caldaia sta caricando: il puffer scende sotto la soglia ma la pompa continua
+    hass.states.async_set(PUFFER, "38.0")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 8, 1, tzinfo=ROME))
+    assert hass.states.get(CLIMATE).state == "heat" and ctl.gate_held is False
+    # ECO STOP con l'acqua ancora calda: non sta caricando, il blocco interviene
+    hass.states.async_set(BOILER_STATE, "ECO STOP")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 8, 2, tzinfo=ROME))
+    assert hass.states.get(CLIMATE).state == "off" and ctl.gate_held is True
+    # un blocco in corso aspetta soglia + isteresi anche se la caldaia torna a caricare
+    hass.states.async_set(BOILER_STATE, "LAVORO")
+    hass.states.async_set(PUFFER, "41.0")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 8, 3, tzinfo=ROME))
+    assert hass.states.get(CLIMATE).state == "off"
+    hass.states.async_set(PUFFER, "42.0")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 8, 4, tzinfo=ROME))
+    assert hass.states.get(CLIMATE).state == "heat" and ctl.gate_held is False
+
+
+async def test_puffer_gate_boiler_water_too_cold_or_state_missing(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(datetime(2030, 10, 21, 8, 0, tzinfo=ROME))
+    hass.states.async_set(PUFFER, "45.0")
+    hass.states.async_set(BOILER_WATER, "45.0")             # in accensione: acqua sotto i 50
+    hass.states.async_set(BOILER_STATE, "LAVORO")
+    _, ctl, _ = await _setup(hass, start=21.0, options=CHARGE_OPTS)
+    hass.states.async_set(PUFFER, "38.0")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 8, 1, tzinfo=ROME))
+    assert hass.states.get(CLIMATE).state == "off" and ctl.gate_held is True
+
+
+def test_boiler_charging_rules() -> None:
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import boiler_charging, puffer_blocks
+    assert boiler_charging(55.0, 50.0, None, "LAVORO") is True          # senza sensore di stato basta l'acqua
+    assert boiler_charging(49.5, 50.0, None, "LAVORO") is False
+    assert boiler_charging(None, 50.0, "LAVORO", "LAVORO") is False
+    assert boiler_charging(70.0, 50.0, "ECO STOP", "LAVORO") is False
+    assert boiler_charging(70.0, 50.0, "", "LAVORO") is False           # stato non disponibile
+    assert boiler_charging(70.0, 50.0, "Lavoro", "LAVORO") is True
+    assert boiler_charging(70.0, 50.0, "LAVORO", "") is False
+    assert puffer_blocks(44.0, 45.0, 2.0, False, charging=True) is False
+    assert puffer_blocks(44.0, 45.0, 2.0, False) is True
+    assert puffer_blocks(46.0, 45.0, 2.0, True, charging=True) is True

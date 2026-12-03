@@ -34,6 +34,10 @@ export interface TermoSettings {
   puffer_sensor: string;
   puffer_min_temp: number;
   puffer_hysteresis: number;
+  boiler_water_sensor: string;
+  boiler_charging_temp: number;
+  boiler_state_sensor: string;
+  boiler_working_state: string;
 }
 
 /** Una fascia: giorni (0 = lunedì), "HH:MM" di inizio e fine e temperatura; se la fine non segue l'inizio finisce il giorno dopo. */

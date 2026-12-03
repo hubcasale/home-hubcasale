@@ -120,7 +120,7 @@ export const HELP: Record<string, HelpText> = {
   },
   block_puffer: {
     title: "Riscaldamento e puffer",
-    what: "Fa partire il riscaldamento solo quando il puffer è abbastanza caldo. Sotto la temperatura minima il termostato resta spento, anche se il programma lo accende o lo chiedi tu a mano; quando il puffer si scalda riparte da solo con l'obiettivo di prima.",
+    what: "Fa partire il riscaldamento solo quando il puffer è abbastanza caldo. Sotto la temperatura minima il termostato resta spento, anche se il programma lo accende o lo chiedi tu a mano; quando il puffer si scalda riparte da solo con l'obiettivo di prima. Con la sonda acqua della caldaia, mentre la caldaia carica il puffer la pompa non viene fermata.",
     when: "Serve se la pompa dei radiatori gira quando il termostato chiama calore: con il puffer freddo farebbe solo circolare acqua fredda e raffredderebbe l'accumulo.",
   },
   puffer_gate: {
@@ -145,6 +145,28 @@ export const HELP: Record<string, HelpText> = {
     what: "Dopo il blocco il riscaldamento riparte solo quando il puffer supera la temperatura minima di tanti gradi. Evita accensioni e spegnimenti ripetuti vicino alla soglia.",
     when: "Aumentala se il termostato si accende e si spegne troppo spesso.",
     suggested: "2 °C.",
+  },
+  boiler_water_sensor: {
+    title: "Sonda acqua caldaia",
+    what: "La temperatura dell'acqua della caldaia (sensor.nome). Quando la caldaia sta caricando il puffer, la pompa dei radiatori non viene fermata anche se la sonda del puffer scende sotto la minima: il calore sta arrivando e lo stop farebbe solo raffreddare la casa per qualche minuto.",
+    when: "Facoltativa. Senza, il blocco funziona come prima e ferma la pompa ogni volta che il puffer scende sotto la minima.",
+  },
+  boiler_charging_temp: {
+    title: "Caldaia in carica da",
+    what: "La caldaia è considerata in carica quando la sua acqua è almeno a questa temperatura (e, se indicato, il suo stato è «in lavoro»). Durante l'accensione l'acqua è più fredda e la regola non vale.",
+    when: "Mettila poco sotto la temperatura che la valvola anticondensa tiene durante la carica.",
+    suggested: "50 °C.",
+  },
+  boiler_state_sensor: {
+    title: "Stato della caldaia",
+    what: "Il sensore con lo stato della caldaia scritto a parole (per esempio LAVORO, ECO STOP). Serve a non confondere la caldaia appena spenta, con l'acqua ancora calda, con una caldaia che sta caricando.",
+    when: "Facoltativo ma consigliato: senza, conta solo la temperatura dell'acqua.",
+  },
+  boiler_working_state: {
+    title: "Stato «in lavoro»",
+    what: "Il testo che lo stato della caldaia contiene mentre brucia e carica il puffer. Maiuscole e minuscole non contano.",
+    when: "Cambialo solo se la tua caldaia usa un'altra parola.",
+    suggested: "LAVORO.",
   },
   block_links: {
     title: "Collegamenti",

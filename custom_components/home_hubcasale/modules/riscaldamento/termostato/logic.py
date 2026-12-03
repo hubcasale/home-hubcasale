@@ -66,6 +66,10 @@ class Settings:
     puffer_sensor: str = ""               # sonda del puffer (sensor.*): pozzetto "minima attivazione pompa circuito"
     puffer_min_temp: float = 40.0         # sotto questa temperatura il termostato non chiama il riscaldamento
     puffer_hysteresis: float = 2.0        # il riscaldamento riparte quando il puffer supera soglia + isteresi
+    boiler_water_sensor: str = ""         # sonda dell'acqua della caldaia (sensor.*): se carica il puffer la pompa non si ferma
+    boiler_charging_temp: float = 50.0    # la caldaia sta caricando quando la sua acqua è almeno a questa temperatura...
+    boiler_state_sensor: str = ""         # ...e (se indicato) il suo stato (sensor.*) contiene il testo qui sotto
+    boiler_working_state: str = "LAVORO"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "Settings":
@@ -109,6 +113,7 @@ class Settings:
             away_minutes=min(max(self.away_minutes, 0), 1440),
             puffer_min_temp=min(max(round_step(self.puffer_min_temp), 20.0), 70.0),
             puffer_hysteresis=min(max(round_step(self.puffer_hysteresis), 0.5), 10.0),
+            boiler_charging_temp=min(max(round_step(self.boiler_charging_temp), 30.0), 90.0),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -176,13 +181,29 @@ def format_temp(value: float) -> str:
     return f"{value:.1f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-def puffer_blocks(value: float | None, minimum: float, hysteresis: float, blocking: bool) -> bool:
+def puffer_blocks(value: float | None, minimum: float, hysteresis: float, blocking: bool, charging: bool = False) -> bool:
     """Il puffer è troppo freddo per il riscaldamento? Con isteresi: si blocca sotto la soglia, si sblocca sopra soglia + isteresi.
 
-    Senza una lettura valida non si blocca mai: un sensore guasto non deve lasciare la casa al freddo.
+    Senza una lettura valida non si blocca mai: un sensore guasto non deve lasciare la casa al freddo. Mentre la caldaia
+    carica il puffer una pompa che gira non viene fermata: la sonda oscilla attorno alla soglia ma il calore sta arrivando.
+    Un blocco già in corso invece aspetta comunque soglia + isteresi.
     """
     if value is None:
         return False
     if blocking:
         return value < minimum + hysteresis
-    return value < minimum
+    return value < minimum and not charging
+
+
+def boiler_charging(water: float | None, charging_temp: float, state: str | None, working_state: str) -> bool:
+    """La caldaia sta caricando il puffer: acqua almeno a `charging_temp` e, se c'è il sensore di stato, stato «di lavoro».
+
+    `state` None vuol dire nessun sensore di stato indicato; "" o un testo diverso (per esempio ECO STOP, con l'acqua
+    ancora calda) vuol dire che non sta caricando.
+    """
+    if water is None or water < charging_temp:
+        return False
+    if state is None:
+        return True
+    want = working_state.strip().lower()
+    return bool(want) and want in state.strip().lower()
