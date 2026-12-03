@@ -422,6 +422,8 @@ export class ImpiantoOverviewCard extends LitElement {
         <text x="82" y=${s2y + 24} class="t2" font-size=${Math.round(14 * fs)} text-anchor="middle">d-sol${this._trendMark(e.boiler_bottom)}</text>
         <text x="82" y=${s2y + 58} class="b" font-size=${Math.round(27 * fs)} text-anchor="middle" fill="#3b82f6">${fmt(bottom, 1)} °C</text>
 
+        ${this._pufferEnergy(e.puffer_energy)}
+
         <!-- acqua calda (sonda S. BOILER) e pozzetti del lato riscaldamento -->
         <polyline points="150,214 184,214 214,280" class="lead" fill="none" />
         <circle cx="222" cy="280" r="8" class="probe" />
@@ -620,7 +622,7 @@ export class ImpiantoOverviewCard extends LitElement {
   /** Le sonde del CLESS che hanno la freccia della tendenza. */
   private _trendIds(): string[] {
     const e = this._e;
-    return [e.boiler_top, e.boiler_bottom, e.puffer, e.puffer_left_b, e.puffer_left_c, e.coil_integ_out, e.coil_integ_in].filter(
+    return [e.boiler_top, e.boiler_bottom, e.puffer, e.puffer_left_b, e.puffer_left_c, e.coil_integ_out, e.coil_integ_in, e.puffer_energy].filter(
       (id): id is string => !!id && this.hass?.states[id] !== undefined,
     );
   }
@@ -713,6 +715,16 @@ export class ImpiantoOverviewCard extends LitElement {
    * Richiamo di un pozzetto del compensatore sul lato sinistro (riscaldamento): riquadro nella colonna di sinistra
    * all'altezza `boxY`, riga dritta fino a `bendX` e poi inclinata fino al puntino. Senza entita' non compare; con l'entita' senza valore resta il trattino.
    */
+  /** Riquadro «Energia utile» sotto «Minima»: il calore nel puffer che i termosifoni possono ancora usare (kWh). */
+  private _pufferEnergy(id: string) {
+    if (!id || this.hass?.states[id] === undefined) return nothing;
+    const kwh = this._n(id);
+    return svg`
+      <rect x="14" y="548" width="136" height="58" rx="14" class="card eta" />
+      <text x="82" y="567" class="t2" font-size="13" text-anchor="middle">Energia utile${this._trendMark(id)}</text>
+      <text x="82" y="595" class="t1 b" font-size="21" text-anchor="middle">${kwh === null ? "–" : `${fmt(kwh, kwh < 10 ? 2 : 1)} kWh`}</text>`;
+  }
+
   private _clessProbeLeft(name: string, value: number | null, y: number, boxY: number, bendX: number, id?: string) {
     if (!id || this.hass?.states[id] === undefined) return nothing;
     return svg`

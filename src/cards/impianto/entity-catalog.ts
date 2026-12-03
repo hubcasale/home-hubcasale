@@ -26,6 +26,7 @@ export const ENTITY_GROUPS: EntityGroup[] = [
       { key: "puffer_left_b", label: "b-sx: pozzetto b lato riscaldamento (sonda della centralina)" },
       { key: "puffer_left_c", label: "c-sx: pozzetto c lato riscaldamento" },
       { key: "consent_probe", label: "Sonda del consenso della pompa (riquadro «Minima»)" },
+      { key: "puffer_energy", label: "Energia utile nel puffer (kWh, riquadro sotto «Minima»)" },
       { key: "dhw_hot", label: "Acqua calda verso le utenze (tubo, miscelata)" },
       { key: "dhw_cold", label: "Acqua fredda dalla rete (tubo)" },
       { key: "dhw_draw", label: "Prelievo di acqua calda in corso" },

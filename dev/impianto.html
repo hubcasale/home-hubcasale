@@ -137,6 +137,7 @@ set("sensor.solare_termico_solare_serpentina_ingresso", pan === "attiva" ? 33.5 
 set("sensor.solare_termico_solare_serpentina_uscita", pan === "attiva" ? 21.9 : 25.1, { unit_of_measurement: "°C" });
 set("sensor.locale_caldaia_solare_termico_puffer_generatore", 50.9, { unit_of_measurement: "°C" });
 set("sensor.locale_caldaia_solare_termico_puffer_minima_riscaldamento", parseFloat(q.get("minima") || "55.9"), { unit_of_measurement: "°C" });
+set("sensor.puffer_energia_utile", parseFloat(q.get("energia") || "6.42"), { unit_of_measurement: "kWh" });
 set("sensor.termostato_riscaldamento_modalita", "manuale", { puffer_soglia: 40, puffer_in_attesa: q.get("attesa") === "1" });
 set("binary_sensor.termostato_riscaldamento_sta_scaldando", q.get("riscaldamento") === "1" ? "on" : "off");
 set("sensor.solare_pannello_massima_prevista", pan === "sereno" ? 72 : 58, { unit_of_measurement: "°C" });
