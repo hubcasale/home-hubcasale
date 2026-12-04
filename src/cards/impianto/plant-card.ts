@@ -387,6 +387,12 @@ export class ImpiantoOverviewCard extends LitElement {
     // layout split a schede larghe: dati a sinistra piu' grandi (la grafica resta com'e')
     const fs = this._config.layout === "split" && this._wide && !this._narrow ? 1.22 : 1;
     const viewBox = this._narrow ? "0 0 640 772" : "0 0 700 772";
+    // acqua sanitaria: le sonde sui tubi dicono qualcosa solo mentre l'acqua scorre
+    const dhwDraw = this._yes(e.dhw_draw) === true;
+    const dhwHot = this._n(e.dhw_hot);
+    const dhwCold = this._n(e.dhw_cold);
+    const dhwFlow = this._n(e.dhw_flow);
+    const dhwKw = this._n(e.dhw_power);
     // la potenza solare sta a destra, sopra S2; S2 e' all'altezza della sonda nel pozzetto d
     const s2y = 614;
     const panIn = "M536 548 H456";
@@ -395,8 +401,9 @@ export class ImpiantoOverviewCard extends LitElement {
     return html`
       <svg class=${this._narrow ? "boiler narrow" : "boiler"} viewBox=${viewBox} role="img" aria-label="Accumulo CLESS">
         <!-- tubi -->
-        <path d="M305 108 V50 H522" class="pipe hot" />
-        <path d="M335 108 V72 H522" class="pipe cold" />
+        <path d="M186 56 H305 V108" class="pipe cold" />
+        <path d="M335 108 V56 H484" class="pipe hot" />
+        ${dhwDraw ? svg`<path d="M186 56 H305 V108" class="coilflow" /><path d="M335 108 V56 H484" class="coilflow" />` : nothing}
 
         <!-- accumulo -->
         ${this._clessSection({
@@ -438,9 +445,24 @@ export class ImpiantoOverviewCard extends LitElement {
         ${this._clessProbeLeft("b-sx", this._n(e.puffer_left_b), 400, 304, 200, e.puffer_left_b)}
         ${this._clessProbeLeft("c-sx", this._n(e.puffer_left_c), 429, 338, 180, e.puffer_left_c)}
 
-        <text x="528" y="46" class="b s14" fill="#ef4444">Acqua calda</text>
-        <text x="528" y="62" class="t2 s13">verso utenze</text>
-        <text x="528" y="78" class="b s14" fill="#3b82f6">Acqua fredda</text><text x="528" y="94" class="t2 s13">dalla rete</text>
+        <!-- acqua sanitaria: la fredda arriva da sinistra, la calda esce a destra; durante un prelievo, sopra le scritte
+             le temperature dei due tubi e, sotto, la portata e la potenza -->
+        <g class="dhwin">
+          <path d="M168 44 C174 52 177 56 177 60 A9 9 0 0 1 159 60 C159 56 162 52 168 44 Z" fill="#3b82f6" />
+          ${dhwDraw && dhwCold !== null ? svg`<text x="146" y="28" class="b s15" text-anchor="end" fill="#3b82f6">${fmt(dhwCold, 1)} °C</text>` : nothing}
+          <text x="146" y="46" class="b s14" text-anchor="end" fill="#3b82f6">Acqua fredda</text>
+          <text x="146" y="62" class="t2 s13" text-anchor="end">dalla rete</text>
+          ${dhwDraw && dhwFlow !== null ? svg`<text x="146" y="80" class="t1 b s13" text-anchor="end">${fmt(dhwFlow, 1)} L/min</text>` : nothing}
+        </g>
+        <g class="dhwout">
+          <path d="M490 56 H506 Q514 56 514 64 V68" fill="none" stroke="#ef4444" stroke-width="6" stroke-linecap="round" />
+          <path d="M500 52 V44 M494 44 H506" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" />
+          ${dhwDraw ? svg`<path d="M514 73 C516 76 517 77.5 517 79 A3 3 0 0 1 511 79 C511 77.5 512 76 514 73 Z" fill="#ef4444" />` : nothing}
+          ${dhwDraw && dhwHot !== null ? svg`<text x="528" y="28" class="b s15" fill="#ef4444">${fmt(dhwHot, 1)} °C</text>` : nothing}
+          <text x="528" y="46" class="b s14" fill="#ef4444">Acqua calda</text>
+          <text x="528" y="62" class="t2 s13">verso utenze</text>
+          ${dhwDraw && dhwKw !== null ? svg`<text x="528" y="80" class="t1 b s13">${fmt(dhwKw, 1)} kW</text>` : nothing}
+        </g>
 
         <!-- pannello solare e circuito del collettore -->
         <g class="pannello">
