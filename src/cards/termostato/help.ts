@@ -160,7 +160,7 @@ export const HELP: Record<string, HelpText> = {
   pump_block_entity: {
     title: "Pompa bloccata da un altro dispositivo",
     what: "Un interruttore o un sensore che è acceso quando qualcun altro tiene ferma la pompa dei radiatori, per esempio «Pompa bloccata» della centralina del locale caldaia. Serve solo per l'avviso: quando il termostato chiede calore ma la pompa è bloccata, la scheda mostra «Attende il puffer» invece di «Sta scaldando». Il termostato non viene toccato.",
-    when: "Indicalo se il blocco del puffer lo fa la centralina e non questa integrazione. Facoltativo.",
+    when: "Indicalo se il blocco del puffer lo fa la centralina e non questa integrazione. Facoltativo. Con «Parte solo col puffer caldo» spento, le preferenze mostrano al posto di temperatura minima e isteresi le soglie della centralina (sola lettura).",
   },
   boiler_state_sensor: {
     title: "Stato della caldaia",

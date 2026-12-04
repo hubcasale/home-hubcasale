@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
-import { clampStep, fmtTemp, validateSettings } from "./card-logic";
+import { clampStep, externalPumpBlock, externalPumpBlockText, fmtTemp, validateSettings } from "./card-logic";
 import { HELP } from "./help";
 import type { HomeAssistant, TermoInfo, TermoSettings } from "./types";
 
@@ -181,7 +181,12 @@ export class TermostatoSettingsDialog extends LitElement {
       case "away": return s.away_setback ? `Abbassa dopo ${s.away_minutes} min` : "Disattivato";
       case "notify": return !s.notify_enabled || !s.notify_service ? "Nessun annuncio" : s.notify_targets.length ? `${s.notify_targets.length} altoparlanti` : s.notify_service;
       case "boiler": return s.boiler_program_pause ? "Sospeso durante il timer" : "Non gestito";
-      case "puffer": return s.puffer_gate ? `Parte sopra ${fmtTemp(s.puffer_min_temp)} °C` : "Non gestito";
+      case "puffer": {
+        if (s.puffer_gate) return `Parte sopra ${fmtTemp(s.puffer_min_temp)} °C`;
+        const ext = externalPumpBlock(this.hass.states, s.pump_block_entity);
+        if (!ext) return "Non gestito";
+        return ext.below === null ? "Gestito da un altro dispositivo" : `Dalla centralina: sotto ${fmtTemp(ext.below)} °C`;
+      }
       default: return "Termostato e sensori";
     }
   }
@@ -212,14 +217,20 @@ export class TermostatoSettingsDialog extends LitElement {
       }
       case "boiler":
         return html`${this._boolRow("boiler_program_pause", "Sospendi il programma col timer")}${this._boilerRow("boiler_program_switch", "Interruttore del programma", "switch", true)}${this._boilerRow("boiler_climate", "Caldaia da accendere", "climate", false)}${this._boolRow("boiler_stop_after_timer", "A fine timer spegni la caldaia")}`;
-      case "puffer":
-        return html`${this._boolRow("puffer_gate", "Parte solo col puffer caldo")}${this._boilerRow("puffer_sensor", "Sonda del puffer", "sensor", true, "serve se il blocco è acceso")}${this._numRow("puffer_min_temp")}${this._numRow("puffer_hysteresis")}
+      case "puffer": {
+        // blocco spento e pompa fermata da un altro dispositivo: le soglie di qui non valgono, si mostrano le sue
+        const ext = this._s.puffer_gate ? null : externalPumpBlock(this.hass.states, this._s.pump_block_entity);
+        return html`${this._boolRow("puffer_gate", "Parte solo col puffer caldo")}
+          ${ext
+            ? html`<div class="note">${externalPumpBlockText(ext)}${ext.origin ? html`<div class="orig">${ext.origin}</div>` : nothing}</div>`
+            : html`${this._boilerRow("puffer_sensor", "Sonda del puffer", "sensor", true, "serve se il blocco è acceso")}${this._numRow("puffer_min_temp")}${this._numRow("puffer_hysteresis")}`}
           ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}
           ${this._boilerRow("boiler_water_sensor", "Sonda acqua caldaia", "sensor", false)}${this._numRow("boiler_charging_temp")}${this._boilerRow("boiler_state_sensor", "Stato della caldaia", "sensor", false)}
           <div class="row col">
             <div class="t"><span class="lab">Stato «in lavoro»</span>${this._helpBtn("boiler_working_state")}</div>
             <input class="txt" .value=${this._s.boiler_working_state} placeholder="LAVORO" @change=${(e: Event) => this._set("boiler_working_state", (e.target as HTMLInputElement).value.trim())} />
           </div>`;
+      }
       default:
         return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["sensor"], false)}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
     }
@@ -298,6 +309,8 @@ export class TermostatoSettingsDialog extends LitElement {
       .lab { font-size: 0.93rem; }
       .opt { font-size: 0.7rem; color: var(--secondary-text-color, #727272); margin-left: 6px; }
       .warn { font-size: 0.78rem; color: #d97706; padding: 6px 0; }
+      .note { font-size: 0.85rem; padding: 10px 0; }
+      .note .orig { font-size: 0.75rem; color: var(--secondary-text-color, #727272); padding-top: 3px; }
       .txt { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; font-size: 0.95rem; }
       .num { display: flex; align-items: center; gap: 4px; flex: none; }
       .num input { width: 66px; min-height: 44px; box-sizing: border-box; text-align: center; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; font-size: 1rem; }

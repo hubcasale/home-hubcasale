@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canAdjustTarget, clampStep, crossesMidnight, dayIntervals, defaultSlot, describeDays, fmtTemp, formatDuration, gaugeModel, modeLine, scheduleErrors, slotError, tempColor, toNumber, validateSettings, whenText } from "../src/cards/termostato/card-logic";
+import { canAdjustTarget, clampStep, externalPumpBlock, externalPumpBlockText, crossesMidnight, dayIntervals, defaultSlot, describeDays, fmtTemp, formatDuration, gaugeModel, modeLine, scheduleErrors, slotError, tempColor, toNumber, validateSettings, whenText } from "../src/cards/termostato/card-logic";
 import { gaugeSvg } from "../src/cards/termostato/gauge";
 import { HELP } from "../src/cards/termostato/help";
 import type { SlotData, TermoSettings } from "../src/cards/termostato/types";
@@ -133,4 +133,37 @@ test("obiettivo: da Spento il + e il − sono disattivati, negli altri modi no",
   assert.equal(canAdjustTarget("fuori_programma", true), true);
   assert.equal(canAdjustTarget("timer", true), true);
   assert.equal(canAdjustTarget("manuale", false), false);
+});
+
+// ---------------------------------------------------------------- blocco del puffer fatto dalla centralina
+const CENTRALINA = {
+  "switch.locale_centralina_pompa_bloccata": { state: "off" },
+  "number.locale_centralina_pompa_blocco_sotto": { state: "40.0" },
+  "number.locale_centralina_pompa_libera_sopra": { state: "42.0" },
+  "sensor.locale_centralina_pompa_soglie": { state: "dalla caldaia: set 60 - isteresi 20 = blocco 40.0, libera 42.0" },
+};
+
+test("externalPumpBlock: senza entita' della pompa bloccata non c'e' niente da mostrare", () => {
+  assert.equal(externalPumpBlock(CENTRALINA, ""), null);
+  assert.equal(externalPumpBlock(CENTRALINA, "   "), null);
+});
+
+test("externalPumpBlock: trova le soglie accanto a «pompa bloccata»", () => {
+  const b = externalPumpBlock(CENTRALINA, "switch.locale_centralina_pompa_bloccata");
+  assert.deepEqual(b, { below: 40, above: 42, origin: "dalla caldaia: set 60 - isteresi 20 = blocco 40.0, libera 42.0" });
+  assert.equal(externalPumpBlockText(b!), "Il blocco del puffer lo fa la centralina: pompa ferma sotto 40 °C, libera sopra 42 °C.");
+});
+
+test("externalPumpBlock: un altro nome o entita' mancanti lasciano i valori vuoti", () => {
+  const vuoto = { below: null, above: null, origin: "" };
+  assert.deepEqual(externalPumpBlock(CENTRALINA, "binary_sensor.pompa_ferma"), vuoto);
+  assert.deepEqual(externalPumpBlock({}, "switch.locale_centralina_pompa_bloccata"), vuoto);
+  assert.equal(externalPumpBlockText(vuoto), "Il blocco del puffer lo fa un altro dispositivo.");
+});
+
+test("externalPumpBlock: valori non disponibili non diventano numeri", () => {
+  const stati = { ...CENTRALINA, "number.locale_centralina_pompa_libera_sopra": { state: "unavailable" }, "sensor.locale_centralina_pompa_soglie": { state: "unavailable" } };
+  const b = externalPumpBlock(stati, "switch.locale_centralina_pompa_bloccata")!;
+  assert.deepEqual(b, { below: 40, above: null, origin: "" });
+  assert.equal(externalPumpBlockText(b), "Il blocco del puffer lo fa la centralina: pompa ferma sotto 40 °C.");
 });
