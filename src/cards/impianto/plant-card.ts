@@ -625,10 +625,10 @@ export class ImpiantoOverviewCard extends LitElement {
     return pockets.find(([ent]) => ent === id)?.[1] ?? null;
   }
 
-  /** Le sonde del CLESS che hanno la freccia della tendenza. */
+  /** Le sonde che hanno la freccia della tendenza: quelle del CLESS e il collettore solare. */
   private _trendIds(): string[] {
     const e = this._e;
-    return [e.boiler_top, e.boiler_bottom, e.puffer, e.puffer_left_b, e.puffer_left_c, e.coil_integ_out, e.coil_integ_in, e.puffer_energy].filter(
+    return [e.boiler_top, e.boiler_bottom, e.puffer, e.puffer_left_b, e.puffer_left_c, e.coil_integ_out, e.coil_integ_in, e.puffer_energy, e.collector_temp].filter(
       (id): id is string => !!id && this.hass?.states[id] !== undefined,
     );
   }
@@ -752,7 +752,7 @@ export class ImpiantoOverviewCard extends LitElement {
       <polygon points="616,462 640,462 612,568 592,568" fill="#fff" opacity="0.16" />
       <line x1="618" y1="568" x2="612" y2="586" class="panelleg" /><line x1="666" y1="568" x2="672" y2="586" class="panelleg" />`;
     return svg`
-      <text x="560" y="474" class="t1 b s15" text-anchor="middle">Pannello solare</text>
+      <text x="560" y="474" class="t1 b s15" text-anchor="middle">Pannello solare${this._trendMark(this._e.collector_temp)}</text>
       <text x="560" y="502" class="t1 b" font-size="24" text-anchor="middle">${panel.value === null ? "–" : `${fmt(panel.value, 1)} °C`}</text>
       <text x="560" y="519" class="t2 s13" text-anchor="middle">${panel.caption}</text>
       <g transform="translate(560 582) scale(0.78) translate(-642 -524)">${body}</g>
