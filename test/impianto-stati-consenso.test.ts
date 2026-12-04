@@ -16,6 +16,7 @@ const ATTESE: Record<string, { text: string; waiting: boolean }> = {
   libera_in_carica: { text: "caldaia in carica", waiting: false },
   bloccata_sanitario: { text: "ferma: sanitario", waiting: true },
   libera_sanitario_oltre_il_massimo: { text: "ferma sotto 45 °C", waiting: false },
+  libera_sanitario_quasi_finito: { text: "ferma sotto 45 °C", waiting: false },
   bloccata_sanitario_sonda_assente: { text: "ferma: sanitario", waiting: true },
   manuale_bloccata: { text: "bloccata a mano", waiting: true },
   manuale_libera: { text: "libera a mano", waiting: false },
