@@ -1030,6 +1030,12 @@ export class ImpiantoOverviewCard extends LitElement {
     return html`<div class="roomsbox">${this._roomsEl}</div>`;
   }
 
+  /** Il termostato di casa chiede calore? Dall'azione del termostato (attributo del sensore della modalità); null se non c'è. */
+  private _heatCall(): boolean | null {
+    const azione = this.hass.states[this._e.thermo_mode]?.attributes?.azione_termostato;
+    return typeof azione === "string" ? azione === "heating" : null;
+  }
+
   /** Le righe della finestra "Stato": poche frasi sul momento dell'impianto. */
   private _summaryLines(): SummaryLine[] {
     const e = this._e;
@@ -1066,6 +1072,10 @@ export class ImpiantoOverviewCard extends LitElement {
       sunAboveHorizon: this._yes(e.sun_above_horizon),
       horizonElev: this._n(e.horizon_elevation),
       sunElevation: toNumber(String(this.hass.states[e.sun]?.attributes?.elevation ?? "")),
+      consentState: this.hass.states[e.consent_state] ? (this._s(e.consent_state) ?? null) : null,
+      consentBelow: this._n(e.consent_below),
+      consentAbove: this._n(e.consent_above),
+      heatCall: this._heatCall(),
     });
   }
 

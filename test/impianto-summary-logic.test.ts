@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { summarize, type SummaryInput } from "../src/cards/impianto/summary-logic";
 
 const base: SummaryInput = {
@@ -152,4 +153,66 @@ test("schema 03: la ripartenza del puffer usa il delta letto dalla caldaia", () 
     const old = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 60, setBoiler: 55, pufferRestartDelta: d });
     assert.ok(old.some((l) => /Riparte quando la sonda alta PUF\.H scende a circa 50 °C o la sonda S\. BOILER/.test(l.text)));
   }
+});
+
+// ---------------------------------------------------------------- termosifoni e acqua calda, dalla centralina
+const C3 = { stoveState: "WORK", setPuffer: 60, setBoiler: 50, puffer: 44, consentBelow: 40, consentAbove: 42 } as const;
+
+test("stato: senza centralina niente riga dei termosifoni e la caldaia parla del puffer", () => {
+  const t = joined({ ...C3, heatCall: true });
+  assert.doesNotMatch(t, /Termosifoni|Pompa dei termosifoni/);
+  assert.match(t, /scalda il puffer fino a 60 °C/);
+});
+
+test("stato: ricarica dell'acqua calda con i termosifoni in attesa", () => {
+  const t = texts({ ...C3, heatCall: true, consentState: "pompa bloccata: caldaia in sanitario da 4 min" });
+  assert.equal(t[0], "Caldaia in lavoro al 100 %: sta ricaricando l'acqua calda (S. BOILER a 44 °C, fino a 50 °C), poi torna a scaldare il puffer.");
+  assert.equal(t[1], "Termosifoni in attesa: la pompa è ferma mentre la caldaia ricarica l'acqua calda (da 4 min). Riparte da sola a fine ricarica.");
+  const l = summarize({ ...base, ...C3, heatCall: true, consentState: "pompa bloccata: caldaia in sanitario da 4 min" })[1];
+  assert.equal(l.tone, "warn");
+});
+
+test("stato: ricarica dell'acqua calda senza richiesta di calore", () => {
+  const t = texts({ ...C3, heatCall: false, consentState: "pompa bloccata: caldaia in sanitario da 12 min" });
+  assert.equal(t[1], "Pompa dei termosifoni ferma mentre la caldaia ricarica l'acqua calda (da 12 min). Il termostato ora non chiede calore.");
+});
+
+test("stato: acqua calda quasi finita, pompa già libera", () => {
+  const t = texts({ ...C3, puffer: 48, heatCall: true, consentState: "pompa libera: sanitario quasi finito (puffer b 56.0 °C)" });
+  assert.match(t[0], /sta ricaricando l'acqua calda \(S\. BOILER a 48 °C, fino a 50 °C\)/);
+  assert.equal(t[1], "Termosifoni accesi: la ricarica dell'acqua calda è quasi finita e la pompa è già libera.");
+});
+
+test("stato: puffer freddo", () => {
+  assert.equal(texts({ ...C3, heatCall: true, consentState: "pompa bloccata: puffer b 38.4 °C" })[1],
+    "Termosifoni in attesa: il puffer è freddo (38 °C) e la pompa resta ferma finché non supera 42 °C.");
+  assert.equal(texts({ ...C3, heatCall: false, consentState: "pompa bloccata: puffer b 38.4 °C" })[1],
+    "Puffer freddo (38 °C): la pompa dei termosifoni resta ferma finché non supera 42 °C.");
+});
+
+test("stato: termosifoni accesi, spenti, caldaia in carica", () => {
+  assert.equal(texts({ ...C3, heatCall: true, consentState: "pompa libera (puffer b 55.4 °C)" })[1], "Termosifoni accesi: la pompa gira (puffer a 55 °C; si ferma sotto 40 °C).");
+  assert.equal(texts({ ...C3, heatCall: false, consentState: "pompa libera (puffer b 55.4 °C)" })[1], "Termosifoni spenti: il termostato non chiede calore.");
+  assert.equal(texts({ ...C3, heatCall: true, consentState: "pompa libera: caldaia in carica (puffer b 39.0 °C)" })[1],
+    "Termosifoni accesi: il puffer è sotto la soglia (39 °C), ma la caldaia lo sta caricando e la pompa resta in moto.");
+  // non si sa se il termostato chiama: nessuna frase inventata
+  assert.doesNotMatch(joined({ ...C3, heatCall: null, consentState: "pompa libera (puffer b 55.4 °C)" }), /Termosifoni/);
+});
+
+test("stato: manuale e Shelly che non risponde", () => {
+  assert.match(texts({ ...C3, heatCall: true, consentState: "manuale: pompa bloccata" })[1], /bloccata a mano/);
+  assert.match(texts({ ...C3, heatCall: true, consentState: "manuale: pompa libera" })[1], /in manuale \(libera\)/);
+  assert.match(texts({ ...C3, heatCall: true, consentState: "pompa bloccata: puffer b 40.0 °C - Shelly non raggiungibile: la pompa segue il termostato" })[1], /Shelly della pompa dei termosifoni non risponde/);
+});
+
+test("stato: ogni testo del firmware produce una riga sensata", () => {
+  const elenco = JSON.parse(readFileSync("test/fixtures/stati_consenso.json", "utf8")) as { esempi: Record<string, string> };
+  for (const [nome, stato] of Object.entries(elenco.esempi)) {
+    const t = texts({ ...C3, heatCall: true, consentState: stato });
+    assert.ok(t.some((x) => /ermosifoni/.test(x)), nome);
+  }
+});
+
+test("stato: centralina non disponibile", () => {
+  assert.doesNotMatch(joined({ ...C3, heatCall: true, consentState: "unavailable" }), /Termosifoni/);
 });

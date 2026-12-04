@@ -94,7 +94,7 @@ L'ingranaggio nel titolo della caldaia apre le preferenze, divise in blocchi: *C
 
 ## Pulsante «Stato»
 
-Apre una finestra con poche righe su cosa sta succedendo: la caldaia (in lavoro, in ECO STOP, in accensione, spenta e perché), il solare, chi è in casa con il conto alla rovescia dello spegnimento per assenza, gli avvisi di allarme o pellet. Segue gli stati in tempo reale. `summary: false` lo toglie. Logica in `src/summary-logic.ts`.
+Apre una finestra con poche righe su cosa sta succedendo: la caldaia (in lavoro, in ECO STOP, in accensione, spenta e perché), il solare, chi è in casa con il conto alla rovescia dello spegnimento per assenza, gli avvisi di allarme o pellet. Con la centralina che dà il consenso alla pompa (`consent_state`) c'è anche la riga dei **termosifoni**: accesi, in attesa perché la caldaia ricarica l'acqua calda o perché il puffer è freddo (con la soglia per ripartire), spenti perché il termostato non chiede calore (`thermo_mode`, attributo `azione_termostato`), pompa in manuale o Shelly che non risponde; e durante la ricarica dell'acqua calda la riga della caldaia dice «sta ricaricando l'acqua calda» invece di «scalda il puffer». Segue gli stati in tempo reale. `summary: false` lo toglie. Logica in `src/summary-logic.ts`.
 
 ## Pulsante «Grafici»
 

@@ -60,7 +60,18 @@ export interface SummaryInput {
   horizonElev: number | null;
   /** elevazione del sole, gradi */
   sunElevation: number | null;
+  /** «Consenso pompa: stato» della centralina, in parole (vedi test/fixtures/stati_consenso.json); null o assente = nessuna centralina */
+  consentState?: string | null;
+  /** soglie della centralina: pompa dei termosifoni ferma sotto / libera sopra */
+  consentBelow?: number | null;
+  consentAbove?: number | null;
+  /** il termostato di casa sta chiedendo calore; null = non si sa */
+  heatCall?: boolean | null;
 }
+
+const consent = (i: SummaryInput): string => (i.consentState ?? "").trim().toLowerCase();
+/** La caldaia sta ricaricando l'acqua calda: lo dice la centralina, anche quando ha già liberato la pompa. */
+const dhwCharging = (i: SummaryInput): boolean => consent(i).includes("sanitario");
 
 const OFF_STATES = ["OFF", "SPENTO", "STOP", "ARRESTO", "UNKNOWN", "UNAVAILABLE", ""];
 
@@ -99,7 +110,11 @@ function stoveLine(i: SummaryInput): SummaryLine {
     return {
       icon: "mdi:fire",
       text: `Caldaia in lavoro${i.power !== null ? ` al ${fmt(i.power)} %` : ""}${
-        i.setPuffer != null
+        dhwCharging(i)
+          ? `: sta ricaricando l'acqua calda${i.puffer !== null ? ` (S. BOILER a ${fmt(i.puffer)} °C` : ""}${
+              i.setBoiler !== null ? `${i.puffer !== null ? "," : " ("} fino a ${fmt(i.setBoiler)} °C)` : i.puffer !== null ? ")" : ""
+            }, poi torna a scaldare il puffer`
+          : i.setPuffer != null
           ? `: scalda il puffer fino a ${fmt(i.setPuffer)} °C, poi va in ECO STOP`
           : i.setWater !== null
             ? `: scalda l'acqua fino a ${fmt(i.setWater)} °C, poi va in ECO STOP`
@@ -113,6 +128,44 @@ function stoveLine(i: SummaryInput): SummaryLine {
   if (raw === "STOP" || look === "stopping")
     return { icon: "mdi:fire-off", text: "Caldaia in spegnimento.", tone: "info" };
   return { icon: "mdi:fire-off", text: "Caldaia spenta.", tone: "info" };
+}
+
+/** I termosifoni: girano, aspettano (e che cosa), o nessuno chiede calore. Solo con la centralina che fa il consenso alla pompa. */
+function heatingLine(i: SummaryInput): SummaryLine | null {
+  const st = consent(i);
+  if (!st || st === "unknown" || st === "unavailable") return null;
+  const t = /puffer b ([\d.]+)/.exec(st);
+  const puffer = t ? `${fmt(Number(t[1]))} °C` : null;
+  const min = /da (\d+) min/.exec(st);
+  if (st.includes("shelly non raggiungibile"))
+    return { icon: "mdi:lan-disconnect", text: "Lo Shelly della pompa dei termosifoni non risponde: la pompa segue il termostato, senza i blocchi della centralina.", tone: "warn" };
+  if (st.startsWith("manuale"))
+    return st.includes("bloccata")
+      ? { icon: "mdi:pump-off", text: "Pompa dei termosifoni bloccata a mano dalla centralina: i termosifoni non scaldano anche se il termostato chiede calore.", tone: "warn" }
+      : { icon: "mdi:pump", text: "Consenso alla pompa dei termosifoni in manuale (libera): i blocchi automatici non intervengono.", tone: "info" };
+  if (st.includes("bloccata: caldaia in sanitario")) {
+    const da = min ? ` (da ${min[1]} min)` : "";
+    return i.heatCall === false
+      ? { icon: "mdi:pump-off", text: `Pompa dei termosifoni ferma mentre la caldaia ricarica l'acqua calda${da}. Il termostato ora non chiede calore.`, tone: "info" }
+      : { icon: "mdi:pump-off", text: `Termosifoni in attesa: la pompa è ferma mentre la caldaia ricarica l'acqua calda${da}. Riparte da sola a fine ricarica.`, tone: "warn" };
+  }
+  if (st.includes("bloccata: puffer")) {
+    const sopra = i.consentAbove != null ? ` finché non supera ${fmt(i.consentAbove)} °C` : "";
+    return i.heatCall === false
+      ? { icon: "mdi:pump-off", text: `Puffer freddo${puffer ? ` (${puffer})` : ""}: la pompa dei termosifoni resta ferma${sopra}.`, tone: "info" }
+      : { icon: "mdi:pump-off", text: `Termosifoni in attesa: il puffer è freddo${puffer ? ` (${puffer})` : ""} e la pompa resta ferma${sopra}.`, tone: "warn" };
+  }
+  if (i.heatCall === true) {
+    if (st.includes("sanitario quasi finito"))
+      return { icon: "mdi:radiator", text: "Termosifoni accesi: la ricarica dell'acqua calda è quasi finita e la pompa è già libera.", tone: "ok" };
+    if (st.includes("caldaia in carica"))
+      return { icon: "mdi:radiator", text: `Termosifoni accesi: il puffer è sotto la soglia${puffer ? ` (${puffer})` : ""}, ma la caldaia lo sta caricando e la pompa resta in moto.`, tone: "ok" };
+    const sotto = i.consentBelow != null ? `si ferma sotto ${fmt(i.consentBelow)} °C` : "";
+    const dove = [puffer ? `puffer a ${puffer}` : "", sotto].filter(Boolean).join("; ");
+    return { icon: "mdi:radiator", text: `Termosifoni accesi: la pompa gira${dove ? ` (${dove})` : ""}.`, tone: "ok" };
+  }
+  if (i.heatCall === false) return { icon: "mdi:radiator-off", text: "Termosifoni spenti: il termostato non chiede calore.", tone: "info" };
+  return null;
 }
 
 /** Perché la caldaia è spenta, se lo sappiamo. */
@@ -180,7 +233,7 @@ function awayLine(i: SummaryInput): SummaryLine | null {
   return { icon: "mdi:home-off", text: `Nessuno in casa${da}.`, tone: "info" };
 }
 
-/** Le righe del riquadro, dalla più importante: avvisi, caldaia, perché, solare, sole, presenza. */
+/** Le righe del riquadro, dalla più importante: avvisi, caldaia, perché, termosifoni, solare, sole, presenza. */
 export function summarize(i: SummaryInput): SummaryLine[] {
   const lines: SummaryLine[] = [];
   const alarm = (i.alarm ?? "").trim();
@@ -189,7 +242,7 @@ export function summarize(i: SummaryInput): SummaryLine[] {
   else if (i.pelletReserve) lines.push({ icon: "mdi:grain", text: "Il pellet sta per finire.", tone: "warn" });
 
   lines.push(stoveLine(i));
-  for (const l of [whyOffLine(i), solarLine(i), sunLine(i), awayLine(i)]) if (l) lines.push(l);
+  for (const l of [whyOffLine(i), heatingLine(i), solarLine(i), sunLine(i), awayLine(i)]) if (l) lines.push(l);
 
   return lines;
 }
