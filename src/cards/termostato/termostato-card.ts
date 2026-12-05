@@ -198,7 +198,7 @@ export class TermostatoCard extends LitElement {
     return this._wrap(html`
       <div class="pad">
         <div class="top">
-          <div class="title">${title}</div>
+          <div class="title">${title}<span class="clock">${new Date(this._now).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</span></div>
           <div class="pill ${pill[1]}"><i></i>${pill[0]}</div>
         </div>
 
@@ -246,6 +246,8 @@ export class TermostatoCard extends LitElement {
     .pad { padding: 12px 14px 14px; }
     .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .title { font-size: 1.05rem; font-weight: 600; }
+    /* ora attuale accanto al titolo (si aggiorna col battito della scheda, ogni 15 s) */
+    .clock { margin-left: 10px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--secondary-text-color, #727272); }
     .muted { color: var(--secondary-text-color, #727272); font-size: 0.82rem; }
     .errbox { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(220, 38, 38, 0.12); color: #ef4444; font-size: 0.85rem; }
     .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; background: rgba(127, 127, 127, 0.18); }

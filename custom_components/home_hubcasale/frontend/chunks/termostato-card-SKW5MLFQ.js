@@ -363,7 +363,7 @@ import{a as H}from"./chunk-5FUKPIEW.js";import{a as b,b as h}from"./chunk-UMK7LX
     </button>`}render(){if(!this.hass)return m;let e=this._config.title??this._info?.title??"Termostato";if(this._error&&!this._info)return this._wrap(n`<div class="pad"><div class="title">${e}</div><div class="errbox">${this._error}</div></div>`);if(!this._info)return this._wrap(n`<div class="pad"><div class="title">${e}</div><div class="muted">Carico…</div></div>`);let t=this._info,i=t.settings,r=this._live(),s=(this._pending&&this._pending.until>this._now?this._pending.value:null)??r.target,p=q(r.current,s,i),c=U(r.mode,{target:s,expected:t.expected,timerUntil:r.timerUntil,timerTemp:r.timerTemp,next:r.next,awayApplied:r.away,antigelo:i.antigelo},this._now),f=r.action==="heating",v=r.available?r.waitPuffer?["Attende il puffer","warn"]:f?["Sta scaldando","warn"]:r.mode==="spento"?["Antigelo","idle"]:["A temperatura","ok"]:["Non disponibile","bad"],I=r.mode==="programma"||r.mode==="fuori_programma",z=j(r.mode,r.available);return this._wrap(n`
       <div class="pad">
         <div class="top">
-          <div class="title">${e}</div>
+          <div class="title">${e}<span class="clock">${new Date(this._now).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"})}</span></div>
           <div class="pill ${v[1]}"><i></i>${v[0]}</div>
         </div>
 
@@ -404,6 +404,8 @@ import{a as H}from"./chunk-5FUKPIEW.js";import{a as b,b as h}from"./chunk-UMK7LX
     .pad { padding: 12px 14px 14px; }
     .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .title { font-size: 1.05rem; font-weight: 600; }
+    /* ora attuale accanto al titolo (si aggiorna col battito della scheda, ogni 15 s) */
+    .clock { margin-left: 10px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--secondary-text-color, #727272); }
     .muted { color: var(--secondary-text-color, #727272); font-size: 0.82rem; }
     .errbox { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(220, 38, 38, 0.12); color: #ef4444; font-size: 0.85rem; }
     .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; background: rgba(127, 127, 127, 0.18); }
