@@ -17,6 +17,8 @@ export class ImpiantoSettingsDialog extends LitElement {
   @state() private _open: string | null = null;
   @state() private _help: { title: string; help: HelpDef } | null = null;
   @state() private _thermoBusy = false;
+  /** la finestra delle preferenze del termostato aperta da qui: le si passa `hass` a ogni aggiornamento */
+  private _thermoDialog?: HTMLElement & { hass: HomeAssistant };
   @state() private _error = "";
   private _pending: PendingMap = {};
   /** voce di un select appena scelta e non ancora confermata dalla caldaia (arriva dopo parecchi secondi) */
@@ -244,6 +246,7 @@ export class ImpiantoSettingsDialog extends LitElement {
       d.hass = this.hass;
       d.info = info;
       document.body.appendChild(d);
+      this._thermoDialog = d;
     } catch (err) {
       this._error = `Termostato non raggiungibile: ${err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err)}`;
     } finally {
@@ -290,6 +293,10 @@ export class ImpiantoSettingsDialog extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  protected updated(changed: Map<string, unknown>): void {
+    if (changed.has("hass") && this._thermoDialog?.isConnected) this._thermoDialog.hass = this.hass;
   }
 
   render() {

@@ -48,6 +48,8 @@ export class TermostatoSettingsDialog extends LitElement {
   @state() private _help: string | null = null;
   @state() private _busy = false;
   @state() private _error = "";
+  /** interruttore della centralina appena toccato: si mostra subito il nuovo stato, anche se `hass` non viene aggiornato */
+  @state() private _waitShown: boolean | null = null;
   private _onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     if (this._help) this._help = null;
@@ -148,13 +150,23 @@ export class TermostatoSettingsDialog extends LitElement {
   }
 
   /** Interruttore della centralina: vale subito, non aspetta «Salva» (non è un'impostazione di questa integrazione). */
-  private _waitRow(entity: string, on: boolean) {
+  private _waitRow(entity: string, real: boolean) {
     const label = "La centralina attende il puffer caldo";
+    const on = this._waitShown ?? real;
+    const toggle = async () => {
+      this._waitShown = !on;
+      this._error = "";
+      try {
+        await this.hass.callService("switch", on ? "turn_off" : "turn_on", { entity_id: entity });
+      } catch (err) {
+        this._waitShown = null;
+        this._error = `Centralina non raggiungibile: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    };
     return html`
       <div class="row">
         <div class="t"><span class="lab">${label}</span>${this._helpBtn("central_wait")}</div>
-        <button class=${on ? "sw on" : "sw"} role="switch" aria-checked=${on ? "true" : "false"} aria-label=${label}
-          @click=${() => void this.hass.callService("switch", on ? "turn_off" : "turn_on", { entity_id: entity })}><span class="knob"></span></button>
+        <button class=${on ? "sw on" : "sw"} role="switch" aria-checked=${on ? "true" : "false"} aria-label=${label} @click=${() => void toggle()}><span class="knob"></span></button>
       </div>`;
   }
 
@@ -190,8 +202,9 @@ export class TermostatoSettingsDialog extends LitElement {
       case "notify": return !s.notify_enabled || !s.notify_service ? "Nessun annuncio" : s.notify_targets.length ? `${s.notify_targets.length} altoparlanti` : s.notify_service;
       case "boiler": return s.boiler_program_pause ? "Sospeso durante il timer" : "Non gestito";
       case "puffer": {
-        const ext = externalPumpBlock(this.hass.states, s.pump_block_entity);
-        if (!ext) return "Non gestito";
+        const real = externalPumpBlock(this.hass.states, s.pump_block_entity);
+        if (!real) return "Non gestito";
+        const ext = this._waitShown !== null ? { ...real, waitOn: this._waitShown } : real;
         if (!ext.waitOn) return "Dalla centralina: parte subito";
         return ext.below === null ? "Gestito da un altro dispositivo" : `Dalla centralina: sotto ${fmtTemp(ext.below)} °C`;
       }
@@ -227,7 +240,8 @@ export class TermostatoSettingsDialog extends LitElement {
         return html`${this._boolRow("boiler_program_pause", "Sospendi il programma col timer")}${this._boilerRow("boiler_program_switch", "Interruttore del programma", "switch", true)}${this._boilerRow("boiler_climate", "Caldaia da accendere", "climate", false)}${this._boolRow("boiler_stop_after_timer", "A fine timer spegni la caldaia")}`;
       case "puffer": {
         // il blocco col puffer freddo lo fa la centralina: qui si vedono le sue soglie e il suo interruttore
-        const ext = externalPumpBlock(this.hass.states, this._s.pump_block_entity);
+        const real = externalPumpBlock(this.hass.states, this._s.pump_block_entity);
+        const ext = real && this._waitShown !== null ? { ...real, waitOn: this._waitShown } : real;
         return html`${ext
             ? html`${ext.waitEntity ? this._waitRow(ext.waitEntity, ext.waitOn) : nothing}
                 <div class="note">${externalPumpBlockText(ext)}${ext.origin && ext.waitOn ? html`<div class="orig">${ext.origin}</div>` : nothing}</div>`
