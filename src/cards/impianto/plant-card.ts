@@ -383,7 +383,6 @@ export class ImpiantoOverviewCard extends LitElement {
     const integIn = this._n(e.coil_integ_in);
     const integOut = this._n(e.coil_integ_out);
     const consent = this._n(e.consent_probe);
-    const thermo = (this.hass.states[e.thermo_mode]?.attributes ?? {}) as Record<string, unknown>;
     // layout split a schede larghe: dati a sinistra piu' grandi (la grafica resta com'e')
     const fs = this._config.layout === "split" && this._wide && !this._narrow ? 1.22 : 1;
     const viewBox = this._narrow ? "0 0 640 772" : "0 0 700 772";
@@ -413,7 +412,6 @@ export class ImpiantoOverviewCard extends LitElement {
           minProbe: consent, rightB: integOut, genProbe: integIn, minPocket: this._pocketOf(e.consent_probe), boilerProbe: this._n(e.puffer),
           minima: minimaStatus(
             { below: this._n(e.consent_below), above: this._n(e.consent_above), state: this._s(e.consent_state) ?? null },
-            { threshold: toNumber(thermo.puffer_soglia as string | null | undefined), waiting: thermo.puffer_in_attesa === true },
           ), showers,
           solarKw, heatingKw: this._n(e.heating_power), dhwKw: this._n(e.dhw_power),
           dhwDraw: this._yes(e.dhw_draw) === true, dhwKwhToday: this._n(e.dhw_energy_today), dhwLitresToday: this._n(e.dhw_litres_today),

@@ -6,7 +6,7 @@ Scheda Lovelace per la **stazione meteo personale**, con la grafica a blocchi de
 
 Si compone di:
 
-- **modulo Meteo** di Home Hubcasale: serve la scheda (e, per le schede create prima dell'editor, conserva le vecchie preferenze);
+- **modulo Meteo** di Home Hubcasale: serve la scheda;
 - **scheda** `custom:weather-hubcasale-card`: si configura con l'**editor visuale** di Home Assistant (o in YAML).
 
 ## Cosa mostra
@@ -33,20 +33,6 @@ Si compone di:
 1. Nel pannello *Home Hubcasale* accendi il modulo **Meteo** e ricarica la pagina.
 2. In una plancia aggiungi una scheda *manuale* con `type: custom:weather-hubcasale-card`. In una vista a *pannello* aggiungi `fill_height: true`, così mappa e previsioni occupano tutta l'altezza dello schermo.
 3. Apri l'editor della scheda e scegli i sensori. L'editor visuale ha un campo per ogni blocco; lo stesso si può scrivere in YAML, come spiegato sotto.
-
-Una scheda creata prima dell'editor, senza `entities`, continua a usare le vecchie preferenze salvate. La prima modifica dall'editor parte da quelle e salva tutto nella scheda.
-
-### Arrivando da Weather Hubcasale
-
-Accendi il modulo **Meteo** lasciando installata la vecchia integrazione. Home Hubcasale fa da solo due cose:
-- disattiva la voce *Weather Hubcasale*;
-- ne copia le preferenze salvate.
-
-La scheda mantiene lo stesso nome, quindi le plance restano come sono. Per finire:
-1. **riavvia Home Assistant**;
-2. elimina la voce *Weather Hubcasale*;
-3. rimuovi *Weather Hubcasale* da HACS;
-4. sul tablet con Fully Kiosk svuota la cache del browser.
 
 ### Mappa e previsioni
 
@@ -84,7 +70,7 @@ map: { enabled: true, zoom: 9 }             # facoltativo (predefinito: attiva, 
 forecast: { enabled: true }                 # facoltativo (predefinito: attive)
 ```
 
-Con `entities` presente vale solo la configurazione della scheda.
+Vale solo la configurazione della scheda: una scheda senza `entities` resta vuota finché non scegli i sensori.
 
 ### Dimensioni nella griglia (vista a sezioni)
 
@@ -107,10 +93,9 @@ Se non scegli «percepita» o «punto di rugiada», vengono calcolati (wind chil
 
 ## Sviluppo
 
-Il codice della scheda è in `src/cards/meteo/`, quello del modulo in `custom_components/home_hubcasale/modules/meteo/`. Le prove sono `test/meteo-*.test.ts`, `tests/test_meteo_settings.py` e `tests/ha/test_meteo.py`.
+Il codice della scheda è in `src/cards/meteo/`, quello del modulo in `custom_components/home_hubcasale/modules/meteo/`. Le prove sono `test/meteo-*.test.ts` e `tests/ha/test_meteo.py`.
 
-Dopo `npm run build:dev`, la pagina `dev/meteo.html` apre la scheda con dati finti, per controllare layout e popup a varie larghezze. Esempio di indirizzo: `?w=1080&open=chart:temperature&min=330&day=1&theme=light&uv=0&empty=1&cfg=1`.
+Dopo `npm run build:dev`, la pagina `dev/meteo.html` apre la scheda con dati finti, per controllare layout e popup a varie larghezze. Esempio di indirizzo: `?w=1080&open=chart:temperature&min=330&day=1&theme=light&uv=0&empty=1`.
 
 Parametri utili:
-- `cfg=1` usa la configurazione nella scheda invece delle vecchie preferenze;
 - `editor=1` mostra l'editor con un modulo finto.

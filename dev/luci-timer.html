@@ -40,7 +40,7 @@ states["binary_sensor.pir_scale"] = { entity_id:"binary_sensor.pir_scale", state
 states["switch.t_master"] = { entity_id:"switch.t_master", state:"on", attributes:{} };
 states["binary_sensor.porta_ingresso"] = { entity_id:"binary_sensor.porta_ingresso", state:"off", attributes:{device_class:"door", friendly_name:"Porta ingresso"} };
 states["light.cucina"] = { entity_id:"light.cucina", state:"off", attributes:{friendly_name:"Cucina"} };
-const info = { entry_id:"e1", title:"Timer luci", enabled:true, lights, entities:{ generale:"switch.t_master", in_corso:"sensor.t_run" } };
+const info = { title:"Timer luci", enabled:true, lights, entities:{ generale:"switch.t_master", in_corso:"sensor.t_run" } };
 const hass = { states, callService: async()=>{}, callWS: async (m) => {
   if (m.type==="home_hubcasale/luci/info") return info;
   if (m.type==="home_hubcasale/luci/update") return {enabled:m.enabled, lights:m.lights};

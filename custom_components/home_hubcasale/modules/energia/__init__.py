@@ -9,17 +9,11 @@ bolletta stimata, report mensile e avviso di sovraccarico. Arriva dall'integrazi
 - servizi ``consumi_elettrici.import_history`` e ``consumi_elettrici.send_report`` ed eventi
   ``consumi_elettrici_report`` / ``consumi_elettrici_sovraccarico`` con i nomi di sempre;
 - comandi ``home_hubcasale/energia/info|stats`` per la scheda ``consumi-elettrici-card``.
-
-Alla prima accensione, se c'è la vecchia voce ``consumi_elettrici``, la trasloca (vedi ``modules/migration.py``).
 """
 from __future__ import annotations
 
-from typing import Any
-
 import voluptuous as vol
 
-from homeassistant.components import persistent_notification
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
@@ -29,50 +23,15 @@ from homeassistant.helpers.service import async_set_service_schema
 
 from ...const import DOMAIN
 from .. import Module
-from ..migration import Migration, async_migrate
-from .const import DEFAULTS, KEY, OLD_DOMAIN, SERVICE_IMPORT, SERVICE_REPORT, STORAGE_KEY, SUBENTRY_CONSUMER
+from .const import KEY, OLD_DOMAIN, SERVICE_IMPORT, SERVICE_REPORT
 from .controller import ConsumiController
-from .entities import SENSOR_SUFFIXES, add_binary_sensors, add_sensors, consumer_identifier, general_identifier
-
-NOTIFICATION_ID = "home_hubcasale_energia_trasloco"
-
-
-def _options(old: ConfigEntry) -> dict[str, Any]:
-    return {k: v for k, v in old.options.items() if k in DEFAULTS}
-
-
-MIGRATION = Migration(
-    old_domain=OLD_DOMAIN,
-    stores=((f"{OLD_DOMAIN}.{{entry_id}}", STORAGE_KEY),),
-    options=_options,
-    unique_id=lambda entry_id, rest: f"{entry_id}_{KEY}_{rest}",
-    identifier=lambda entry_id, rest: general_identifier(entry_id) if rest is None else f"{entry_id}_{KEY}_{rest}",
-    subentry_types=(SUBENTRY_CONSUMER,),
-    # i dispositivi dei consumatori hanno per identificativo l'id della loro sotto-voce
-    foreign_identifier=consumer_identifier,
-)
-
+from .entities import SENSOR_SUFFIXES, add_binary_sensors, add_sensors
 
 class EnergiaModule(Module):
     platforms = (Platform.BINARY_SENSOR, Platform.SENSOR)
     controller: ConsumiController
 
     async def async_setup(self) -> None:
-        moved = await async_migrate(self.hass, self.entry, self.options, MIGRATION)
-        if moved is not None:
-            new_options, result = moved
-            self.set_options(new_options)
-            consumers = sum(1 for s in self.entry.subentries.values() if s.subentry_type == SUBENTRY_CONSUMER)
-            persistent_notification.async_create(
-                self.hass,
-                f"Consumi elettrici è passato dentro Home Hubcasale: {consumers} consumatori, {result.entities} entità e "
-                f"{result.devices} dispositivi, con gli stessi nomi, aree, storico e statistiche.\n\n"
-                "Impostazioni e consumatori ora stanno in *Impostazioni → Dispositivi e servizi → Home Hubcasale*.\n\n"
-                "Per finire: **riavvia Home Assistant**, poi elimina l'integrazione *Consumi elettrici* "
-                "(è disattivata e vuota) e rimuovila da HACS.",
-                title="Home Hubcasale: Consumi elettrici traslocato",
-                notification_id=NOTIFICATION_ID,
-            )
         self.controller = ConsumiController(self.hass, self.entry, self.options)
         await self.controller.async_start()
         _register_services(self.hass, self.controller)

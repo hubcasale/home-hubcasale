@@ -2,7 +2,7 @@
 manutenzione, «in funzione» e i pulsanti «ho svuotato» e «manutenzione fatta».
 
 Sono le stesse dell'integrazione elettrodomestici. Gli unique_id sono ``<voce>_elettrodomestici_<id>_<suffisso>``;
-gli entity_id restano quelli di prima (il trasloco sposta le voci del registro).
+gli entity_id restano quelli di prima.
 """
 from __future__ import annotations
 

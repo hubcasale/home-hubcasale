@@ -35,7 +35,7 @@ class HeatingSensor(TermoEntity, BinarySensorEntity):
 
 
 class PufferWaitSensor(TermoEntity, BinarySensorEntity):
-    """Il termostato vorrebbe scaldare ma il puffer è sotto la temperatura minima."""
+    """Il termostato chiede calore ma la centralina tiene ferma la pompa dei radiatori (puffer freddo o sanitario)."""
 
     _attr_icon = "mdi:pump-off"
 

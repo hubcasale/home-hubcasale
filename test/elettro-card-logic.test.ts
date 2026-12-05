@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   appliancesError, energySensors, extraValue, fmt, fmtEur, fmtKwh, formatDuration, formatHours, liveSnapshot, metricText, newAppliance,
-  applyCardForm, counters, consumables, gridColumns, gridTemplate, guessOldPackage, makerView, robotModel, robotPlan, robotRooms, robotShortcuts, robotText, appliancesError, notifyServices, parseNumeric, powerSensors, readPower, resample, slug, stateSegments, summaryText, sumSeries, tileModel,
+  applyCardForm, consumables, gridColumns, gridTemplate, makerView, robotModel, robotPlan, robotRooms, robotShortcuts, robotText, appliancesError, notifyServices, parseNumeric, powerSensors, readPower, resample, slug, stateSegments, summaryText, sumSeries, tileModel,
 } from "../src/cards/elettrodomestici/card-logic";
 import { applianceSvg } from "../src/cards/elettrodomestici/appliance-svg";
 import type { ApplianceInfo, HassState, RobotInfo, TypeDefaults } from "../src/cards/elettrodomestici/types";
@@ -170,21 +170,6 @@ test("le illustrazioni esistono per tutti i tipi e gli stati", () => {
   }
   assert.ok(applianceSvg("lavatrice", "in_funzione").includes('class="sp"'));
   assert.ok(!applianceSvg("lavatrice", "spento").includes('class="sp"'));
-});
-
-test("riconosce il contatore e il sensore di stato del vecchio pacchetto", () => {
-  const states = {
-    "counter.cicli_lavaggio_lavatrice": st("45"),
-    "counter.cicli_lavastoviglie": st("3"),
-    "counter.altro": st("1"),
-    "binary_sensor.washing_machine_status": st("off"),
-    "binary_sensor.dishwasher_status": st("off"),
-    "binary_sensor.porta": st("off"),
-  };
-  assert.deepEqual(guessOldPackage(states, "lavatrice"), { counter: "counter.cicli_lavaggio_lavatrice", status: "binary_sensor.washing_machine_status" });
-  assert.deepEqual(guessOldPackage(states, "lavastoviglie"), { counter: "counter.cicli_lavastoviglie", status: "binary_sensor.dishwasher_status" });
-  assert.deepEqual(guessOldPackage(states, "forno"), { counter: "", status: "" });
-  assert.deepEqual(counters(states).map((c) => c.id).sort(), ["counter.altro", "counter.cicli_lavaggio_lavatrice", "counter.cicli_lavastoviglie"]);
 });
 
 test("colonne della griglia: da 1 a 8, altrimenti automatico", () => {

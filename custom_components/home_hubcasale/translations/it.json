@@ -461,19 +461,6 @@
         "entity": "Prezzo da un'entità",
         "bands": "Prezzo per fasce F1, F2, F3"
       }
-    },
-    "report_period": {
-      "options": {
-        "last_month": "Mese scorso",
-        "month": "Mese in corso"
-      }
-    },
-    "tile_color": {
-      "options": {
-        "rosso": "Rosso",
-        "arancio": "Arancio",
-        "avorio": "Avorio"
-      }
     }
   }
 }

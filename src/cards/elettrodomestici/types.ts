@@ -150,7 +150,6 @@ export interface TypeDefaults {
 }
 
 export interface ElettroInfo {
-  entry_id: string;
   title: string;
   price_kwh: number;
   price_entity: string;

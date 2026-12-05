@@ -31,7 +31,7 @@ export class LuciStatsDialog extends LitElement {
 
   private async _load(): Promise<void> {
     try {
-      this._stats = await this.hass.callWS<Record<string, LightStats>>({ type: "home_hubcasale/luci/stats", entry_id: this.info.entry_id });
+      this._stats = await this.hass.callWS<Record<string, LightStats>>({ type: "home_hubcasale/luci/stats" });
     } catch (e) {
       this._error = `Impossibile leggere le statistiche: ${e instanceof Error ? e.message : (e as { message?: string })?.message ?? String(e)}`;
     }

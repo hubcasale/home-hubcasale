@@ -139,7 +139,7 @@ set("sensor.locale_caldaia_solare_termico_puffer_generatore", 50.9, { unit_of_me
 set("sensor.locale_caldaia_solare_termico_puffer_minima_riscaldamento", parseFloat(q.get("minima") || "55.9"), { unit_of_measurement: "°C" });
 set("sensor.pompa_riscaldamento_potenza", parseFloat(q.get("pompa") || "15.2"), { unit_of_measurement: "W" });
 set("sensor.puffer_energia_utile", parseFloat(q.get("energia") || "6.42"), { unit_of_measurement: "kWh" });
-set("sensor.termostato_riscaldamento_modalita", "manuale", { puffer_soglia: 40, puffer_in_attesa: q.get("attesa") === "1" });
+set("sensor.termostato_riscaldamento_modalita", "manuale", { puffer_in_attesa: q.get("attesa") === "1" });
 set("binary_sensor.termostato_riscaldamento_sta_scaldando", q.get("riscaldamento") === "1" ? "on" : "off");
 set("sensor.solare_pannello_massima_prevista", pan === "sereno" ? 72 : 58, { unit_of_measurement: "°C" });
 set("sensor.solare_pannello_massima_oggi", pan === "sereno" ? 61 : 42, { unit_of_measurement: "°C" });

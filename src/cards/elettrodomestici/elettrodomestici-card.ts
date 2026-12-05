@@ -14,7 +14,6 @@ import type { ElettroInfo, HomeAssistant, HumInfo, RobotInfo } from "./types";
 interface CardConfig {
   type: string;
   title?: string;
-  entry_id?: string;
   /** mostra solo questi elettrodomestici (id); senza l'elenco si vedono tutti */
   appliances?: string[];
   /** numero di colonne delle tessere (1-8); 0 o assente = automatico */
@@ -107,9 +106,7 @@ export class ElettrodomesticiCard extends LitElement {
   private async _loadInfo(): Promise<void> {
     this._loading = true;
     try {
-      const msg: Record<string, unknown> = { type: "home_hubcasale/elettrodomestici/info" };
-      if (this._config.entry_id) msg.entry_id = this._config.entry_id;
-      this._info = await this.hass.callWS<ElettroInfo>(msg);
+      this._info = await this.hass.callWS<ElettroInfo>({ type: "home_hubcasale/elettrodomestici/info" });
       this._error = "";
     } catch (err) {
       const m = err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err);
@@ -147,7 +144,7 @@ export class ElettrodomesticiCard extends LitElement {
   }
 
   private _ack(key: string): void {
-    void this.hass.callWS({ type: "home_hubcasale/elettrodomestici/action", entry_id: this._info?.entry_id, key, action: "acknowledge" });
+    void this.hass.callWS({ type: "home_hubcasale/elettrodomestici/action", key, action: "acknowledge" });
   }
 
   private _robotCall(domain: string, service: string, entity: string): void {
@@ -159,7 +156,7 @@ export class ElettrodomesticiCard extends LitElement {
   }
 
   private _humAuto(h: HumInfo, on: boolean): void {
-    void this.hass.callWS({ type: "home_hubcasale/elettrodomestici/action", entry_id: this._info?.entry_id, key: h.key, action: on ? "auto_on" : "auto_off" }).then(() => {
+    void this.hass.callWS({ type: "home_hubcasale/elettrodomestici/action", key: h.key, action: on ? "auto_on" : "auto_off" }).then(() => {
       this._loadedAt = 0;
       void this._loadInfo();
     });

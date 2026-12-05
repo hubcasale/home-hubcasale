@@ -48,7 +48,8 @@ const MODULE_LABELS: Record<ModuleType, string> = {
   controls: "Comandi (non ancora attivo)",
 };
 
-const ALL_MODULE_TYPES: ModuleType[] = ["gauge", "stats", "energy_flow", "controls"];
+// «controls» non è ancora fatto: resta accettato nello YAML ma l'editor non lo propone
+const ALL_MODULE_TYPES: ModuleType[] = ["gauge", "stats", "energy_flow"];
 
 function fireConfigChanged(el: HTMLElement, config: CardConfig): void {
   el.dispatchEvent(
@@ -60,7 +61,7 @@ function fireConfigChanged(el: HTMLElement, config: CardConfig): void {
  * with any missing type appended (disabled) so the editor always shows
  * the full set — even for a config written before a new module existed. */
 function withAllModuleTypes(modules: ModuleConfig[] | undefined): ModuleConfig[] {
-  const list = modules ? [...modules] : [];
+  const list = modules ? modules.filter((m) => ALL_MODULE_TYPES.includes(m.type)) : [];
   const present = new Set(list.map((m) => m.type));
   for (const type of ALL_MODULE_TYPES) {
     if (!present.has(type)) list.push({ type, enabled: false });

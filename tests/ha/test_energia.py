@@ -1,4 +1,4 @@
-"""Modulo Energia: le prove di Consumi elettrici, adattate a Home Hubcasale, più quella del trasloco."""
+"""Modulo Energia: le prove di Consumi elettrici, adattate a Home Hubcasale."""
 from datetime import datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -575,73 +575,6 @@ async def test_import_history_from_statistics(hass: HomeAssistant, freezer) -> N
     assert ledger.day(METER, datetime(2030, 10, 23).date())["k"] == 0.5               # oggi: lo storico ne sa di più
     assert ledger.day("lav", datetime(2030, 10, 20).date())["k"] == 0.8
     assert float(_state(hass, entry, "generale", "energia_settimana").state) == pytest.approx(11.5)
-
-
-# ------------------------------------------------------------------ trasloco da Consumi elettrici
-async def test_migration_from_consumi_elettrici(hass: HomeAssistant, freezer, hass_storage) -> None:
-    """La voce consumi_elettrici passa dentro Home Hubcasale con i consumatori (sotto-voci con lo stesso id), entità e dispositivi."""
-    from homeassistant.components import persistent_notification
-    from homeassistant.helpers import area_registry as ar
-
-    await hass.config.async_set_time_zone("Europe/Rome")
-    hass.config.language = "it"
-    freezer.move_to(T0)
-    _w(hass, M_W, 1000)
-    _kwh(hass, M_E, 5000.0)
-    _w(hass, LAV_W, 0)
-    _kwh(hass, LAV_E, 100.0)
-    _w(hass, CAF_W, 0)
-    old = MockConfigEntry(
-        domain=OLD, title="Consumi elettrici", data={}, unique_id=OLD,
-        options={"meter_power": [M_W], "meter_energy": [M_E], "contract_kw": 4.5, "price": 0.27, "vat": 10.0, "sconosciuta": 1},
-        subentries_data=CONSUMERS,
-    )
-    old.add_to_hass(hass)
-    oid = old.entry_id
-    dreg, ereg = dr.async_get(hass), er.async_get(hass)
-    garage = ar.async_get(hass).async_create("Garage")
-    general = dreg.async_get_or_create(config_entry_id=oid, identifiers={(OLD, oid)}, name="Consumi elettrici")
-    lav_dev = dreg.async_get_or_create(config_entry_id=oid, config_subentry_id="lav", identifiers={(OLD, "lav")}, name="Consumi Lavatrice")
-    dreg.async_update_device(lav_dev.id, area_id=garage.id)
-    gen_ent = ereg.async_get_or_create("sensor", OLD, f"{oid}_generale_energia_oggi", config_entry=old, device_id=general.id, suggested_object_id="consumi_elettrici_energia_oggi")
-    lav_ent = ereg.async_get_or_create(
-        "sensor", OLD, f"{oid}_lav_energia_mese", config_entry=old, config_subentry_id="lav", device_id=lav_dev.id, suggested_object_id="consumi_lavatrice_energia_mese"
-    )
-    hass_storage[f"{OLD}.{oid}"] = {"version": 1, "key": f"{OLD}.{oid}", "data": {"imported": {"lav": "2030-10-01"}}}
-
-    entry = MockConfigEntry(domain=DOMAIN, title="Home Hubcasale", data={}, unique_id=DOMAIN, options={"modules": ["energia"]})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    eid = entry.entry_id
-
-    assert old.disabled_by is not None
-    opts = entry.options["energia"]
-    assert (opts["contract_kw"], opts["price"], opts["migrated_from"]) == (4.5, 0.27, oid)
-    assert "sconosciuta" not in opts
-    # consumatori come sotto-voci di Home Hubcasale, con lo stesso id
-    assert {sid: sub.title for sid, sub in entry.subentries.items()} == {"lav": "Lavatrice", "caf": "Caffè"}
-    assert entry.subentries["lav"].data["power_entity"] == LAV_W
-
-    g = ereg.async_get(gen_ent.entity_id)
-    assert (g.platform, g.config_entry_id, g.unique_id, g.disabled_by) == (DOMAIN, eid, f"{eid}_energia_generale_energia_oggi", None)
-    l = ereg.async_get(lav_ent.entity_id)
-    assert (l.platform, l.config_entry_id, l.config_subentry_id, l.unique_id) == (DOMAIN, eid, "lav", f"{eid}_energia_lav_energia_mese")
-    assert hass.states.get(gen_ent.entity_id) is not None and hass.states.get(lav_ent.entity_id) is not None
-
-    moved = dreg.async_get(lav_dev.id)
-    assert moved.identifiers == {(DOMAIN, f"{eid}_energia_lav")}
-    assert (moved.config_entry_id, moved.config_subentry_id, moved.area_id) == (eid, "lav", garage.id)
-    assert dreg.async_get(general.id).identifiers == {(DOMAIN, f"{eid}_energia")}
-    assert er.async_entries_for_config_entry(ereg, oid) == []
-    assert _ctrl(hass, entry).imported == {"lav": "2030-10-01"}
-    assert "home_hubcasale_energia_trasloco" in persistent_notification._async_get_or_create_notifications(hass)
-
-    # al riavvio non trasloca di nuovo e non duplica le sotto-voci
-    await hass.config_entries.async_reload(eid)
-    await hass.async_block_till_done()
-    assert set(entry.subentries) == {"lav", "caf"}
-    assert ereg.async_get(lav_ent.entity_id).unique_id == f"{eid}_energia_lav_energia_mese"
 
 
 async def test_options_menu_only_with_energia(hass: HomeAssistant, freezer) -> None:

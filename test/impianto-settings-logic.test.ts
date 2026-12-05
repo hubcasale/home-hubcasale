@@ -66,28 +66,27 @@ test("testo del valore", () => {
   assert.equal(valueText({ value: null, unit: "W", step: 1 }), "–");
 });
 
-test("caldaia: temperatura dell'acqua dal termostato e set boiler", () => {
+test("caldaia: set puffer e set boiler", () => {
   const v = buildSettingsView({
-    "climate.casale_acqua": st("heat", { temperature: 65, min_temp: 50, max_temp: 75, target_temp_step: 1 }),
+    "number.garage_casale_setpoint_puffer": st("65", { min: 50, max: 75, step: 1, unit_of_measurement: "°C" }),
     "number.casale_setpoint_boiler": st("45", { min: 45, max: 70, step: 1, unit_of_measurement: "°C" }),
   });
   assert.equal(v.length, 1);
   assert.equal(v[0].title, "Caldaia a pellet (Polygon)");
-  const [acqua, setBoiler] = v[0].rows;
-  assert.equal(acqua.domain, "climate");
-  assert.equal(acqua.value, 65);
-  assert.equal(acqua.min, 50);
-  assert.equal(acqua.max, 75);
-  assert.equal(acqua.unit, "°C");
+  const [puffer, setBoiler] = v[0].rows;
+  assert.equal(puffer.domain, "number");
+  assert.equal(puffer.value, 65);
+  assert.equal(puffer.min, 50);
+  assert.equal(puffer.max, 75);
+  assert.equal(puffer.unit, "°C");
   assert.equal(setBoiler.domain, "number");
   assert.equal(setBoiler.value, 45);
   assert.equal(setBoiler.min, 45);
 });
 
-test("caldaia: termostato senza temperatura obiettivo", () => {
-  const v = buildSettingsView({ "climate.casale_acqua": st("off", { temperature: null }) });
-  assert.equal(v[0].rows[0].value, null);
-  assert.equal(v[0].rows[0].unavailable, false);
+test("caldaia: la vecchia riga della temperatura dell'acqua non c'è più", () => {
+  const v = buildSettingsView({ "climate.casale_acqua": st("heat", { temperature: 65, min_temp: 50, max_temp: 75 }) });
+  assert.equal(v.length, 0);
 });
 
 test("servizio di scrittura per dominio", () => {
@@ -186,7 +185,7 @@ test("riepilogo: blocco spento o non disponibile", () => {
 
 test("riepilogo: caldaia e set boiler, modello del collettore", () => {
   const v = buildSettingsView({
-    "climate.casale_acqua": st("heat", { temperature: 65, min_temp: 50, max_temp: 75, target_temp_step: 1 }),
+    "number.garage_casale_setpoint_puffer": st("65", { min: 50, max: 75, step: 1, unit_of_measurement: "°C" }),
     "number.casale_setpoint_boiler": st("50", { min: 45, max: 70, step: 1, unit_of_measurement: "°C" }),
     "input_number.solare_termico_k": st("0.078", { min: 0.01, max: 0.3, step: 0.001, unit_of_measurement: "K·m²/W" }),
     "input_number.solare_termico_tau": st("120", { min: 1, max: 360, step: 5, unit_of_measurement: "min" }),
@@ -194,7 +193,7 @@ test("riepilogo: caldaia e set boiler, modello del collettore", () => {
     "input_number.solare_termico_orientamento": st("270", { min: 0, max: 360, step: 1, unit_of_measurement: "°" }),
   });
   const by = (id: string) => v.find((x) => x.id === id)!;
-  assert.equal(by("caldaia").summary, "Acqua 65 °C · set boiler 50 °C");
+  assert.equal(by("caldaia").summary, "Set puffer 65 °C · set boiler 50 °C");
   assert.equal(by("solare").summary, "k 0,078 · inerzia 120 min · 22° verso 270°");
   assert.equal(by("solare").group, "taratura");
   assert.equal(by("solare").advanced, true);
@@ -266,16 +265,16 @@ test("gestione dall'accumulo: spenta dice che decide la caldaia, soglie invertit
   assert.match(inv.notes[1], /più bassa/);
 });
 
-test("caldaia: il set boiler è «Set boiler (sonda S. BOILER)» e l'acqua ha la nota sull'isteresi", () => {
+test("caldaia: il set boiler è «Set boiler (sonda S. BOILER)» e il set puffer ha la sua nota", () => {
   const v = buildSettingsView({
-    "climate.casale_acqua": st("heat", { temperature: 60, min_temp: 50, max_temp: 75, target_temp_step: 1 }),
+    "number.garage_casale_setpoint_puffer": st("60", { min: 50, max: 75, step: 1, unit_of_measurement: "°C" }),
     "number.casale_setpoint_boiler": st("45", { min: 45, max: 70, step: 1, unit_of_measurement: "°C" }),
   })[0];
   assert.equal(v.rows[1].label, "Set boiler (sonda S. BOILER)");
-  assert.match(v.summary, /Acqua 60 °C · set boiler 45 °C/);
-  assert.match(v.rows[0].hint ?? "", /isteresi/);
+  assert.match(v.summary, /Set puffer 60 °C · set boiler 45 °C/);
+  assert.match(v.rows[0].hint ?? "", /ECO STOP/);
   assert.match(v.help.what, /S\. BOILER/);
-  for (const r of v.rows) assert.doesNotMatch(`${r.label} ${r.hint ?? ""} ${r.help?.what ?? ""}`, /50 litri|puffer/);
+  assert.doesNotMatch(`${v.rows[1].label} ${v.rows[1].hint ?? ""} ${v.rows[1].help?.what ?? ""}`, /50 litri|puffer/);
 });
 
 test("stagione: voci tradotte, voce attuale e servizio di scrittura", () => {
@@ -306,7 +305,7 @@ test("stagione: stati in inglese con la maiuscola e stato non disponibile", () =
   assert.equal(seasonKey("unknown"), null);
 });
 
-test("schema 03: il set puffer sostituisce la temperatura dell'acqua", () => {
+test("schema 03: set puffer, set boiler e stagione; la temperatura dell'acqua non compare", () => {
   const v = buildSettingsView({
     "climate.casale_acqua": { state: "heat", attributes: { temperature: null, min_temp: null, max_temp: null } },
     "number.garage_casale_setpoint_puffer": { state: "65", attributes: { min: 30, max: 80, step: 1, unit_of_measurement: "°C" } },

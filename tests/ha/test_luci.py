@@ -1,4 +1,4 @@
-"""Modulo Luci: le prove di luci-timer, adattate a Home Hubcasale, più quella del trasloco."""
+"""Modulo Luci: le prove di luci-timer, adattate a Home Hubcasale."""
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -327,76 +327,20 @@ async def test_hold_switch_stops_the_timer_and_follows_the_light(hass: HomeAssis
     assert hass.states.get(hold).state == "off"
 
 
-# ---------------------------------------------------------------------- trasloco da luci-timer
-async def test_migration_from_luci_timer(hass: HomeAssistant, hass_storage) -> None:
-    """La voce luci_timer passa dentro Home Hubcasale: stessi entity_id, dispositivi (con area), impostazioni e dati."""
-    from homeassistant.helpers import area_registry as ar
-    from homeassistant.helpers import device_registry as dr
-
-    old = MockConfigEntry(domain=OLD, title="Timer luci", data={}, unique_id=OLD, options={"enabled": False, "lights": LIGHTS})
-    old.add_to_hass(hass)
-    oid = old.entry_id
-    dreg, ereg = dr.async_get(hass), er.async_get(hass)
-    garage = ar.async_get(hass).async_create("Garage")
-    general = dreg.async_get_or_create(config_entry_id=oid, identifiers={(OLD, oid)}, name="Timer luci")
-    scale_dev = dreg.async_get_or_create(config_entry_id=oid, identifiers={(OLD, f"{oid}_light_luce_scale")}, name="Timer Luce scale", via_device_id=general.id)
-    dreg.async_update_device(scale_dev.id, area_id=garage.id, name_by_user="Scale di casa")
-    old_ids = {}
-    for domain, rest, device in (
-        ("sensor", "light_luce_scale_stato", scale_dev),
-        ("number", "light_luce_scale_durata", scale_dev),
-        ("switch", "light_luce_scale_tenuta", scale_dev),
-        ("switch", "generale", general),
-        ("sensor", "in_corso", general),
-    ):
-        ent = ereg.async_get_or_create(domain, OLD, f"{oid}_{rest}", config_entry=old, device_id=device.id, suggested_object_id=f"timer_{rest}")
-        old_ids[rest] = ent.entity_id
-    ereg.async_update_entity(old_ids["light_luce_scale_durata"], name="Durata scale")
-    ieri = dt_util.now() - timedelta(days=1)
-    hass_storage[f"{OLD}.{oid}"] = {
-        "version": 1,
-        "key": f"{OLD}.{oid}",
-        "data": {"timers": {}, "cycles": {"light_luce_scale": [{"s": ieri.isoformat(), "e": (ieri + timedelta(minutes=5)).isoformat(), "h": "scaduto"}]}},
-    }
-
-    entry = await _setup(hass)
-    # la voce di prova ha già le luci: il trasloco le sostituisce con quelle della vecchia voce
-    eid = entry.entry_id
-    assert old.disabled_by is not None
-    assert entry.options["luci"]["lights"] == LIGHTS
-    assert entry.options["luci"]["enabled"] is False
-    assert entry.options["luci"]["migrated_from"] == oid
-
-    for rest, entity_id in old_ids.items():
-        ent = ereg.async_get(entity_id)
-        assert ent is not None, rest
-        assert (ent.platform, ent.config_entry_id, ent.unique_id) == (DOMAIN, eid, f"{eid}_luci_{rest}")
-        assert ent.disabled_by is None
-        assert hass.states.get(entity_id) is not None, rest
-    assert ereg.async_get(old_ids["light_luce_scale_durata"]).name == "Durata scale"
-    assert hass.states.get(old_ids["generale"]).state == "off"  # interruttore generale spento come nella vecchia voce
-
-    moved = dreg.async_get(scale_dev.id)
-    assert moved.identifiers == {(DOMAIN, f"{eid}_luci_light_luce_scale")}
-    assert moved.config_entry_id == eid
-    assert (moved.area_id, moved.name_by_user, moved.disabled_by) == (garage.id, "Scale di casa", None)
-    assert dreg.async_get(general.id).identifiers == {(DOMAIN, f"{eid}_luci")}
-    assert dr.async_entries_for_config_entry(dreg, oid) == []
-    assert er.async_entries_for_config_entry(ereg, oid) == []
-
-    assert [c.how for c in _ctl(entry).cycles["light_luce_scale"]] == ["scaduto"]
-    from homeassistant.components import persistent_notification
-
-    notes = persistent_notification._async_get_or_create_notifications(hass)
-    assert "home_hubcasale_luci_trasloco" in notes and "5 entità" in notes["home_hubcasale_luci_trasloco"]["message"]
-
-    # al riavvio non trasloca di nuovo
-    await hass.config_entries.async_reload(eid)
+async def test_leftover_migrated_from_is_ignored(hass: HomeAssistant, hass_ws_client) -> None:
+    """Le opzioni salvate dopo il vecchio trasloco hanno ancora ``migrated_from``: non dà fastidio."""
+    for light in LIGHTS:
+        hass.states.async_set(light["entity"], "off")
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Home Hubcasale", data={}, unique_id=DOMAIN,
+        options={"modules": ["luci"], "luci": {"enabled": True, "lights": LIGHTS, "migrated_from": "abc123"}},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.options["luci"]["migrated_from"] == oid
-    assert ereg.async_get(old_ids["generale"]).unique_id == f"{eid}_luci_generale"
-
-
-async def test_no_migration_without_luci_timer(hass: HomeAssistant) -> None:
-    entry = await _setup(hass)
-    assert "migrated_from" not in entry.options["luci"]
+    assert set(_ctl(entry).timers) == {"light_luce_scale", "switch_macchina_caffe"}
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "home_hubcasale/luci/update", "enabled": False})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert entry.options["luci"]["enabled"] is False

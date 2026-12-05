@@ -7,25 +7,19 @@
 - programmi, timer e conteggi nei file ``.storage/home_hubcasale.<id>``;
 - entità, schede (``stufa-pellet-card``, ``termostato-card``), comandi per le schede (``stufa_pellet/...``,
   ``termostato_riscaldamento/...``) e servizi (``impianto_riscaldamento.avvia_timer|annulla_timer``) come prima.
-
-Alla prima accensione trasloca le voci di ``impianto_riscaldamento``: ogni voce diventa una sotto-voce con lo
-**stesso id**, quindi unique_id, entity_id, dispositivi e ogni riferimento all'id restano uguali.
 """
 from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components import persistent_notification
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .. import Module
-from ..migration import EntriesToSubentries, async_migrate_to_subentries
 from . import stufa as stufa_pkg
 from . import termostato as termo_pkg
-from .const import CONF_KIND, CONF_MIGRATED, CONF_PARTS, DOMAIN, KEY, KIND_STUFA, KIND_TERMOSTATO, KINDS, OLD_DOMAIN, OLD_INTERNAL_KEYS
+from .const import CONF_PARTS, KEY, KIND_STUFA, KIND_TERMOSTATO, KINDS
 from .part import PartEntry, controllers
 from .services import async_register_services, async_remove_services
 from .stufa import binary_sensor as stufa_binary, sensor as stufa_sensor, switch as stufa_switch
@@ -35,7 +29,6 @@ from .termostato import binary_sensor as termo_binary, sensor as termo_sensor, s
 from .termostato.controller import TermoController
 from .termostato.logic import Settings as TermoSettings
 
-NOTIFICATION_ID = "home_hubcasale_riscaldamento_trasloco"
 #: piattaforme di ogni tipo di parte
 _PLATFORMS = {
     KIND_STUFA: {Platform.SENSOR: stufa_sensor, Platform.BINARY_SENSOR: stufa_binary, Platform.SWITCH: stufa_switch},
@@ -45,43 +38,10 @@ _PLATFORMS = {
 COMMANDS = (*stufa_pkg.COMMANDS, *termo_pkg.COMMANDS)
 
 
-def _old_kind(old: ConfigEntry) -> str | None:
-    kind = old.data.get(CONF_KIND)
-    return kind if kind in KINDS else None
-
-
-MIGRATION = EntriesToSubentries(
-    old_domain=OLD_DOMAIN,
-    subentry_type=_old_kind,
-    data=lambda old: {k: v for k, v in old.data.items() if k not in OLD_INTERNAL_KEYS},
-    stores=((f"{OLD_DOMAIN}.{{entry_id}}", f"{DOMAIN}.{{entry_id}}"),),
-)
-
-
 class RiscaldamentoModule(Module):
     platforms = (Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH)
 
     async def async_setup(self) -> None:
-        options = self.options
-        moved = await async_migrate_to_subentries(self.hass, self.entry, MIGRATION, set(options.get(CONF_MIGRATED) or []))
-        if moved:
-            parts = dict(options.get(CONF_PARTS) or {})
-            for old, _ in moved:
-                parts.setdefault(old.entry_id, dict(old.options))
-            done = [*(options.get(CONF_MIGRATED) or []), *(old.entry_id for old, _ in moved)]
-            self.set_options({**options, CONF_PARTS: parts, CONF_MIGRATED: done})
-            names = ", ".join(f"{old.title} ({m.entities} entità)" for old, m in moved)
-            persistent_notification.async_create(
-                self.hass,
-                f"Impianto riscaldamento è passato dentro Home Hubcasale: {names}, con gli stessi nomi, aree, storico e programmi.\n\n"
-                "Stufa e termostato ora sono sotto-voci di *Impostazioni → Dispositivi e servizi → Home Hubcasale*; "
-                "le preferenze restano nelle schede.\n\n"
-                "Per finire: **riavvia Home Assistant**, poi elimina le voci di *Impianto riscaldamento* "
-                "(sono disattivate e vuote) e rimuovilo da HACS.",
-                title="Home Hubcasale: Impianto riscaldamento traslocato",
-                notification_id=NOTIFICATION_ID,
-            )
-
         self.parts: dict[str, PartEntry] = {}
         for sid, sub in self.entry.subentries.items():
             if sub.subentry_type not in KINDS:

@@ -88,9 +88,7 @@ export class ConsumiElettriciCard extends LitElement {
   private async _loadInfo(): Promise<void> {
     this._loading = true;
     try {
-      const msg: Record<string, unknown> = { type: "home_hubcasale/energia/info" };
-      if (this._config.entry_id) msg.entry_id = this._config.entry_id;
-      this._info = await this.hass.callWS<ConsumiInfo>(msg);
+      this._info = await this.hass.callWS<ConsumiInfo>({ type: "home_hubcasale/energia/info" });
       this._error = "";
     } catch (err) {
       this._error = `Modulo Energia di Home Hubcasale spento o non caricato (${this._message(err)}).`;
@@ -102,7 +100,7 @@ export class ConsumiElettriciCard extends LitElement {
   private async _loadStats(want: string, range: { granularity: "day" | "month"; count: number }): Promise<void> {
     this._loadingStats = true;
     try {
-      this._stats = await this.hass.callWS<ConsumiStats>({ type: "home_hubcasale/energia/stats", entry_id: this._info?.entry_id, ...range });
+      this._stats = await this.hass.callWS<ConsumiStats>({ type: "home_hubcasale/energia/stats", ...range });
     } catch {
       this._stats = null;
     } finally {

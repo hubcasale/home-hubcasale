@@ -30,7 +30,7 @@ export class LuciLightDialog extends LitElement {
     this.remove();
   }
   private _act(action: string, minutes?: number): void {
-    const msg: Record<string, unknown> = { type: "home_hubcasale/luci/action", entry_id: this.info.entry_id, entity: this.openKey, action };
+    const msg: Record<string, unknown> = { type: "home_hubcasale/luci/action", entity: this.openKey, action };
     if (minutes) msg.minutes = minutes;
     void this.hass.callWS(msg);
   }

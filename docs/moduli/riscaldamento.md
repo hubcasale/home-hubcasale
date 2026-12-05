@@ -9,7 +9,7 @@ Un'unica integrazione per Home Assistant che raccoglie le parti "intelligenti" d
 
 Ognuna ha la **sua scheda Lovelace** (`custom:stufa-pellet-card` e `custom:termostato-card`) e le **sue preferenze**, modificabili dalla scheda o dal menu *Configura*. Si possono aggiungere più voci dello stesso tipo (due stufe, due termostati).
 
-Nasce dall'unione dei due repository `stufa-pellet-monitor` e `termostato-riscaldamento` (ora archiviati). Il codice è lo stesso: cambia il contenitore, e con la migrazione automatica nulla va perso (impostazioni, programmi, nomi delle entità, storico).
+Nasce dall'unione dei due repository `stufa-pellet-monitor` e `termostato-riscaldamento` (ora archiviati). Il codice è lo stesso: cambia il contenitore, e nulla è andato perso (impostazioni, programmi, nomi delle entità, storico).
 
 La scheda panoramica dell'impianto (boiler, caldaia, stufa e termostato in un'unica scheda) sta in [impianto-riscaldamento-dashboard](https://github.com/hubcasale/impianto-riscaldamento-dashboard) e usa le due schede di questa integrazione.
 
@@ -23,20 +23,7 @@ La scheda panoramica dell'impianto (boiler, caldaia, stufa e termostato in un'un
 
 ### Arrivando da Impianto riscaldamento
 
-Prima fai un backup di Home Assistant e scegli un momento tranquillo, lontano da un cambio di fascia della stufa o del termostato. Poi accendi il modulo **Riscaldamento** lasciando installata la vecchia integrazione: alla prima accensione Home Hubcasale **trasloca** tutto da solo.
-
-- Ogni voce (stufa, termostato) viene disattivata dopo aver salvato programmi e timer. Diventa una sotto-voce di Home Hubcasale con **lo stesso id**, quindi restano validi gli `entry_id` scritti nelle schede e negli script.
-- Passano a Home Hubcasale anche le entità collegate, le preferenze e i programmi.
-- Le entità mantengono gli stessi `entity_id` e unique_id, quindi storico e dashboard restano come sono.
-- I dispositivi mantengono gli stessi nomi e le stesse aree.
-- Servizi e comandi delle schede mantengono gli stessi nomi: `impianto_riscaldamento.avvia_timer`/`annulla_timer`, `stufa_pellet/…`, `termostato_riscaldamento/…`.
-
-Una notifica conferma il trasloco. Per finire:
-
-1. **riavvia Home Assistant**;
-2. elimina le voci di *Impianto riscaldamento*, che sono disattivate e vuote;
-3. rimuovi *Impianto riscaldamento* da HACS;
-4. sul tablet svuota la cache di Fully Kiosk.
+Il trasloco automatico dalla vecchia integrazione c'è stato fino alla v0.8.22: chi arriva ancora da lì installa prima la v0.8.22, lascia fare il trasloco e poi aggiorna. Servizi e comandi delle schede mantengono i nomi di sempre: `impianto_riscaldamento.avvia_timer`/`annulla_timer`, `stufa_pellet/…`, `termostato_riscaldamento/…`.
 
 ## Stufa a pellet
 
@@ -95,9 +82,7 @@ Con la **casa vuota** il termostato va all'antigelo dopo il tempo scelto e il pr
 
 **Programma della caldaia.** Se la caldaia ha un suo programma settimanale (per esempio il cronotermostato della Polygon), a fine fascia la spegne anche con il timer ancora in corso. Nelle preferenze, blocco *Programma della caldaia*, puoi far **sospendere** quel programma finché dura il timer: all'avvio spegne il suo interruttore (e, se indichi la caldaia e questa è spenta con la stanza sotto la temperatura del timer, la accende), a fine timer o se lo annulli lo riaccende e, se la caldaia l'aveva accesa il timer, la **spegne di nuovo** (riattivare il programma fuori fascia non la fermerebbe e in standby ripartirebbe da sola quando il puffer si raffredda; si può togliere con *A fine timer spegni la caldaia*, e una caldaia già accesa prima del timer non viene mai spenta). Lo riaccende solo se l'ha sospeso lui, e se l'interruttore non risponde riprova finché non risponde; il ricordo di averlo sospeso sopravvive a un riavvio di Home Assistant. È spento finché non scegli l'interruttore.
 
-**Riscaldamento e puffer.** Con *Parte solo col puffer caldo* il termostato viene spento quando la sonda del puffer scende sotto la temperatura minima e riacceso quando supera minima più isteresi, così la pompa dei radiatori non fa girare acqua fredda. Se indichi anche la **sonda acqua della caldaia** (e, consigliato, il suo **stato**), mentre la caldaia carica il puffer (acqua almeno alla temperatura scelta, 50 °C di partenza, e stato «LAVORO») la pompa che sta girando **non viene fermata**: durante la carica la sonda del puffer oscilla attorno alla soglia ma il calore sta arrivando. Un blocco già in corso aspetta comunque minima più isteresi; con la caldaia in ECO STOP e l'acqua ancora calda il blocco funziona come sempre.
-
-Se invece il blocco del puffer lo fa **un altro dispositivo** (per esempio la centralina del locale caldaia, che ferma la pompa da sola), lascia spento *Parte solo col puffer caldo* e indica in **Pompa bloccata da un altro dispositivo** il suo interruttore o sensore (acceso = pompa bloccata). Il termostato non viene toccato: quando chiede calore ma la pompa è bloccata, la scheda mostra «Attende il puffer» al posto di «Sta scaldando» e il sensore *in attesa del puffer* si accende. In questo caso le preferenze nascondono *Sonda del puffer*, *Temperatura minima del puffer* e *Isteresi* (che non comandano niente) e mostrano, in sola lettura, le soglie del dispositivo. Le trovano dal nome dell'entità: accanto a `switch.<nome>_pompa_bloccata` cercano `number.<nome>_pompa_blocco_sotto`, `number.<nome>_pompa_libera_sopra` e `sensor.<nome>_pompa_soglie`; con un altro nome la riga dice solo che il blocco lo fa un altro dispositivo.
+**Riscaldamento e puffer.** Il termostato non blocca il riscaldamento col puffer freddo: lo fa, se c'è, **un altro dispositivo** (per esempio la centralina del locale caldaia, che ferma da sola la pompa dei radiatori). Indica in **Pompa bloccata da un altro dispositivo** il suo interruttore o sensore (acceso = pompa bloccata). Il termostato non viene toccato: quando chiede calore ma la pompa è bloccata, la scheda mostra «Attende il puffer» al posto di «Sta scaldando» e il sensore *in attesa del puffer* si accende. Le preferenze mostrano, in sola lettura, le soglie del dispositivo e, se c'è, l'interruttore **La centralina attende il puffer caldo** (spento = la pompa parte appena il termostato chiama; vale subito, senza «Salva»). Le trovano dal nome dell'entità: accanto a `switch.<nome>_pompa_bloccata` cercano `number.<nome>_pompa_blocco_sotto`, `number.<nome>_pompa_libera_sopra`, `sensor.<nome>_pompa_soglie` e `switch.<nome>_pompa_attende_il_puffer_caldo`; con un altro nome la riga dice solo che il blocco lo fa un altro dispositivo. (Fino alla 0.8.22 c'era anche un blocco fatto dal termostato, *Parte solo col puffer caldo*: è stato tolto, le sue vecchie preferenze vengono ignorate.)
 
 Le azioni partono **solo ai cambi**; fra un cambio e l'altro il termostato resta libero di essere cambiato a mano.
 
@@ -160,4 +145,4 @@ Il codice del modulo è in `custom_components/home_hubcasale/modules/riscaldamen
 - `part.py`: fa vedere ogni sotto-voce ai controllori come la vecchia voce;
 - `flow.py`: le sotto-voci.
 
-Le schede sono in `src/cards/stufa/` e `src/cards/termostato/`. Le prove sono `tests/test_riscaldamento_*.py`, `tests/ha/test_riscaldamento_*.py` (trasloco compreso) e `test/stufa-*.test.ts`, `test/termostato-*.test.ts`. Le pagine `dev/stufa.html` e `dev/termostato.html`, dopo `npm run build:dev`, mostrano le schede con dati finti.
+Le schede sono in `src/cards/stufa/` e `src/cards/termostato/`. Le prove sono `tests/test_riscaldamento_*.py`, `tests/ha/test_riscaldamento_*.py` e `test/stufa-*.test.ts`, `test/termostato-*.test.ts`. Le pagine `dev/stufa.html` e `dev/termostato.html`, dopo `npm run build:dev`, mostrano le schede con dati finti.

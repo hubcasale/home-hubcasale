@@ -6,7 +6,6 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from homeassistant.components.recorder import get_instance, history, statistics
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -79,7 +78,7 @@ class ElettroController:
         self.days: dict[str, dict[str, dict[str, float]]] = {}
         self.cycles: dict[str, list[eng.Cycle]] = {}
         self.maint: dict[str, int] = {}
-        self.baseline: dict[str, int] = {}           # cicli di prima dell'importazione, che contano solo nel totale
+        self.baseline: dict[str, int] = {}           # cicli precedenti importati a suo tempo dal vecchio pacchetto: contano solo nel totale
         self._energy_last: dict[str, float | None] = {}
         self._acct_at: dict[str, datetime] = {}
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
@@ -395,89 +394,6 @@ class ElettroController:
             "ultimo_ciclo": last.to_dict() if last else None,
         }
 
-    # ------------------------------------------------------------------ storico di un altro pacchetto
-    async def async_import_history(
-        self, key: str, energy_entity: str | None, counter_entity: str | None, status_entity: str | None, days: int, price: float | None
-    ) -> dict[str, Any]:
-        """Porta nelle statistiche il passato di un vecchio pacchetto, senza toccare i giorni già misurati da qui.
-
-        Energia: statistiche a lungo termine del contatore della presa (giorno per giorno, anche di anni fa).
-        Cicli: aumenti del contatore dei cicli, per quanto il recorder conserva; il resto va nel totale.
-        Funzionamento: tempo in "on" del sensore di stato, sempre per quanto conserva il recorder."""
-        m = self.machines.get(key)
-        if m is None:
-            raise ValueError("elettrodomestico sconosciuto")
-        now = dt_util.now()
-        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        start = today_start - timedelta(days=days)
-        rate = price if price is not None and price > 0 else self.price()
-        imported: dict[str, dict[str, float]] = {}
-        try:
-            recorder = get_instance(self.hass)
-        except KeyError as err:
-            raise ValueError("Il recorder di Home Assistant non è attivo: senza non c'è uno storico da importare") from err
-        result: dict[str, Any] = {"energy_days": 0, "kwh": 0.0, "cycle_days": 0, "cycles": 0, "baseline": None, "runtime_days": 0, "skipped_days": 0}
-
-        if energy_entity:
-            rows = (
-                await recorder.async_add_executor_job(
-                    statistics.statistics_during_period, self.hass, dt_util.as_utc(start), dt_util.as_utc(today_start), {energy_entity}, "day",
-                    {"energy": "kWh"}, {"change"},
-                )
-            ).get(energy_entity, [])
-            for r in rows:
-                change = r.get("change")
-                if change is None or change < 0:
-                    continue
-                k = dt_util.as_local(dt_util.utc_from_timestamp(r["start"])).date().isoformat()
-                if change > eng.MAX_IMPORT_DAY_KWH:       # picco del contatore della presa: non è un consumo reale
-                    result["skipped_days"] += 1
-                    imported.setdefault(k, {})["kwh"] = 0.0      # il giorno resta, ma senza energia (sostituisce un eventuale import precedente)
-                    continue
-                imported.setdefault(k, {})["kwh"] = imported.get(k, {}).get("kwh", 0.0) + float(change)
-                result["kwh"] += float(change)
-            result["energy_days"] = len(rows)
-
-        if counter_entity:
-            hist = await recorder.async_add_executor_job(
-                lambda: history.get_significant_states(
-                    self.hass, dt_util.as_utc(start), dt_util.as_utc(now), [counter_entity], None, True, False, False, True
-                )
-            )
-            series = [(dt_util.as_local(s.last_changed), s.state) for s in hist.get(counter_entity, [])]
-            incs = eng.counter_increments(series)
-            for k, n in incs.items():
-                if k < today_start.date().isoformat():
-                    imported.setdefault(k, {})["cycles"] = n
-            found = sum(incs.values())
-            current = _to_float(self.hass.states.get(counter_entity))
-            result["cycle_days"] = len(incs)
-            result["cycles"] = found
-            if current is not None:
-                self.baseline[key] = max(0, int(current) - found)
-                result["baseline"] = self.baseline[key]
-                if m.cfg.maint_cycles > 0 and self.maint.get(key, 0) == 0:
-                    self.maint[key] = int(current)           # il vecchio contatore dei cicli era anche quello della manutenzione
-
-        if status_entity:
-            hist = await recorder.async_add_executor_job(
-                lambda: history.get_significant_states(
-                    self.hass, dt_util.as_utc(start), dt_util.as_utc(now), [status_entity], None, True, False, False, True
-                )
-            )
-            series = [(dt_util.as_local(s.last_changed), s.state) for s in hist.get(status_entity, [])]
-            secs = eng.on_seconds_per_day(series, today_start)
-            for k, sec in secs.items():
-                if k < today_start.date().isoformat():
-                    imported.setdefault(k, {})["sec"] = sec
-            result["runtime_days"] = len(secs)
-
-        result["days_written"] = eng.merge_imported(self.days[key], imported, rate, today_start.date())
-        result["kwh"] = round(result["kwh"], 3)
-        self._save_soon()
-        self._update()
-        return result
-
     def stats(self, key: str | None = None) -> dict[str, Any]:
         now = dt_util.now()
         out: dict[str, Any] = {}
@@ -516,7 +432,6 @@ class ElettroController:
 
     def info(self) -> dict[str, Any]:
         return {
-            "entry_id": self.entry_id,
             "title": TITLE,
             "price_kwh": self.options.get(CONF_PRICE, DEFAULT_PRICE),
             "price_entity": self.options.get(CONF_PRICE_ENTITY) or "",

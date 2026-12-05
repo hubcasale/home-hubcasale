@@ -293,54 +293,6 @@ def test_unavailable_when_idle_shows_unavailable_and_recovers():
     assert m.state == e.STATE_OFF
 
 
-LOCAL = timezone(timedelta(hours=1))
-
-
-def test_merge_imported_drops_impossible_days():
-    days: dict = {}
-    e.merge_imported(days, {"2030-10-19": {"kwh": 845019.2, "cycles": 1}, "2030-10-18": {"kwh": 3.0}}, 0.3, date(2030, 10, 22))
-    assert days["2030-10-19"]["kwh"] == 0.0 and days["2030-10-19"]["eur"] == 0.0 and days["2030-10-19"]["cycles"] == 1
-    assert days["2030-10-18"]["kwh"] == 3.0
-
-
-def test_merge_imported_never_touches_measured_days_and_is_idempotent():
-    days: dict = {}
-    e.add_to_day(days, date(2030, 10, 20), kwh=1.0, eur=0.3, cycles=1)             # misurato da qui
-    imported = {
-        "2030-10-19": {"kwh": 2.0, "cycles": 2, "sec": 7200},
-        "2030-10-20": {"kwh": 9.0, "cycles": 9},                                    # già misurato: si salta
-        "2030-10-22": {"kwh": 5.0},                                                  # oggi o dopo: si salta
-        "boh": {"kwh": 1.0},
-    }
-    assert e.merge_imported(days, imported, 0.25, date(2030, 10, 22)) == 1
-    assert days["2030-10-19"]["kwh"] == 2.0 and days["2030-10-19"]["eur"] == 0.5 and days["2030-10-19"]["cycles"] == 2
-    assert days["2030-10-20"]["kwh"] == 1.0 and "2030-10-22" not in days
-    assert e.merge_imported(days, {"2030-10-19": {"kwh": 3.0}}, 0.25, date(2030, 10, 22)) == 1   # reimportare sostituisce
-    assert days["2030-10-19"]["kwh"] == 3.0 and days["2030-10-19"]["cycles"] == 0
-    p = e.period_totals(days, date(2030, 10, 21))
-    assert p["totale"]["kwh"] == 4.0
-
-
-def test_counter_increments_per_day_ignoring_resets():
-    rows = [
-        (datetime(2030, 10, 19, 8, tzinfo=LOCAL), "10"), (datetime(2030, 10, 19, 20, tzinfo=LOCAL), "11"),
-        (datetime(2030, 10, 20, 9, tzinfo=LOCAL), "12"), (datetime(2030, 10, 20, 18, tzinfo=LOCAL), "14"),
-        (datetime(2030, 10, 21, 7, tzinfo=LOCAL), "0"), (datetime(2030, 10, 21, 9, tzinfo=LOCAL), "1"),
-        (datetime(2030, 10, 21, 10, tzinfo=LOCAL), "unavailable"), (datetime(2030, 10, 21, 11, tzinfo=LOCAL), "2"),
-    ]
-    assert e.counter_increments(rows) == {"2030-10-19": 1, "2030-10-20": 3, "2030-10-21": 2}
-
-
-def test_on_seconds_split_at_midnight():
-    rows = [
-        (datetime(2030, 10, 19, 23, 0, tzinfo=LOCAL), "on"), (datetime(2030, 10, 20, 1, 0, tzinfo=LOCAL), "off"),
-        (datetime(2030, 10, 20, 10, 0, tzinfo=LOCAL), "on"), (datetime(2030, 10, 20, 10, 30, tzinfo=LOCAL), "unavailable"),
-        (datetime(2030, 10, 20, 22, 0, tzinfo=LOCAL), "on"),
-    ]
-    out = e.on_seconds_per_day(rows, datetime(2030, 10, 21, 0, 0, tzinfo=LOCAL))
-    assert out == {"2030-10-19": 3600, "2030-10-20": 3600 + 1800 + 7200}
-
-
 def test_maker_config_is_validated():
     base = {"type": "asciugatrice", "name": "Asc", "entity": "sensor.p"}
     ok = e.ApplianceConfig.from_dict({**base, "maker": "electrolux", "maker_device": " abc123 "})

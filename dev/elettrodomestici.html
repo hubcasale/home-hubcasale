@@ -12,7 +12,7 @@
 <script>customElements.define('ha-icon', class extends HTMLElement{connectedCallback(){this.textContent='●'; this.style.fontSize='12px'}});</script>
 <script type="module" src="build/home-hubcasale.js?m=elettrodomestici"></script>
 <script type="module">
-// Pagina di prova: stati finti di tutti e sei gli elettrodomestici. Parametri: theme=dark, only=lavatrice,forno, open=elettro-stats-dialog|elettro-charts-dialog|elettro-settings-dialog, key=lavatrice, tab=consumi, empty=1
+// Pagina di prova: stati finti di tutti i tipi (sei elettrodomestici, robot aspirapolvere, umidostato). Parametri: theme=dark, only=lavatrice,forno, open=elettro-stats-dialog|elettro-charts-dialog|elettro-robot-dialog|elettro-hum-charts-dialog, key=lavatrice, editor=1 (preferenze), tab=consumi, empty=1
 const params = new URLSearchParams(location.search);
 if (params.get("theme") === "dark") document.body.classList.add("dark");
 const now = Date.now();
@@ -59,8 +59,6 @@ defs.forEach(([type,name,st,fase,idx,pw,min,kwh,est,maint]) => {
   appliances.push({ id:key, key, type, name, entity:"sensor."+key+"_potenza", energy_entity:null, start_w:d.start_w, stop_w:d.stop_w, start_delay:d.start_delay, end_delay:d.end_delay, min_cycle:d.min_cycle, heat_w:d.heat_w,
     maint_cycles:d.maint_cycles, alert_minutes:d.alert_minutes, notify:d.notify, extras, state:st, ...snap, entities:{stato:eid} });
 });
-states["counter.cicli_lavaggio_lavatrice"]={entity_id:"counter.cicli_lavaggio_lavatrice",state:"198",attributes:{friendly_name:"Cicli totali lavatrice"}};
-states["binary_sensor.washing_machine_status"]={entity_id:"binary_sensor.washing_machine_status",state:"on",attributes:{friendly_name:"Lavatrice ON/OFF"}};
 states["sensor.presa_lavatrice_energia"]={entity_id:"sensor.presa_lavatrice_energia",state:"512.3",attributes:{unit_of_measurement:"kWh",device_class:"energy",friendly_name:"Presa lavatrice energia"}};
 states["sensor.potenza_vuota"] = { entity_id:"sensor.potenza_vuota", state:"0", attributes:{unit_of_measurement:"W", friendly_name:"Presa libera"} };
 const mk = params.get("maker"); // ?maker=on (asciugatrice accesa) | off (spenta, non collegata)
@@ -115,7 +113,7 @@ const humidistats = [];
     types.umidostato = { label:"Umidostato", icon:"mdi:fan", off_label:"Ventilatore spento", done_label:"", has_finished:false, notify:false, maint_label:"", phases:["Ventilazione"], start_w:0, stop_w:0, start_delay:0, end_delay:1, min_cycle:0, heat_w:1, maint_cycles:0, alert_minutes:0, robot:false, humidistat:true, hum:{ enabled:true, on_above:70, on_delay:2, off_below:60, off_delay:3, min_on:5, max_on:60, min_off:0, light_max:10 } };
   }
 }
-const info = { entry_id:"e1", title:"Elettrodomestici", price_kwh:0.3, price_entity:"", notify_services:["notify.mobile_app_pixel"], types, robots, humidistats, makers:[{maker:"electrolux",label:"Electrolux",device_id:"dev1",name:"Asciugatrice"}], appliances: params.get("empty")==="1"?[]:appliances };
+const info = { title:"Elettrodomestici", price_kwh:0.3, price_entity:"", notify_services:["notify.mobile_app_pixel"], types, robots, humidistats, makers:[{maker:"electrolux",label:"Electrolux",device_id:"dev1",name:"Asciugatrice"}], appliances: params.get("empty")==="1"?[]:appliances };
 function history(ids, start, end) {
   const out = {};
   ids.forEach((id) => {
@@ -140,7 +138,6 @@ const hass = { states, services:{notify:{mobile_app_pixel:{},casa:{}}, dreame_va
   if (m.type==="home_hubcasale/elettrodomestici/info") return info;
   if (m.type==="home_hubcasale/elettrodomestici/update") return m;
   if (m.type==="home_hubcasale/elettrodomestici/action") return {ok:true};
-  if (m.type==="home_hubcasale/elettrodomestici/import_history") return {days_written:412, energy_days:640, skipped_days:3, kwh:318.4, cycle_days:8, cycles:11, baseline:187, runtime_days:8};
   if (m.type==="home_hubcasale/elettrodomestici/stats") { const out={}; appliances.forEach((a)=>{ out[a.key]=stats; }); return out; }
   if (m.type==="history/history_during_period") return history(m.entity_ids, Date.parse(m.start_time), Date.parse(m.end_time));
   throw new Error("non gestito "+m.type); } };
@@ -159,5 +156,5 @@ document.getElementById("root").appendChild(el);
 if (params.get("editor") === "1") { const ed = document.createElement("elettrodomestici-card-editor"); ed.hass = hass; ed.setConfig({ type: "custom:elettrodomestici-card", title: "Elettrodomestici", columns: 3 }); ed.style.cssText = "display:block;max-width:520px;margin:16px"; ed.addEventListener("config-changed", (e) => console.log("config-changed", JSON.stringify(e.detail.config))); document.body.appendChild(ed); document.getElementById("root").style.display = "none"; }
 if (params.get("w")) document.getElementById("root").style.width = params.get("w") + "px";
 const op = params.get("open");
-if (op) setTimeout(async ()=>{ await el._open(op, params.get("key")||""); if (params.get("tab")==="consumi") { const d=document.querySelector("elettro-charts-dialog"); d._setTab("consumi"); } if (params.get("import")) { const d=document.querySelector("elettro-settings-dialog"); d._advanced="imp-"+params.get("key"); d._setImp(params.get("key"),{energy:"sensor.presa_lavatrice_energia"}); if (params.get("import")==="run") await d._import(d._list.find(a=>a.id===params.get("key"))); } if (params.get("addtype")) { const d=document.querySelector("elettro-settings-dialog"); d._addType=params.get("addtype"); } }, 600);
+if (op) setTimeout(async ()=>{ await el._open(op, params.get("key")||""); if (params.get("tab")==="consumi") { const d=document.querySelector("elettro-charts-dialog"); d._setTab("consumi"); } }, 600);
 </script></body></html>

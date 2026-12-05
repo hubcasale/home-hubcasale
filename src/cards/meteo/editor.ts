@@ -2,26 +2,17 @@ import { defineOnce } from "../../define";
 import { LitElement, html, nothing } from "lit";
 import { EDITOR_HELPERS, EDITOR_LABELS, EDITOR_SCHEMA, fromEditorData, resolveSettings, toEditorData } from "./config";
 import type { CardConfig } from "./config";
-import type { Hass, Settings } from "./types";
+import type { Hass } from "./types";
 
 /** Editor visuale della scheda: un modulo ha-form i cui valori diventano la configurazione della scheda. */
 export class WeatherHubcasaleCardEditor extends LitElement {
-  static properties = { hass: { attribute: false }, _config: { state: true }, _legacy: { state: true } };
+  static properties = { hass: { attribute: false }, _config: { state: true } };
   declare hass: Hass;
   declare _config: CardConfig | null;
-  declare _legacy: Partial<Settings> | null;
-  private _legacyAsked = false;
 
-  constructor() { super(); this._config = null; this._legacy = null; }
+  constructor() { super(); this._config = null; }
 
   setConfig(config: CardConfig) { this._config = config ?? {}; }
-
-  /** Una scheda creata prima dell'editor non ha `entities`: il modulo parte dalle preferenze salvate, cosi' non si rimappa tutto a mano. */
-  protected willUpdate() {
-    if (this._legacyAsked || !this.hass || !this._config || this._config.entities) return;
-    this._legacyAsked = true;
-    this.hass.callWS<Settings>({ type: "home_hubcasale/meteo/get_settings" }).then((s) => { this._legacy = s; }).catch(() => { /* modulo spento: nessuna preferenza salvata */ });
-  }
 
   private _changed = (ev: CustomEvent) => {
     ev.stopPropagation();
@@ -32,7 +23,7 @@ export class WeatherHubcasaleCardEditor extends LitElement {
 
   render() {
     if (!this.hass || !this._config) return nothing;
-    const data = toEditorData(resolveSettings(this._config, this._legacy), this._config);
+    const data = toEditorData(resolveSettings(this._config), this._config);
     return html`<ha-form
       .hass=${this.hass}
       .data=${data}

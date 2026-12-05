@@ -52,23 +52,6 @@ grid_options: { rows: 4 }        # vista a sezioni: righe e colonne si regolano 
 
 Nel pannello *Home Hubcasale* accendi il modulo **Elettrodomestici**, poi ricarica la pagina. Aggiungi la scheda alla dashboard e, dalla sua configurazione, i tuoi elettrodomestici. Sul tablet con Fully Kiosk svuota la cache dopo ogni aggiornamento.
 
-### Arrivando dall'integrazione Elettrodomestici
-
-Prima fai un backup di Home Assistant. Poi accendi il modulo **Elettrodomestici** lasciando installata la vecchia integrazione: alla prima accensione Home Hubcasale **trasloca** tutto da solo.
-
-- La vecchia voce viene disattivata, dopo aver salvato i dati.
-- Passano a Home Hubcasale: elettrodomestici, umidostati e robot, prezzo e notifiche, cicli, giornate e manutenzione.
-- Le entità mantengono gli stessi `entity_id`, quindi storico, dashboard e automazioni restano come sono.
-- I dispositivi mantengono gli stessi nomi e le stesse aree.
-- Gli eventi `elettrodomestici_ciclo_terminato`, `elettrodomestici_avviso` ed `elettrodomestici_umidostato` mantengono gli stessi nomi.
-
-Una notifica conferma il trasloco. Per finire:
-
-1. **riavvia Home Assistant**;
-2. elimina l'integrazione *Elettrodomestici*, che è disattivata e vuota;
-3. rimuovi *Elettrodomestici* da HACS;
-4. sul tablet svuota la cache di Fully Kiosk.
-
 Ogni presa deve avere un sensore di **potenza** (W o kW). Se ha anche un contatore di **energia** (kWh) indicalo: i consumi saranno più precisi;
 altrimenti l'energia si ricava dalla potenza.
 
@@ -125,6 +108,6 @@ Per ogni elettrodomestico: sensore **Stato** (attributi: fase, inizio, energia d
 
 ## Sviluppo
 
-Il codice è in `custom_components/home_hubcasale/modules/elettrodomestici/`, la scheda in `src/cards/elettrodomestici/`. Le prove sono `tests/test_elettro_*.py`, `tests/ha/test_elettrodomestici.py` e `test/elettro-*.test.ts`. `dev/elettrodomestici.html` (dopo `npm run build:dev`) mostra la scheda con stati finti di tutti e sei gli elettrodomestici.
+Il codice è in `custom_components/home_hubcasale/modules/elettrodomestici/`, la scheda in `src/cards/elettrodomestici/`. Le prove sono `tests/test_elettro_*.py`, `tests/ha/test_elettrodomestici.py` e `test/elettro-*.test.ts`. `dev/elettrodomestici.html` (dopo `npm run build:dev`) mostra la scheda con stati finti di tutti i tipi (sei elettrodomestici, robot aspirapolvere, umidostato).
 
-Parametri della pagina di prova: `?theme=dark`, `?only=lavatrice,forno`, `?open=elettro-stats-dialog|elettro-charts-dialog|elettro-settings-dialog&key=lavatrice`.
+Parametri della pagina di prova: `?theme=dark`, `?only=lavatrice,forno`, `?open=elettro-stats-dialog|elettro-charts-dialog|elettro-robot-dialog|elettro-hum-charts-dialog&key=lavatrice`, `?editor=1` (configurazione della scheda con le preferenze).

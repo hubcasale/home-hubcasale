@@ -30,7 +30,7 @@ def _module(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     return None
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/info", vol.Optional("entry_id"): str})
+@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/info"})
 @callback
 def ws_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     if (module := _module(hass, connection, msg)) is None:
@@ -46,7 +46,6 @@ def ws_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{PREFIX}/stats",
-        vol.Optional("entry_id"): str,
         vol.Optional("granularity", default="day"): vol.In(["day", "month"]),
         vol.Optional("count", default=30): vol.All(int, vol.Range(min=1, max=400)),
     }

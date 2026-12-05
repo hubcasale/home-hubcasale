@@ -1,4 +1,4 @@
-"""Modulo Elettrodomestici: le prove dell'integrazione elettrodomestici, adattate a Home Hubcasale, più quella del trasloco."""
+"""Modulo Elettrodomestici: le prove dell'integrazione elettrodomestici, adattate a Home Hubcasale."""
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -8,8 +8,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 
 from custom_components.home_hubcasale.const import DOMAIN
 from custom_components.home_hubcasale.modules.elettrodomestici.const import EVENT_FINISHED
-
-OLD = "elettrodomestici"
 
 LAV = "sensor.presa_lavatrice_potenza"
 LAV_E = "sensor.presa_lavatrice_energia"
@@ -205,75 +203,33 @@ async def test_threshold_change_applies_without_reload(hass: HomeAssistant, hass
     assert first.machines["lavatrice"].cfg.start_w == 40
 
 
-async def test_import_history_from_old_package(hass: HomeAssistant, hass_ws_client, monkeypatch) -> None:
-    from types import SimpleNamespace
-
-    from homeassistant.components.recorder import history, statistics
+async def test_stored_baseline_and_imported_days_still_count(hass: HomeAssistant, hass_storage) -> None:
+    """Lo storico importato a suo tempo dal vecchio pacchetto resta: i giorni salvati e i cicli «di prima» nel totale."""
     from homeassistant.util import dt as dt_util
 
-    import custom_components.home_hubcasale.modules.elettrodomestici.controller as ctrl
+    from custom_components.home_hubcasale.modules.elettrodomestici.const import STORAGE_KEY
 
     await hass.config.async_set_time_zone("Europe/Rome")
-    entry = await _setup(hass, [{**APPLIANCES[0], "maint_cycles": 30}, APPLIANCES[1]])
-    today = dt_util.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    d0, d1, d2 = today - timedelta(days=3), today - timedelta(days=2), today - timedelta(days=1)
-
-    class FakeRecorder:
-        async def async_add_executor_job(self, func, *args):
-            return func(*args)
-
-    monkeypatch.setattr(ctrl, "get_instance", lambda hass: FakeRecorder())
-    asked = {}
-
-    def fake_stats(hass_, start, end, ids, period, units, types):
-        asked.update(ids=ids, period=period, units=units, types=types)
-        return {"sensor.vecchio_contatore": [{"start": dt_util.as_utc(d0).timestamp(), "change": 845019.2}, {"start": dt_util.as_utc(d1).timestamp(), "change": 1.5}, {"start": dt_util.as_utc(d2).timestamp(), "change": 0.8}]}
-
-    def fake_states(hass_, start, end, ids, *a):
-        def st(when, value):
-            return SimpleNamespace(last_changed=dt_util.as_utc(when), state=value)
-
-        if ids == ["counter.cicli_lavaggio_lavatrice"]:
-            return {ids[0]: [st(d1 + timedelta(hours=1), "40"), st(d1 + timedelta(hours=9), "41"), st(d2 + timedelta(hours=9), "42")]}
-        return {ids[0]: [st(d2 + timedelta(hours=10), "on"), st(d2 + timedelta(hours=12), "off")]}
-
-    monkeypatch.setattr(statistics, "statistics_during_period", fake_stats)
-    monkeypatch.setattr(history, "get_significant_states", fake_states)
-    hass.states.async_set("counter.cicli_lavaggio_lavatrice", "45")
-
-    client = await hass_ws_client(hass)
-    await client.send_json({
-        "id": 1, "type": "home_hubcasale/elettrodomestici/import_history", "key": "lavatrice", "energy_entity": "sensor.vecchio_contatore",
-        "counter_entity": "counter.cicli_lavaggio_lavatrice", "status_entity": "binary_sensor.washing_machine_status", "days": 60, "price": 0.2,
-    })
-    res = await client.receive_json()
-    assert res["success"], res
-    r = res["result"]
-    assert r["days_written"] == 3 and r["energy_days"] == 3 and r["skipped_days"] == 1 and r["kwh"] == 2.3 and r["cycles"] == 2 and r["baseline"] == 43
-    assert asked["period"] == "day" and asked["units"] == {"energy": "kWh"} and asked["ids"] == {"sensor.vecchio_contatore"}
-
+    ieri = (dt_util.now() - timedelta(days=1)).date().isoformat()
+    hass_storage[STORAGE_KEY] = {
+        "version": 1, "key": STORAGE_KEY,
+        "data": {
+            "days": {"lavatrice": {ieri: {"kwh": 0.8, "eur": 0.16, "cycles": 2, "sec": 7200, "imp": 1}}},
+            "maint": {"lavatrice": 45},
+            "baseline": {"lavatrice": 43},
+        },
+    }
+    entry = await _setup(hass)
     ctl = _ctl(entry)
-    assert ctl.maint["lavatrice"] == 45                                    # il contatore dei cicli era anche quello della manutenzione
-    stats = ctl.stats("lavatrice")["lavatrice"]
-    assert abs(stats["periods"]["totale"]["kwh"] - 2.3) < 1e-6
-    assert stats["periods"]["totale"]["cycles"] == 2 + 43                  # trovati + quelli di prima del recorder
-    assert abs(stats["periods"]["ieri"]["eur"] - 0.8 * 0.2) < 1e-6 and stats["periods"]["ieri"]["sec"] == 7200 and stats["periods"]["ieri"]["cycles"] == 1
-    assert abs(stats["series"][-3]["kwh"] - 1.5) < 1e-6 and abs(stats["series"][-3]["kwh"] - 1.5) < 1e-6
+    assert ctl.baseline == {"lavatrice": 43, "frigorifero": 0} and ctl.maint["lavatrice"] == 45
+    periods = ctl.stats("lavatrice")["lavatrice"]["periods"]
+    assert periods["totale"]["cycles"] == 2 + 43                           # quelli dei giorni + quelli di prima del recorder
+    assert periods["ieri"]["cycles"] == 2 and periods["ieri"]["sec"] == 7200 and abs(periods["ieri"]["kwh"] - 0.8) < 1e-6
+    assert ctl.stats("frigorifero")["frigorifero"]["periods"]["totale"]["cycles"] == 0
 
-    await client.send_json({"id": 2, "type": "home_hubcasale/elettrodomestici/import_history", "key": "lavatrice", "energy_entity": "sensor.vecchio_contatore", "days": 60})
-    assert (await client.receive_json())["success"]
-    assert abs(ctl.stats("lavatrice")["lavatrice"]["periods"]["totale"]["kwh"] - 2.3) < 1e-6      # nessun raddoppio
-
-    await client.send_json({"id": 3, "type": "home_hubcasale/elettrodomestici/import_history", "key": "nonesiste", "days": 5})
-    assert not (await client.receive_json())["success"]
-
-
-async def test_import_without_recorder_is_a_clear_error(hass: HomeAssistant, hass_ws_client) -> None:
-    await _setup(hass)
-    client = await hass_ws_client(hass)
-    await client.send_json({"id": 1, "type": "home_hubcasale/elettrodomestici/import_history", "key": "lavatrice", "energy_entity": "sensor.x", "days": 5})
-    res = await client.receive_json()
-    assert not res["success"] and "recorder" in res["error"]["message"].lower()
+    await hass.config_entries.async_unload(entry.entry_id)                 # allo spegnimento si salva: la base resta nel file
+    await hass.async_block_till_done()
+    assert hass_storage[STORAGE_KEY]["data"]["baseline"]["lavatrice"] == 43
 
 
 async def test_manufacturer_device_is_discovered_and_resolved(hass: HomeAssistant, hass_ws_client) -> None:
@@ -370,51 +326,15 @@ async def test_humidistat_turns_the_fan_on_and_off_and_appears_in_info(hass: Hom
     assert _ctl(entry).hum_cfg["bagno_verde"].hum["enabled"] is False
 
 
-# ---------------------------------------------------------------------- trasloco dall'integrazione elettrodomestici
-async def test_migration_from_elettrodomestici(hass: HomeAssistant, hass_storage) -> None:
-    """La voce elettrodomestici passa dentro Home Hubcasale: stessi entity_id, dispositivi (con area), impostazioni e dati."""
-    from homeassistant.components import persistent_notification
-    from homeassistant.helpers import area_registry as ar
-    from homeassistant.helpers import device_registry as dr
-
-    old_options = {"appliances": APPLIANCES, "price_kwh": 0.27, "price_entity": "", "notify_services": ["notify.casa"]}
-    old = MockConfigEntry(domain=OLD, title="Elettrodomestici", data={}, unique_id=OLD, options=old_options)
-    old.add_to_hass(hass)
-    oid = old.entry_id
-    dreg, ereg = dr.async_get(hass), er.async_get(hass)
-    bagno = ar.async_get(hass).async_create("Bagno Verde")
-    general = dreg.async_get_or_create(config_entry_id=oid, identifiers={(OLD, oid)}, name="Elettrodomestici")
-    lav = dreg.async_get_or_create(config_entry_id=oid, identifiers={(OLD, f"{oid}_lavatrice")}, name="Lavatrice", via_device_id=general.id)
-    dreg.async_update_device(lav.id, area_id=bagno.id)
-    old_ids = {}
-    for domain, rest in (("sensor", "lavatrice_stato"), ("sensor", "lavatrice_oggi_energia"), ("binary_sensor", "lavatrice_in_funzione"), ("button", "lavatrice_svuotata")):
-        ent = ereg.async_get_or_create(domain, OLD, f"{oid}_{rest}", config_entry=old, device_id=lav.id, suggested_object_id=rest)
-        old_ids[rest] = ent.entity_id
-    hass_storage[f"{OLD}.{oid}"] = {"version": 1, "key": f"{OLD}.{oid}", "data": {"maint": {"lavatrice": 7}}}
-
-    entry = await _setup(hass)
-    eid = entry.entry_id
-    assert old.disabled_by is not None
-    opts = entry.options["elettrodomestici"]
-    assert opts["appliances"] == APPLIANCES and opts["price_kwh"] == 0.27 and opts["notify_services"] == ["notify.casa"]
-    assert opts["migrated_from"] == oid
-    for rest, entity_id in old_ids.items():
-        ent = ereg.async_get(entity_id)
-        assert ent is not None, rest
-        assert (ent.platform, ent.config_entry_id, ent.unique_id, ent.disabled_by) == (DOMAIN, eid, f"{eid}_elettrodomestici_{rest}", None)
-        assert hass.states.get(entity_id) is not None, rest
-    moved = dreg.async_get(lav.id)
-    assert moved.identifiers == {(DOMAIN, f"{eid}_elettrodomestici_lavatrice")}
-    assert (moved.config_entry_id, moved.area_id) == (eid, bagno.id)
-    assert dreg.async_get(general.id).identifiers == {(DOMAIN, f"{eid}_elettrodomestici")}
-    assert er.async_entries_for_config_entry(ereg, oid) == []
-    assert _ctl(entry).maint["lavatrice"] == 7
-    notes = persistent_notification._async_get_or_create_notifications(hass)
-    assert "home_hubcasale_elettrodomestici_trasloco" in notes
-
-    await hass.config_entries.async_reload(eid)
+async def test_leftover_migrated_from_is_ignored(hass: HomeAssistant, hass_ws_client) -> None:
+    """Le opzioni salvate dopo il vecchio trasloco hanno ancora ``migrated_from``: non dà fastidio."""
+    entry = await _setup(hass, migrated_from="abc123")
+    assert set(_ctl(entry).machines) == {"lavatrice", "frigorifero"}
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "home_hubcasale/elettrodomestici/update", "price_kwh": 0.4})
+    assert (await client.receive_json())["success"]
     await hass.async_block_till_done()
-    assert ereg.async_get(old_ids["lavatrice_stato"]).unique_id == f"{eid}_elettrodomestici_lavatrice_stato"
+    assert _ctl(entry).price() == 0.4
 
 
 async def test_luci_and_elettrodomestici_together(hass: HomeAssistant) -> None:

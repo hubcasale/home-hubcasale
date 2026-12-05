@@ -32,23 +32,6 @@ L'integrazione **misura soltanto**: non accende e non spegne nulla.
 3. Nella pagina di Home Hubcasale usa **Aggiungi consumatore** per ognuno dei tuoi consumatori. Dalla stessa pagina li modifichi e li togli.
 4. Aggiungi la scheda **Consumi elettrici** alla dashboard e ricarica la pagina. Sul tablet con Fully Kiosk svuota la cache dopo ogni aggiornamento.
 
-### Arrivando da Consumi elettrici
-
-Prima fai un backup di Home Assistant. Poi accendi il modulo **Energia** lasciando installata la vecchia integrazione: alla prima accensione Home Hubcasale **trasloca** tutto da solo.
-
-- La vecchia voce viene disattivata, dopo aver salvato il registro dei consumi.
-- Passano a Home Hubcasale: le impostazioni (contatore, tariffa, bolletta, avvisi) e il registro dei consumi.
-- I consumatori diventano sotto-voci di Home Hubcasale con lo stesso id.
-- Le entità mantengono gli stessi `entity_id`. Quindi restano storico, statistiche, dashboard e la plancia Energia di Home Assistant.
-- I dispositivi mantengono gli stessi nomi e le stesse aree.
-- Servizi ed eventi mantengono gli stessi nomi: `consumi_elettrici.send_report` e `consumi_elettrici.import_history`, `consumi_elettrici_report` e `consumi_elettrici_sovraccarico`.
-
-Una notifica conferma il trasloco. Per finire:
-
-1. **riavvia Home Assistant**;
-2. elimina l'integrazione *Consumi elettrici*, che è disattivata e vuota;
-3. rimuovi *Consumi elettrici* da HACS.
-
 ## Opzioni
 
 Dalla pagina di Home Hubcasale, **Configura** (con il modulo Energia acceso le opzioni sono un menu):

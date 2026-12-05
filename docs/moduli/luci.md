@@ -18,23 +18,6 @@ Sostituisce un package YAML con un timer, tre automazioni e tre cursori per ogni
 
 Nel pannello *Home Hubcasale* accendi il modulo **Luci**, poi ricarica la pagina. Le luci si aggiungono dall'ingranaggio della scheda.
 
-### Arrivando da Timer luci (`luci-timer`)
-
-Prima fai un backup di Home Assistant. Poi accendi il modulo **Luci** lasciando installata la vecchia integrazione: alla prima accensione Home Hubcasale **trasloca** tutto da solo.
-
-- La vecchia voce *Timer luci* viene disattivata, dopo aver salvato i timer in corso.
-- Passano a Home Hubcasale: le luci con durate e sensori, l'interruttore generale, le statistiche e i timer in corso.
-- Le entità mantengono gli stessi `entity_id`, quindi storico, dashboard e automazioni restano come sono.
-- I dispositivi mantengono gli stessi nomi e le stesse aree.
-- I servizi `luci_timer.start/extend/hold/release` restano con lo stesso nome.
-
-Una notifica conferma il trasloco. Per finire:
-
-1. **riavvia Home Assistant**;
-2. elimina l'integrazione *Timer luci*, che è disattivata e vuota;
-3. rimuovi *Timer luci* da HACS;
-4. sul tablet svuota la cache di Fully Kiosk.
-
 Aggiungi alla dashboard una scheda manuale:
 
 ```yaml
@@ -101,4 +84,4 @@ Per le automazioni (le luci sono indicate con il loro `entity_id`). I nomi resta
 
 ## Sviluppo
 
-Il codice è in `custom_components/home_hubcasale/modules/luci/`: `engine.py` contiene il motore dei timer, `controller.py` segue le luci, `migrate.py` fa il trasloco. La scheda è in `src/cards/luci-timer/`. Le prove sono `tests/test_luci_engine.py`, `tests/ha/test_luci.py` e `test/luci-*.test.ts`. `dev/luci-timer.html` (dopo `npm run build:dev`) mostra la scheda con un Home Assistant simulato; aggiungi `?theme=dark` per il tema scuro.
+Il codice è in `custom_components/home_hubcasale/modules/luci/`: `engine.py` contiene il motore dei timer e `controller.py` segue le luci. La scheda è in `src/cards/luci-timer/`. Le prove sono `tests/test_luci_engine.py`, `tests/ha/test_luci.py` e `test/luci-*.test.ts`. `dev/luci-timer.html` (dopo `npm run build:dev`) mostra la scheda con un Home Assistant simulato; aggiungi `?theme=dark` per il tema scuro.

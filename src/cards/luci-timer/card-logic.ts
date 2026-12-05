@@ -208,7 +208,7 @@ export function cardFormValues(config: CardFormConfig): CardFormValues {
 
 /**
  * Scrive i valori del modulo dell'editor nella configurazione. Tocca solo le chiavi del modulo: tutte le altre restano
- * come sono (entry_id, le dimensioni scelte nella scheda «Layout», card_mod…). Quello che vale come il comportamento
+ * come sono (le dimensioni scelte nella scheda «Layout», card_mod…). Quello che vale come il comportamento
  * normale non si scrive, così la configurazione resta corta.
  */
 export function applyCardForm(config: CardFormConfig, v: Record<string, unknown>): CardFormConfig {

@@ -461,19 +461,6 @@
         "entity": "Price from an entity",
         "bands": "Price per band F1, F2, F3"
       }
-    },
-    "report_period": {
-      "options": {
-        "last_month": "Last month",
-        "month": "Current month"
-      }
-    },
-    "tile_color": {
-      "options": {
-        "rosso": "Red",
-        "arancio": "Orange",
-        "avorio": "Ivory"
-      }
     }
   }
 }

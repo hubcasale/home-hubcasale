@@ -163,17 +163,15 @@ test("pompa dei termosifoni: gira secondo i watt, e la scritta sopra il disegno"
   assert.equal(pumpWattsText(null), null);
 });
 
-test("minimaStatus: blocco della centralina, poi vecchio blocco del termostato", () => {
-  const c = (state: string) => minimaStatus({ below: 45, above: 47, state }, { threshold: null, waiting: false });
+test("minimaStatus: blocco della centralina", () => {
+  const c = (state: string) => minimaStatus({ below: 45, above: 47, state });
   assert.deepEqual(c("pompa libera (puffer b 53.0 °C)"), { text: "ferma sotto 45 °C", waiting: false });
   assert.deepEqual(c("pompa bloccata: puffer b 43.4 °C"), { text: "attende 47 °C", waiting: true });
   assert.deepEqual(c("pompa libera: caldaia in carica (puffer b 44.0 °C)"), { text: "caldaia in carica", waiting: false });
   assert.deepEqual(c("pompa bloccata: caldaia in sanitario da 3 min"), { text: "ferma: sanitario", waiting: true });
   assert.deepEqual(c("manuale: pompa bloccata"), { text: "bloccata a mano", waiting: true });
   assert.deepEqual(c("pompa libera: senza attesa del puffer (puffer b 30.0 °C)"), { text: "parte subito", waiting: false });
-  assert.deepEqual(minimaStatus({ below: 40.5, above: 42, state: null }, { threshold: null, waiting: false }), { text: "ferma sotto 40,5 °C", waiting: false });
+  assert.deepEqual(minimaStatus({ below: 40.5, above: 42, state: null }), { text: "ferma sotto 40,5 °C", waiting: false });
   const none = { below: null, above: null, state: null };
-  assert.deepEqual(minimaStatus(none, { threshold: null, waiting: false }), { text: "blocco spento", waiting: false });
-  assert.deepEqual(minimaStatus(none, { threshold: 45, waiting: true }), { text: "attende 45 °C", waiting: true });
-  assert.deepEqual(minimaStatus(none, { threshold: 45, waiting: false }), { text: "parte sopra 45 °C", waiting: false });
+  assert.deepEqual(minimaStatus(none), { text: "blocco spento", waiting: false });
 });

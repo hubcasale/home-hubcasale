@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { minimaStatus } from "../src/cards/impianto/plant-logic";
 
 const elenco = JSON.parse(readFileSync("test/fixtures/stati_consenso.json", "utf8")) as { esempi: Record<string, string> };
-const leggi = (state: string) => minimaStatus({ below: 45, above: 47, state }, { threshold: null, waiting: false });
+const leggi = (state: string) => minimaStatus({ below: 45, above: 47, state });
 
 const ATTESE: Record<string, { text: string; waiting: boolean }> = {
   libera: { text: "ferma sotto 45 °C", waiting: false },

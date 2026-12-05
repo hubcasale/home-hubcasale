@@ -45,9 +45,7 @@ export class LuciTimerCardEditor extends LitElement {
   private async _load(): Promise<void> {
     this._loading = true;
     try {
-      const msg: Record<string, unknown> = { type: "home_hubcasale/luci/info" };
-      if (typeof this._config.entry_id === "string" && this._config.entry_id) msg.entry_id = this._config.entry_id;
-      this._info = await this.hass.callWS<LuciInfo>(msg);
+      this._info = await this.hass.callWS<LuciInfo>({ type: "home_hubcasale/luci/info" });
     } catch {
       this._failed = true;
     } finally {

@@ -2,10 +2,9 @@ import { ENTITY_KEYS, defaultSettings } from "./types";
 import type { EntityKey, Settings } from "./types";
 
 /**
- * Configurazione della scheda (YAML o editor visuale). Ha la stessa forma delle vecchie preferenze:
+ * Configurazione della scheda (YAML o editor visuale):
  *   type, title, tablet, fill_height, pressure_altitude, entities: {temperature: ..., ...}, map: {enabled, zoom}, forecast: {enabled}
- * Se `entities` c'e', la configurazione della scheda e' l'unica usata. Senza `entities` (schede create prima dell'editor)
- * si usano le preferenze salvate dal modulo Meteo di Home Hubcasale, con eventuali valori della scheda sopra.
+ * E' l'unica fonte delle impostazioni. Senza `entities` la scheda e' vuota (i blocchi senza sensore restano nascosti).
  */
 export interface CardConfig {
   type?: string;
@@ -40,21 +39,11 @@ export function normalize(s: Partial<Settings> | null | undefined): Settings {
   };
 }
 
-/** Impostazioni effettive: la configurazione della scheda, oppure (senza `entities`) le preferenze salvate con i valori della scheda sopra. */
-export function resolveSettings(config: CardConfig | null | undefined, legacy: Partial<Settings> | null | undefined): Settings {
+/** Impostazioni effettive: la configurazione della scheda, portata alla forma completa. */
+export function resolveSettings(config: CardConfig | null | undefined): Settings {
   const c: CardConfig = config ?? {};
-  if (c.entities && typeof c.entities === "object") {
-    return normalize({ title: c.title, tablet: c.tablet, pressure_altitude: c.pressure_altitude, entities: c.entities as Settings["entities"], map: c.map as Settings["map"], forecast: c.forecast as Settings["forecast"] });
-  }
-  const base = normalize(legacy);
-  return normalize({
-    ...base,
-    ...(typeof c.title === "string" ? { title: c.title } : {}),
-    ...(c.tablet !== undefined ? { tablet: c.tablet === true } : {}),
-    ...(c.pressure_altitude !== undefined ? { pressure_altitude: c.pressure_altitude } : {}),
-    ...(c.map ? { map: { ...base.map, ...c.map } as Settings["map"] } : {}),
-    ...(c.forecast ? { forecast: { ...base.forecast, ...c.forecast } as Settings["forecast"] } : {}),
-  });
+  const entities = c.entities && typeof c.entities === "object" ? (c.entities as Settings["entities"]) : undefined;
+  return normalize({ title: c.title, tablet: c.tablet, pressure_altitude: c.pressure_altitude, entities, map: c.map as Settings["map"], forecast: c.forecast as Settings["forecast"] });
 }
 
 /** Nella vista a sezioni, la scheda Layout salva `grid_options` nella configurazione: con un numero di righe fisso la scheda segue l'altezza della griglia. */

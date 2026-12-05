@@ -31,7 +31,6 @@ export interface LightInfo extends LightCfg {
 }
 
 export interface LuciInfo {
-  entry_id: string;
   title: string;
   enabled: boolean;
   lights: LightInfo[];

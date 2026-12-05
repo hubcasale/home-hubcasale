@@ -59,7 +59,7 @@ export class ElettroStatsDialog extends LitElement {
 
   private async _load(): Promise<void> {
     try {
-      const all = await this.hass.callWS<Record<string, Stats>>({ type: "home_hubcasale/elettrodomestici/stats", entry_id: this.info.entry_id, key: this.openKey });
+      const all = await this.hass.callWS<Record<string, Stats>>({ type: "home_hubcasale/elettrodomestici/stats", key: this.openKey });
       this._stats = all[this.openKey] ?? null;
       this._error = "";
     } catch (err) {
@@ -68,7 +68,7 @@ export class ElettroStatsDialog extends LitElement {
   }
 
   private async _maintDone(): Promise<void> {
-    await this.hass.callWS({ type: "home_hubcasale/elettrodomestici/action", entry_id: this.info.entry_id, key: this.openKey, action: "reset_maintenance" });
+    await this.hass.callWS({ type: "home_hubcasale/elettrodomestici/action", key: this.openKey, action: "reset_maintenance" });
     await this._load();
   }
 

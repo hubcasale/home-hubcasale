@@ -2,8 +2,8 @@ import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
 import {
-  TYPES, TYPE_ICON, TYPE_LABEL, appliancesError, energySensors, extraSensors, vacuumEntities, fmt, formatDuration, friendlyName, newAppliance, notifyServices,
-  powerSensors, priceSensors, counters, statusSensors, guessOldPackage, humiditySensors, fanEntities, lightEntities, temperatureSensors,
+  TYPES, TYPE_ICON, TYPE_LABEL, appliancesError, energySensors, extraSensors, vacuumEntities, formatDuration, friendlyName, newAppliance, notifyServices,
+  powerSensors, priceSensors, humiditySensors, fanEntities, lightEntities, temperatureSensors,
 } from "./card-logic";
 import type { ApplianceCfg, ApplianceType, ElettroInfo, HomeAssistant, HumCfg } from "./types";
 
@@ -45,7 +45,6 @@ export class ElettroPrefsPanel extends LitElement {
   @state() private _extra = "";
   @state() private _svc = "";
   @state() private _advanced = "";
-  @state() private _imp: Record<string, { energy: string; counter: string; status: string; days: string; price: string; busy: boolean; msg: string; err: boolean }> = {};
   @state() private _busy = false;
   @state() private _error = "";
   @state() private _okMsg = "";
@@ -148,7 +147,7 @@ export class ElettroPrefsPanel extends LitElement {
     this._error = "";
     try {
       await this.hass.callWS({
-        type: "home_hubcasale/elettrodomestici/update", entry_id: this.info.entry_id, appliances: this._list, price_kwh: price,
+        type: "home_hubcasale/elettrodomestici/update", appliances: this._list, price_kwh: price,
         price_entity: this._priceEntity.trim(), notify_services: this._notify,
       });
       this._okMsg = "Preferenze salvate.";
@@ -159,78 +158,6 @@ export class ElettroPrefsPanel extends LitElement {
     } finally {
       this._busy = false;
     }
-  }
-
-  private _impState(a: ApplianceCfg) {
-    if (!this._imp[a.id]) {
-      const g = guessOldPackage(this.hass.states, a.type);
-      this._imp[a.id] = { energy: a.energy_entity ?? "", counter: g.counter, status: g.status, days: "730", price: "", busy: false, msg: "", err: false };
-    }
-    return this._imp[a.id];
-  }
-  private _setImp(id: string, p: Partial<{ energy: string; counter: string; status: string; days: string; price: string; busy: boolean; msg: string; err: boolean }>): void {
-    this._imp = { ...this._imp, [id]: { ...this._imp[id], ...p } };
-  }
-
-  /** Porta nelle statistiche il passato di un vecchio pacchetto (si può fare solo per un elettrodomestico già salvato). */
-  private async _import(a: ApplianceCfg): Promise<void> {
-    const s = this._impState(a);
-    const days = Number(s.days.replace(",", "."));
-    const price = s.price.trim() ? Number(s.price.replace(",", ".")) : undefined;
-    if (!Number.isFinite(days) || days < 1 || days > 3650 || (price !== undefined && (!Number.isFinite(price) || price < 0 || price > 10))) {
-      this._setImp(a.id, { msg: "Controlla i giorni (1-3650) e il prezzo.", err: true });
-      return;
-    }
-    this._setImp(a.id, { busy: true, msg: "", err: false });
-    try {
-      const r = await this.hass.callWS<{ days_written: number; energy_days: number; kwh: number; cycles: number; baseline: number | null; runtime_days: number; skipped_days?: number }>({
-        type: "home_hubcasale/elettrodomestici/import_history", entry_id: this.info.entry_id, key: a.id, days,
-        ...(s.energy.trim() ? { energy_entity: s.energy.trim() } : {}), ...(s.counter.trim() ? { counter_entity: s.counter.trim() } : {}),
-        ...(s.status.trim() ? { status_entity: s.status.trim() } : {}), ...(price !== undefined ? { price } : {}),
-      });
-      const parts = [`${r.days_written} giorni importati`];
-      if (r.energy_days) parts.push(`${fmt(r.kwh, 1)} kWh`);
-      if (r.cycles || r.baseline) parts.push(`${fmt(r.cycles + (r.baseline ?? 0))} cicli (${fmt(r.baseline ?? 0)} precedenti al recorder, solo nel totale)`);
-      if (r.runtime_days) parts.push(`funzionamento di ${r.runtime_days} giorni`);
-      if (r.skipped_days) parts.push(`${r.skipped_days} giorni scartati (valori impossibili del contatore)`);
-      this._setImp(a.id, { busy: false, msg: `${parts.join(" · ")}.`, err: false });
-      this.dispatchEvent(new CustomEvent("saved"));
-    } catch (e) {
-      const m = e instanceof Error ? e.message : (e as { message?: string })?.message ?? String(e);
-      this._setImp(a.id, { busy: false, msg: `Importazione non riuscita: ${m}`, err: true });
-    }
-  }
-
-  private _importBox(a: ApplianceCfg) {
-    const s = this._impState(a);
-    const saved = this.info.appliances.some((x) => x.id === a.id);
-    return html`
-      <button class="adv" aria-expanded=${this._advanced === `imp-${a.id}` ? "true" : "false"} @click=${() => (this._advanced = this._advanced === `imp-${a.id}` ? "" : `imp-${a.id}`)}>${this._advanced === `imp-${a.id}` ? "▾" : "▸"} Importa lo storico del vecchio pacchetto</button>
-      ${this._advanced === `imp-${a.id}`
-        ? html`<div class="impbox">
-            ${saved ? nothing : html`<div class="hint">Salva prima le preferenze: l'importazione si fa su un elettrodomestico già salvato.</div>`}
-            <label class="f">Contatore di energia della presa (kWh)
-              <input class="txt" list=${`dl-ie-${a.id}`} placeholder="sensor.…_energia" .value=${s.energy} @input=${(e: Event) => this._setImp(a.id, { energy: (e.target as HTMLInputElement).value })} />
-              <datalist id=${`dl-ie-${a.id}`}>${energySensors(this.hass.states).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist>
-              <span class="hint">È quello che usava il vecchio pacchetto: le sue statistiche a lungo termine danno l'energia giorno per giorno, anche di anni fa.</span></label>
-            <label class="f">Contatore dei cicli (facoltativo)
-              <input class="txt" list=${`dl-ic-${a.id}`} placeholder="counter.cicli_…" .value=${s.counter} @input=${(e: Event) => this._setImp(a.id, { counter: (e.target as HTMLInputElement).value })} />
-              <datalist id=${`dl-ic-${a.id}`}>${counters(this.hass.states).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist>
-              <span class="hint">I cicli per giorno si ricostruiscono per quanto il recorder conserva; il resto entra nel totale. Vale anche come punto di partenza della manutenzione.</span></label>
-            <label class="f">Sensore di stato on/off (facoltativo)
-              <input class="txt" list=${`dl-is-${a.id}`} placeholder="binary_sensor.washing_machine_status" .value=${s.status} @input=${(e: Event) => this._setImp(a.id, { status: (e.target as HTMLInputElement).value })} />
-              <datalist id=${`dl-is-${a.id}`}>${statusSensors(this.hass.states).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist>
-              <span class="hint">Per le ore di funzionamento, sempre per quanto conserva il recorder.</span></label>
-            <div class="two">
-              <label class="f">Quanti giorni indietro<span class="numrow"><input class="num" inputmode="numeric" .value=${s.days} @input=${(e: Event) => this._setImp(a.id, { days: (e.target as HTMLInputElement).value })} /><span class="u">giorni</span></span></label>
-              <label class="f">Prezzo per il costo (€/kWh)<span class="numrow"><input class="num" inputmode="decimal" placeholder=${this._price} .value=${s.price} @input=${(e: Event) => this._setImp(a.id, { price: (e.target as HTMLInputElement).value })} /></span>
-                <span class="hint">Vuoto = il prezzo attuale. Il vecchio pacchetto non salvava il costo: si ricalcola.</span></label>
-            </div>
-            <div class="hint">I giorni già misurati da questo modulo non vengono toccati. Si può ripetere senza doppioni.</div>
-            <button class="btn primary" ?disabled=${!saved || s.busy || (!s.energy.trim() && !s.counter.trim() && !s.status.trim())} @click=${() => void this._import(a)}>${s.busy ? "Importo…" : "Importa lo storico"}</button>
-            ${s.msg ? html`<div class=${s.err ? "err" : "ok"}>${s.msg}</div>` : nothing}
-          </div>`
-        : nothing}`;
   }
 
   private _num(a: ApplianceCfg, key: NumKey, label: string, unit: string, hint: string) {
@@ -378,7 +305,6 @@ export class ElettroPrefsPanel extends LitElement {
           ? html`<div class="two">${ADVANCED.filter((x) => x.key !== "heat_w" || d.phases.length > 1).map((x) => this._num(a, x.key, x.label, x.unit, x.hint))}</div>
               <button class="btn" @click=${() => this._reset(a)}>Ripristina i valori predefiniti</button>`
           : nothing}
-        ${this._importBox(a)}
         <button class="btn del" @click=${() => this._remove(a.id)}>Togli dall'elenco</button>
       </div>`;
   }
@@ -509,8 +435,6 @@ export class ElettroPrefsPanel extends LitElement {
       .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
       .type { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: inherit; font-size: 0.92rem; cursor: pointer; }
       .type.on { background: var(--primary-color, #03a9f4); color: #fff; border-color: transparent; }
-      .impbox { padding: 0 12px 12px; border-radius: 12px; background: var(--secondary-background-color, #f2f2f2); margin-bottom: 6px; }
-      .impbox .btn { margin-top: 12px; min-height: 44px; }
       .addbox { margin-top: 10px; padding: 4px 14px 14px; border-radius: 12px; background: var(--secondary-background-color, #f2f2f2); }
       .addbox .btn { margin-top: 12px; min-height: 44px; }
       ha-icon { --mdc-icon-size: 22px; }

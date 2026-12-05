@@ -1,7 +1,7 @@
 """Entità del modulo Luci: stato, scadenza, durata, timer attivo e «tieni accesa» per ogni luce, più due generali.
 
 Sono le stesse di luci-timer. Gli unique_id sono ``<voce>_luci_<chiave luce>_<suffisso>`` e
-``<voce>_luci_<generale>``; gli entity_id restano quelli di prima (il trasloco sposta le voci del registro).
+``<voce>_luci_<generale>``; gli entity_id restano quelli di prima.
 """
 from __future__ import annotations
 

@@ -327,12 +327,10 @@ export interface MinimaStatus {
 
 /**
  * Riga del riquadro «Minima». Dal 3/12/2026 il blocco del puffer lo fa la centralina (soglie «blocco sotto» e «libera sopra»,
- * stato del consenso in parole): se ci sono le sue entità vale quello. Altrimenti il vecchio blocco del termostato di
- * Home Assistant (soglia e attesa negli attributi del sensore della modalità).
+ * stato del consenso in parole). Senza le sue entità non c'è nessun blocco.
  */
 export function minimaStatus(
   central: { below: number | null; above: number | null; state: string | null },
-  thermo: { threshold: number | null; waiting: boolean },
 ): MinimaStatus {
   const f = (v: number) => `${v}`.replace(".", ",");
   if (central.below !== null) {
@@ -349,8 +347,5 @@ export function minimaStatus(
     if (st.includes("caldaia in carica")) return { text: "caldaia in carica", waiting: false };
     return { text: `ferma sotto ${f(central.below)} °C`, waiting: false };
   }
-  if (thermo.threshold === null) return { text: "blocco spento", waiting: false };
-  return thermo.waiting
-    ? { text: `attende ${f(thermo.threshold)} °C`, waiting: true }
-    : { text: `parte sopra ${f(thermo.threshold)} °C`, waiting: false };
+  return { text: "blocco spento", waiting: false };
 }

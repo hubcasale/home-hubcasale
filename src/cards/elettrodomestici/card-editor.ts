@@ -7,7 +7,6 @@ import type { ElettroInfo, HomeAssistant } from "./types";
 interface CardConfig {
   type: string;
   title?: string;
-  entry_id?: string;
   appliances?: string[];
   columns?: number;
   header?: boolean;
@@ -41,9 +40,7 @@ export class ElettrodomesticiCardEditor extends LitElement {
   private async _load(): Promise<void> {
     this._loading = true;
     try {
-      const msg: Record<string, unknown> = { type: "home_hubcasale/elettrodomestici/info" };
-      if (this._config.entry_id) msg.entry_id = this._config.entry_id;
-      this._info = await this.hass.callWS<ElettroInfo>(msg);
+      this._info = await this.hass.callWS<ElettroInfo>({ type: "home_hubcasale/elettrodomestici/info" });
       this._error = "";
     } catch (err) {
       const m = err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err);

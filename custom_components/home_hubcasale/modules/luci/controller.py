@@ -194,7 +194,7 @@ class LuciController:
             else:
                 self._call("homeassistant", "turn_on", {"entity_id": entity})
                 ok = True
-        elif action in ("hold", "cancel"):
+        elif action == "hold":
             ok = timer.hold()
         elif action == "release":
             ok = timer.release(now, self.master)
@@ -275,7 +275,6 @@ class LuciController:
     def info(self) -> dict[str, Any]:
         now = dt_util.now()
         return {
-            "entry_id": self.entry_id,
             "title": TITLE,
             "enabled": self.master,
             "lights": [

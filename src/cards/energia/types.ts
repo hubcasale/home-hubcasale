@@ -70,14 +70,11 @@ export interface BillInfo {
 }
 
 export interface ConsumiInfo {
-  entry_id: string;
   version: string;
   now: string;
   tariff: { mode: string; band: number; price: number; full_price: number };
   /** potenza di contratto valida adesso (in F3 può essere più alta) */
   contract_kw: number;
-  contract_base_kw?: number;
-  contract_f3_kw?: number;
   available_kw: number;
   overload: number;
   bill: BillInfo;
@@ -96,7 +93,6 @@ export interface ConsumiStats {
 export interface CardConfig {
   type: string;
   title?: string;
-  entry_id?: string;
   /** false = senza intestazione (titolo, prezzo e fascia) */
   header?: boolean;
   /** scheda aperta all'inizio */

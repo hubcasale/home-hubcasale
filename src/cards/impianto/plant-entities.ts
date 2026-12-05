@@ -99,7 +99,7 @@ export interface PlantEntities {
   /** energia di oggi del solare e dei termosifoni (kWh): si vedono al posto di 0 kW quando sono fermi */
   solar_energy_today: string;
   heating_energy_today: string;
-  /** il termostato del riscaldamento (modalita', con soglia e attesa del puffer) e il suo "sta scaldando" */
+  /** il termostato del riscaldamento (modalita', attesa del puffer) e il suo "sta scaldando" */
   thermo_mode: string;
   heat_call: string;
   /** potenza elettrica (W) assorbita dalla pompa dei termosifoni: scritta sopra il suo disegno, e dice se gira davvero */

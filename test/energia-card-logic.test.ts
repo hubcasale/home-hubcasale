@@ -15,7 +15,7 @@ function consumer(key: string, name: string, k: number, over: Partial<ConsumerIn
 }
 function info(over: Partial<ConsumiInfo> = {}): ConsumiInfo {
   return {
-    entry_id: "e", version: "0.1.0", now: "2026-11-22T10:00:00+01:00", tariff: { mode: "fixed", band: 3, price: 0.099, full_price: 0.19 }, contract_kw: 6, available_kw: 6.6,
+    version: "0.1.0", now: "2026-11-22T10:00:00+01:00", tariff: { mode: "fixed", band: 3, price: 0.099, full_price: 0.19 }, contract_kw: 6, available_kw: 6.6,
     overload: 0, bill: { enabled: false }, peak: { w: 5000, at: "09:12" },
     meter: { key: METER, name: "Contatore", icon: "mdi:meter-electric", power_entities: ["sensor.linea_power"], energy_entities: [], power: 3000, periods: amounts(10), bands: {} },
     unmonitored: { key: UNMONITORED, power: 500, periods: amounts(3) },

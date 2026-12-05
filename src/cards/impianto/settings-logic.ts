@@ -19,8 +19,6 @@ export interface FieldDef {
   label: string;
   hint?: string;
   help?: HelpDef;
-  /** se questa entità esiste, la riga sparisce: la sostituisce un'altra (es. il set acqua con lo schema 03 della caldaia) */
-  replacedBy?: string;
 }
 
 /** Gruppi in cui la finestra raccoglie i blocchi, nell'ordine in cui compaiono. */
@@ -75,18 +73,6 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
           "Il «setpoint puffer» della Polygon con lo schema 03: la temperatura a cui la caldaia porta il CLESS, letta dalle sue sonde PUF.H (b) e PUF.L (c). Va in ECO STOP quando PUF.L arriva al set; riparte quando PUF.H scende al set meno il delta del puffer (PRT 87) o PUF.L scende alla pedesoglia (PRT 88), regolabili in «Parametri dell'installatore».",
           "Più alto: più calore accumulato a ogni accensione e pause più lunghe, ma acqua più calda di quanto servano i termosifoni. Più basso: la caldaia si ferma e riparte prima.",
           "60–65 °C.",
-        ),
-      },
-      {
-        kind: "climate",
-        entity: "climate.casale_acqua",
-        replacedBy: "number.garage_casale_setpoint_puffer",
-        label: "Temperatura dell'acqua della caldaia",
-        hint: "Target dell'acqua della caldaia: si ferma in ECO STOP a target + 5 °C e riparte da sola a target − isteresi (l'isteresi si imposta sulla caldaia).",
-        help: H(
-          "Il target dell'acqua della Polygon. In ECO STOP la caldaia si ferma quando l'acqua arriva a circa 5 °C sopra il target e riparte da sola quando scende a target meno l'isteresi, che si imposta sulla caldaia.",
-          "Per scaldare di più l'accumulo a ogni accensione (target più alto) o per accendere meno spesso. Le ripartenze con l'accumulo caldo le governa il blocco «Gestione dall'accumulo».",
-          "60 °C con isteresi 20 °C: riparte da sola a circa 40 °C.",
         ),
       },
       {
@@ -441,7 +427,6 @@ export function buildSettingsView(states: Record<string, StateLike | undefined>,
     for (const f of sec.fields) {
       const st = states[f.entity];
       if (!st) continue;
-      if (f.replacedBy && states[f.replacedBy]) continue;
       const unavailable = st.state === "unavailable" || st.state === "unknown";
       const isClimate = f.kind === "climate";
       let value: number | null = null;
@@ -584,7 +569,7 @@ export function sectionSummaryText(sec: Pick<SectionView, "id" | "master">, rows
   if (sec.master?.unavailable) return "Non disponibile";
   switch (sec.id) {
     case "caldaia":
-      return `${g("number.garage_casale_setpoint_puffer") ? `Set puffer ${italianValue(g("number.garage_casale_setpoint_puffer"))}` : `Acqua ${italianValue(g("climate.casale_acqua"))}`} · set boiler ${italianValue(g("number.casale_setpoint_boiler"))}${g("select.garage_casale_stagione")?.choice ? ` · ${choiceLabel(g("select.garage_casale_stagione"))}` : ""}`;
+      return `Set puffer ${italianValue(g("number.garage_casale_setpoint_puffer"))} · set boiler ${italianValue(g("number.casale_setpoint_boiler"))}${g("select.garage_casale_stagione")?.choice ? ` · ${choiceLabel(g("select.garage_casale_stagione"))}` : ""}`;
     case "accumulo":
       return sec.master?.on
         ? `Attiva: non riparte da ${italianValue(g("input_number.caldaia_accumulo_t_spegni"))}, riaccende sotto ${italianValue(g("input_number.caldaia_accumulo_t_accendi"))}`

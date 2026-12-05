@@ -5,9 +5,9 @@ import { clampStep, externalPumpBlock, externalPumpBlockText, fmtTemp, validateS
 import { HELP } from "./help";
 import type { HomeAssistant, TermoInfo, TermoSettings } from "./types";
 
-type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "puffer_min_temp" | "puffer_hysteresis" | "boiler_charging_temp";
-type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "puffer_gate";
-type BoilerKey = "boiler_program_switch" | "boiler_climate" | "puffer_sensor" | "boiler_water_sensor" | "boiler_state_sensor" | "pump_block_entity";
+type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes";
+type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer";
+type BoilerKey = "boiler_program_switch" | "boiler_climate" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
 
 interface NumField { key: NumKey; label: string; unit: string; min: number; max: number; step: number }
@@ -19,9 +19,6 @@ const NUMS: Record<NumKey, NumField> = {
   default_target: { key: "default_target", label: "Obiettivo predefinito", unit: "°C", min: 5, max: 35, step: 0.5 },
   timer_max_hours: { key: "timer_max_hours", label: "Durata massima del timer", unit: "h", min: 1, max: 24, step: 1 },
   away_minutes: { key: "away_minutes", label: "Minuti di casa vuota prima di abbassare", unit: "min", min: 0, max: 1440, step: 5 },
-  puffer_min_temp: { key: "puffer_min_temp", label: "Temperatura minima del puffer", unit: "°C", min: 20, max: 70, step: 0.5 },
-  puffer_hysteresis: { key: "puffer_hysteresis", label: "Isteresi", unit: "°C", min: 0.5, max: 10, step: 0.5 },
-  boiler_charging_temp: { key: "boiler_charging_temp", label: "Caldaia in carica da", unit: "°C", min: 30, max: 90, step: 0.5 },
 };
 
 interface Block {
@@ -193,7 +190,6 @@ export class TermostatoSettingsDialog extends LitElement {
       case "notify": return !s.notify_enabled || !s.notify_service ? "Nessun annuncio" : s.notify_targets.length ? `${s.notify_targets.length} altoparlanti` : s.notify_service;
       case "boiler": return s.boiler_program_pause ? "Sospeso durante il timer" : "Non gestito";
       case "puffer": {
-        if (s.puffer_gate) return `Parte sopra ${fmtTemp(s.puffer_min_temp)} °C`;
         const ext = externalPumpBlock(this.hass.states, s.pump_block_entity);
         if (!ext) return "Non gestito";
         if (!ext.waitOn) return "Dalla centralina: parte subito";
@@ -230,19 +226,13 @@ export class TermostatoSettingsDialog extends LitElement {
       case "boiler":
         return html`${this._boolRow("boiler_program_pause", "Sospendi il programma col timer")}${this._boilerRow("boiler_program_switch", "Interruttore del programma", "switch", true)}${this._boilerRow("boiler_climate", "Caldaia da accendere", "climate", false)}${this._boolRow("boiler_stop_after_timer", "A fine timer spegni la caldaia")}`;
       case "puffer": {
-        // blocco spento e pompa fermata da un altro dispositivo: le soglie di qui non valgono, si mostrano le sue
-        const ext = this._s.puffer_gate ? null : externalPumpBlock(this.hass.states, this._s.pump_block_entity);
-        return html`${this._boolRow("puffer_gate", "Parte solo col puffer caldo")}
-          ${ext
+        // il blocco col puffer freddo lo fa la centralina: qui si vedono le sue soglie e il suo interruttore
+        const ext = externalPumpBlock(this.hass.states, this._s.pump_block_entity);
+        return html`${ext
             ? html`${ext.waitEntity ? this._waitRow(ext.waitEntity, ext.waitOn) : nothing}
                 <div class="note">${externalPumpBlockText(ext)}${ext.origin && ext.waitOn ? html`<div class="orig">${ext.origin}</div>` : nothing}</div>`
-            : html`${this._boilerRow("puffer_sensor", "Sonda del puffer", "sensor", true, "serve se il blocco è acceso")}${this._numRow("puffer_min_temp")}${this._numRow("puffer_hysteresis")}`}
-          ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}
-          ${this._boilerRow("boiler_water_sensor", "Sonda acqua caldaia", "sensor", false)}${this._numRow("boiler_charging_temp")}${this._boilerRow("boiler_state_sensor", "Stato della caldaia", "sensor", false)}
-          <div class="row col">
-            <div class="t"><span class="lab">Stato «in lavoro»</span>${this._helpBtn("boiler_working_state")}</div>
-            <input class="txt" .value=${this._s.boiler_working_state} placeholder="LAVORO" @change=${(e: Event) => this._set("boiler_working_state", (e.target as HTMLInputElement).value.trim())} />
-          </div>`;
+            : html`<div class="note">Nessun blocco: la pompa dei radiatori segue il termostato.</div>`}
+          ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}`;
       }
       default:
         return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["sensor"], false)}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;

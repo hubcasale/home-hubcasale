@@ -32,7 +32,7 @@ def _module(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     return None
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/info", vol.Optional("entry_id"): str})
+@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/info"})
 @callback
 def ws_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     if (module := _module(hass, connection, msg)) is None:
@@ -46,7 +46,7 @@ def ws_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{PREFIX}/update", vol.Optional("entry_id"): str, vol.Optional("enabled"): bool, vol.Optional("lights"): list}
+    {vol.Required("type"): f"{PREFIX}/update", vol.Optional("enabled"): bool, vol.Optional("lights"): list}
 )
 @websocket_api.require_admin
 @callback
@@ -60,9 +60,8 @@ def ws_update(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{PREFIX}/action",
-        vol.Optional("entry_id"): str,
         vol.Required("entity"): str,
-        vol.Required("action"): vol.In(["extend", "hold", "release", "start", "off_now", "on", "cancel"]),
+        vol.Required("action"): vol.In(["extend", "hold", "release", "start", "off_now", "on"]),
         vol.Optional("minutes", default=5): vol.All(int, vol.Range(min=1, max=MAX_MINUTES)),
     }
 )
@@ -73,7 +72,7 @@ def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     connection.send_result(msg["id"], {"ok": module.controller.action(msg["entity"], msg["action"], msg.get("minutes"))})
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/stats", vol.Optional("entry_id"): str})
+@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/stats"})
 @callback
 def ws_stats(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     if (module := _module(hass, connection, msg)) is None:

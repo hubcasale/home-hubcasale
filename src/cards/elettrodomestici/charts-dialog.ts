@@ -114,7 +114,7 @@ export class ElettroChartsDialog extends LitElement {
     this._loading = true;
     try {
       if (this._tab === "consumi") {
-        const all = await this.hass.callWS<Record<string, Stats>>({ type: "home_hubcasale/elettrodomestici/stats", entry_id: this.info.entry_id, key: app.key });
+        const all = await this.hass.callWS<Record<string, Stats>>({ type: "home_hubcasale/elettrodomestici/stats", key: app.key });
         if (seq !== this._seq) return;
         this._stats = all[app.key] ?? null;
       } else {

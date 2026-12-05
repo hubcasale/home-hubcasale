@@ -76,9 +76,6 @@ class ModeSensor(TermoEntity, SensorEntity):
             "prossimo_evento": None if nxt is None else nxt[1].isoformat(),
             "assenza_attiva": c.away_applied,
             "puffer_in_attesa": c.gate_waiting,
-            "puffer_temperatura": c.puffer_value(),
-            "puffer_soglia": c.settings.puffer_min_temp if c.settings.puffer_gate else None,
-            "caldaia_in_carica": c.boiler_is_charging() if c.settings.puffer_gate else None,
             "pompa_bloccata": c.pump_blocked() if c.settings.pump_block_entity else None,
             "ultima_azione": c.last_action,
         }

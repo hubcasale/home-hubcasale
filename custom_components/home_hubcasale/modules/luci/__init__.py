@@ -5,8 +5,6 @@
 - entità di sensor/number/switch come in luci-timer, con gli stessi entity_id;
 - servizi ``luci_timer.start/extend/hold/release`` con i nomi di sempre (usati dalle automazioni);
 - comandi ``home_hubcasale/luci/...`` per la scheda ``luci-timer-card``.
-
-Alla prima accensione, se c'è la vecchia voce ``luci_timer``, la trasloca (vedi ``migrate.py``).
 """
 from __future__ import annotations
 
@@ -15,7 +13,6 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.components import persistent_notification
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv
@@ -41,11 +38,8 @@ from .entities import (
     light_identifier,
     unique_id,
 )
-from ..migration import async_migrate
-from .migrate import MIGRATION
 
 _LOGGER = logging.getLogger(__name__)
-NOTIFICATION_ID = "home_hubcasale_luci_trasloco"
 _MINUTES = vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_MINUTES))
 
 
@@ -54,21 +48,6 @@ class LuciModule(Module):
     controller: LuciController
 
     async def async_setup(self) -> None:
-        moved = await async_migrate(self.hass, self.entry, self.options, MIGRATION)
-        if moved is not None:
-            new_options, result = moved
-            self.set_options(new_options)
-            lights = len(new_options.get(CONF_LIGHTS) or [])
-            persistent_notification.async_create(
-                self.hass,
-                f"Timer luci è passato dentro Home Hubcasale: {lights} luci, {result.entities} entità e "
-                f"{result.devices} dispositivi, con gli stessi nomi, aree e storico.\n\n"
-                "Per finire: **riavvia Home Assistant**, poi elimina l'integrazione *Timer luci* "
-                "(è disattivata e vuota) e rimuovila da HACS.",
-                title="Home Hubcasale: Timer luci traslocato",
-                notification_id=NOTIFICATION_ID,
-            )
-
         self.controller = LuciController(self.hass, self.entry.entry_id, lambda: self.options, self._save_options)
         await self.controller.async_start()
         general = dr.async_get(self.hass).async_get_or_create(

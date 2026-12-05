@@ -6,14 +6,11 @@ in più umidostati (ventola del bagno) e robot aspirapolvere. Arriva dall'integr
 - entità come prima, con gli stessi entity_id;
 - eventi con i nomi di sempre (``elettrodomestici_ciclo_terminato``, ``_avviso``, ``_umidostato``);
 - comandi ``home_hubcasale/elettrodomestici/...`` per la scheda ``elettrodomestici-card``.
-
-Alla prima accensione, se c'è la vecchia voce ``elettrodomestici``, la trasloca (vedi ``modules/migration.py``).
 """
 from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components import persistent_notification
 from homeassistant.const import Platform
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
@@ -22,14 +19,10 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from ...const import DOMAIN
 from .. import Module
-from ..migration import async_migrate
 from . import engine as eng
 from .const import APPLIANCE_ENTITIES, CONF_APPLIANCES, CONF_NOTIFY, CONF_PRICE, CONF_PRICE_ENTITY, DEFAULT_PRICE, KEY, TITLE
 from .controller import ElettroController, signature
 from .entities import appliance_identifier, binary_sensors, buttons, general_identifier, sensors, unique_id
-from .migrate import MIGRATION
-
-NOTIFICATION_ID = "home_hubcasale_elettrodomestici_trasloco"
 
 
 class ElettrodomesticiModule(Module):
@@ -37,21 +30,6 @@ class ElettrodomesticiModule(Module):
     controller: ElettroController
 
     async def async_setup(self) -> None:
-        moved = await async_migrate(self.hass, self.entry, self.options, MIGRATION)
-        if moved is not None:
-            new_options, result = moved
-            self.set_options(new_options)
-            count = len(eng.parse_appliances(new_options.get(CONF_APPLIANCES)))
-            persistent_notification.async_create(
-                self.hass,
-                f"Elettrodomestici è passato dentro Home Hubcasale: {count} voci (elettrodomestici, umidostati, robot), "
-                f"{result.entities} entità e {result.devices} dispositivi, con gli stessi nomi, aree e storico.\n\n"
-                "Per finire: **riavvia Home Assistant**, poi elimina l'integrazione *Elettrodomestici* "
-                "(è disattivata e vuota) e rimuovila da HACS.",
-                title="Home Hubcasale: Elettrodomestici traslocato",
-                notification_id=NOTIFICATION_ID,
-            )
-
         self.controller = ElettroController(self.hass, self.entry.entry_id, lambda: self.options, self._save_options)
         await self.controller.async_start()
         general = dr.async_get(self.hass).async_get_or_create(

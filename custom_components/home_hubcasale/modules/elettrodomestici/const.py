@@ -1,7 +1,6 @@
 """Costanti del modulo Elettrodomestici (arriva dall'integrazione elettrodomestici)."""
 KEY = "elettrodomestici"
 TITLE = "Elettrodomestici"
-OLD_DOMAIN = "elettrodomestici"
 
 CONF_APPLIANCES = "appliances"
 CONF_PRICE = "price_kwh"

@@ -11,7 +11,6 @@ import type { HomeAssistant, LuciInfo } from "./types";
 interface CardConfig {
   type: string;
   title?: string;
-  entry_id?: string;
   /** mostra solo queste luci (entity_id); senza l'elenco si vedono tutte */
   lights?: string[];
   /** true = all'inizio si vedono solo le tessere delle luci accese (con il pulsante in alto si passa a tutte) */
@@ -86,9 +85,7 @@ export class LuciTimerCard extends LitElement {
   private async _loadInfo(): Promise<void> {
     this._loading = true;
     try {
-      const msg: Record<string, unknown> = { type: "home_hubcasale/luci/info" };
-      if (this._config.entry_id) msg.entry_id = this._config.entry_id;
-      this._info = await this.hass.callWS<LuciInfo>(msg);
+      this._info = await this.hass.callWS<LuciInfo>({ type: "home_hubcasale/luci/info" });
       this._error = "";
     } catch (err) {
       const m = err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err);
@@ -122,7 +119,7 @@ export class LuciTimerCard extends LitElement {
   }
 
   private _act(entity: string, action: string, minutes = 5): void {
-    void this.hass.callWS({ type: "home_hubcasale/luci/action", entry_id: this._info?.entry_id, entity, action, minutes });
+    void this.hass.callWS({ type: "home_hubcasale/luci/action", entity, action, minutes });
   }
   private _toggle(entity: string): void {
     void this.hass.callService("homeassistant", "toggle", { entity_id: entity });

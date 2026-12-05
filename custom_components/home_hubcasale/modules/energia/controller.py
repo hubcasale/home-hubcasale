@@ -435,8 +435,6 @@ class ConsumiController:
             "now": now.isoformat(),
             "tariff": {"mode": self.tariff.mode, "band": b, "price": round(self.price(b), 5), "full_price": round(self.bill.cost(1.0, self.price(b)), 5)},
             "contract_kw": contract,
-            "contract_base_kw": contract_power(self.options, 1),
-            "contract_f3_kw": contract_power(self.options, 3),
             "available_kw": round(contract * OVERLOAD_AVAILABLE, 2),
             "overload": self.overload.level,
             "bill": bill,
@@ -454,12 +452,9 @@ class ConsumiController:
         snap = self.snapshot()
         src = snap["sources"]
         return {
-            "entry_id": self.entry.entry_id,
             "now": snap["now"],
             "tariff": snap["tariff"],
             "contract_kw": snap["contract_kw"],
-            "contract_base_kw": snap["contract_base_kw"],
-            "contract_f3_kw": snap["contract_f3_kw"],
             "available_kw": snap["available_kw"],
             "overload": snap["overload"],
             "bill": snap["bill"],

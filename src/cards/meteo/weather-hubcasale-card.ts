@@ -23,7 +23,7 @@ function toKmh(v: number | null, unit: string | undefined): number | null {
 export class WeatherHubcasaleCard extends LitElement {
   static properties = {
     _settings: { state: true }, _day: { state: true }, _minutes: { state: true }, _history: { state: true },
-    _tick: { state: true }, _width: { state: true }, _radarError: { state: true }, _forecastError: { state: true }, _loaded: { state: true },
+    _tick: { state: true }, _width: { state: true }, _radarError: { state: true }, _forecastError: { state: true },
   };
   declare _settings: Settings;
   declare _day: number;
@@ -33,12 +33,9 @@ export class WeatherHubcasaleCard extends LitElement {
   declare _width: number;
   declare _radarError: string;
   declare _forecastError: string;
-  declare _loaded: boolean;
 
   private _hass!: Hass;
   private _config: CardConfig = {};
-  private _legacy: Partial<Settings> | null = null;
-  private _legacyAsked = false;
   private _histKey = "";
   private _timer?: number;
   private _radar?: HTMLElement;
@@ -52,18 +49,17 @@ export class WeatherHubcasaleCard extends LitElement {
   constructor() {
     super();
     this._settings = defaultSettings(); this._day = dayStart(Date.now()); this._minutes = null; this._history = {};
-    this._tick = 0; this._width = 0; this._radarError = ""; this._forecastError = ""; this._loaded = false;
+    this._tick = 0; this._width = 0; this._radarError = ""; this._forecastError = "";
   }
 
   setConfig(config: CardConfig) {
     this._config = config ?? {};
-    this._settings = resolveSettings(this._config, this._legacy);
+    this._settings = resolveSettings(this._config);
     this._histKey = "";
     const tint = tintColor(this._config.color);
     this.toggleAttribute("tinted", tint !== undefined);
     if (tint !== undefined) this.style.setProperty("--whc-tint", tint);
     else this.style.removeProperty("--whc-tint");
-    if (this._hass) void this._ensureSettings();
   }
   getCardSize() { return 9; }
   /** Predefinito: tutta la larghezza e altezza secondo il contenuto. Dalla scheda Layout si possono scegliere liberamente colonne (da 4) e righe. */
@@ -72,9 +68,7 @@ export class WeatherHubcasaleCard extends LitElement {
   static getConfigElement() { return document.createElement("weather-hubcasale-card-editor"); }
 
   set hass(h: Hass) {
-    const first = !this._hass;
     this._hass = h;
-    if (first) void this._ensureSettings();
     if (this._radar) (this._radar as any).hass = h;
     if (this._forecast) (this._forecast as any).hass = h;
     this.requestUpdate();
@@ -93,18 +87,6 @@ export class WeatherHubcasaleCard extends LitElement {
     this._ro?.disconnect();
   }
 
-  // ---------------------------------------------------------------- configurazione
-  /** La configurazione della scheda (editor visuale o YAML) e' quella che vale. Solo se manca `entities` (scheda creata prima
-   *  dell'editor) si leggono una volta le vecchie preferenze salvate dal modulo Meteo. */
-  private async _ensureSettings() {
-    if (!this._config.entities && !this._legacyAsked) {
-      this._legacyAsked = true;
-      try { this._legacy = await this._hass.callWS<Settings>({ type: "home_hubcasale/meteo/get_settings" }); } catch { /* modulo spento: nessuna preferenza salvata */ }
-      this._settings = resolveSettings(this._config, this._legacy);
-    }
-    this._loaded = true;
-  }
-
   // ---------------------------------------------------------------- dati
   private get _ent() { return this._settings.entities; }
   private _isToday() { return this._day === dayStart(Date.now()); }
@@ -114,7 +96,7 @@ export class WeatherHubcasaleCard extends LitElement {
   private _mapped(): string[] { return [...new Set(ENTITY_KEYS.filter((k) => k !== "weather" && k !== "rain_now").map((k) => this._ent[k]).filter(Boolean))]; }
 
   private async _ensureHistory() {
-    if (!this._hass || !this._loaded) return;
+    if (!this._hass) return;
     const ids = this._mapped();
     const key = `${this._day}|${ids.join(",")}`;
     if (key === this._histKey || ids.length === 0) return;
@@ -248,10 +230,10 @@ export class WeatherHubcasaleCard extends LitElement {
   protected updated() {
     void this._ensureHistory();
     const host = this.renderRoot.querySelector<HTMLElement>(".mapbox");
-    if (host && this._settings.map.enabled && this._loaded) void this._mountRadar(host);
+    if (host && this._settings.map.enabled) void this._mountRadar(host);
     if (!this._settings.map.enabled && this._radar) { this._radar.remove(); this._radar = undefined; this._radarZoom = -1; }
     const fhost = this.renderRoot.querySelector<HTMLElement>(".forecastbox");
-    if (fhost && this._showForecast() && this._loaded) void this._mountForecast(fhost);
+    if (fhost && this._showForecast()) void this._mountForecast(fhost);
     if (!this._showForecast() && this._forecast) { this._forecast.remove(); this._forecast = undefined; this._forecastKey = ""; }
   }
 
@@ -394,7 +376,7 @@ export class WeatherHubcasaleCard extends LitElement {
     const newest = this._newest();
     const age = newest === null ? null : Date.now() - newest;
     const connected = age !== null && age < 20 * 60e3;
-    const title = this._settings.title || this._config.title || "Stazione meteo";
+    const title = this._settings.title || "Stazione meteo";
     if (this._tabletMode()) {
       return html`<ha-card><div class="wrap tab">
         <div class="tmain">

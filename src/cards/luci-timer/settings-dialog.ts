@@ -70,7 +70,7 @@ export class LuciSettingsDialog extends LitElement {
     this._busy = true;
     this._error = "";
     try {
-      await this.hass.callWS({ type: "home_hubcasale/luci/update", entry_id: this.info.entry_id, enabled: this._master, lights: this._lights });
+      await this.hass.callWS({ type: "home_hubcasale/luci/update", enabled: this._master, lights: this._lights });
       this.dispatchEvent(new CustomEvent("saved"));
       this._close();
     } catch (e) {

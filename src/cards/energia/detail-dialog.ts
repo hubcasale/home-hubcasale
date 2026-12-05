@@ -45,7 +45,7 @@ export class ConsumiDetailDialog extends LitElement {
     const granularity = this._granularity;
     this._loadedFor = granularity;
     try {
-      this._stats = await this.hass.callWS<ConsumiStats>({ type: "home_hubcasale/energia/stats", entry_id: this.info.entry_id, granularity, count: granularity === "day" ? 30 : 12 });
+      this._stats = await this.hass.callWS<ConsumiStats>({ type: "home_hubcasale/energia/stats", granularity, count: granularity === "day" ? 30 : 12 });
     } catch {
       this._stats = null;
     }

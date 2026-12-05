@@ -38,7 +38,7 @@ states["weather.pws"] = { entity_id:"weather.pws", state:"partlycloudy", last_up
 if (params.get("rain")) states["binary_sensor.pws_raining"] = { entity_id:"binary_sensor.pws_raining", state: params.get("rain")==="1"?"on":"off", last_updated:updated, attributes:{ device_class:"moisture", friendly_name:"Piove ora" } };
 states["sensor.altro_sensore"] = { entity_id:"sensor.altro_sensore", state:"21", last_updated:updated, attributes:{ unit_of_measurement:"°C", device_class:"temperature", friendly_name:"Altro sensore" } };
 
-let settings = { title: params.get("title") ?? "Stazione di prova", entities: { temperature:E.t, feels_like:"", humidity:E.h, dew_point:E.dp, wind_speed:E.w, wind_gust:E.g, wind_direction:E.d, rain_rate:E.rr, rain_day:E.rd, pressure:E.p, uv:params.get("uv")==="0"?"":E.uv, radiation:E.r, weather: params.get("fc")==="0"?"":"weather.pws", rain_now: params.get("rain")?"binary_sensor.pws_raining":"" }, forecast:{ enabled: params.get("fc")!=="0" }, pressure_altitude: Number(params.get("alt")||0), tablet: params.get("tablet")==="1", map:{ enabled: params.get("map")!=="0", zoom:7 } };
+const settings = { title: params.get("title") ?? "Stazione di prova", entities: { temperature:E.t, feels_like:"", humidity:E.h, dew_point:E.dp, wind_speed:E.w, wind_gust:E.g, wind_direction:E.d, rain_rate:E.rr, rain_day:E.rd, pressure:E.p, uv:params.get("uv")==="0"?"":E.uv, radiation:E.r, weather: params.get("fc")==="0"?"":"weather.pws", rain_now: params.get("rain")?"binary_sensor.pws_raining":"" }, forecast:{ enabled: params.get("fc")!=="0" }, pressure_altitude: Number(params.get("alt")||0), tablet: params.get("tablet")==="1", map:{ enabled: params.get("map")!=="0", zoom:7 } };
 if (params.get("empty")==="1") { for (const k in settings.entities) settings.entities[k]=""; }
 
 // storico finto: un campione ogni 5 minuti dalle 00:00 (dayStart passato) fino a ora se oggi
@@ -55,8 +55,6 @@ function histFor(id, start, end) {
 const hass = {
   states, config:{ latitude:0, longitude:0 }, language:"it",
   callWS: async (msg) => {
-    if (msg.type === "home_hubcasale/meteo/get_settings") return settings;
-    if (msg.type === "home_hubcasale/meteo/set_settings") { settings = msg.settings; return settings; }
     if (msg.type === "history/history_during_period") { const s=Date.parse(msg.start_time), e=Date.parse(msg.end_time); const o={}; for (const id of msg.entity_ids) o[id]=histFor(id,s,e); return o; }
     throw new Error("unknown_command");
   },
@@ -74,9 +72,9 @@ window.loadCardHelpers = async () => ({ createCardElement: (cfg) => {
   el.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%"><rect width="400" height="420" fill="#222a33"/><path d="M0 300 C80 250 140 330 220 290 S360 240 400 280 V420 H0Z" fill="#2c3a2e"/><circle cx="150" cy="170" r="70" fill="#3b6fb0" opacity=".45"/><circle cx="180" cy="150" r="38" fill="#4fd37a" opacity=".55"/><circle cx="190" cy="145" r="16" fill="#f0d33c" opacity=".7"/><circle cx="215" cy="215" r="5" fill="#fff"/><text x="12" y="410" fill="#aaa" font-size="11">mappa di prova · zoom '+cfg.zoom_level+'</text></svg>';
   return el; } });
 const el = document.createElement("weather-hubcasale-card");
-// cfg=1: configurazione nella scheda (editor visuale/YAML); senza, la scheda legge le vecchie preferenze salvate (get_settings)
-const cfg = params.get("cfg") === "1" ? { type:"custom:weather-hubcasale-card", ...(settings.title ? { title:settings.title } : {}), ...(settings.tablet ? { tablet:true } : {}), ...(settings.pressure_altitude ? { pressure_altitude:settings.pressure_altitude } : {}),
-  entities: Object.fromEntries(Object.entries(settings.entities).filter(([,v]) => v)), ...(settings.forecast.enabled ? {} : { forecast:{ enabled:false } }), ...(settings.map.enabled ? {} : { map:{ enabled:false, zoom:settings.map.zoom } }) } : {};
+// la configurazione sta nella scheda (editor visuale/YAML)
+const cfg = { type:"custom:weather-hubcasale-card", ...(settings.title ? { title:settings.title } : {}), ...(settings.tablet ? { tablet:true } : {}), ...(settings.pressure_altitude ? { pressure_altitude:settings.pressure_altitude } : {}),
+  entities: Object.fromEntries(Object.entries(settings.entities).filter(([,v]) => v)), ...(settings.forecast.enabled ? {} : { forecast:{ enabled:false } }), ...(settings.map.enabled ? {} : { map:{ enabled:false, zoom:settings.map.zoom } }) };
 // rows=N: simula una cella della griglia a sezioni con N righe fisse (56 px + 8 px di spazio), come dalla scheda Layout di Home Assistant
 if (params.get("rows")) { const n = Number(params.get("rows")); cfg.grid_options = { columns:12, rows:n }; document.getElementById("root").style.height = (n*64-8)+"px"; }
 el.setConfig(cfg);

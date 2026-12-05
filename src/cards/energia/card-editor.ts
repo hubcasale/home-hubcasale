@@ -53,7 +53,7 @@ export class ConsumiElettriciCardEditor extends LitElement {
     ev.stopPropagation();
     const v = ev.detail.value;
     // si scrive solo quello che è diverso dal comportamento normale: la configurazione resta corta.
-    // Le chiavi che non sono di questo editor (grid_options, visibility, entry_id...) restano come sono.
+    // Le chiavi che non sono di questo editor (grid_options, visibility...) restano come sono.
     const next: CardConfig = { ...this._config };
     for (const key of MANAGED) delete (next as unknown as Record<string, unknown>)[key];
     if (typeof v.title === "string" && v.title.trim()) next.title = v.title.trim();

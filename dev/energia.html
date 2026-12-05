@@ -54,8 +54,8 @@ const meterDaily = 38.9;
 const sumDaily = defs.filter((d) => d[6] === "_meter").reduce((a, d) => a + d[4], 0);
 const bill = (k) => { const e = k * 0.099 + 6, t = k * 0.00889 + 12.3, o = k * 0.0424, a = k * 0.0227, iva = (e + t + o + a) * 0.1; return { kwh: +k.toFixed(1), energia: +e.toFixed(2), trasporto: +t.toFixed(2), oneri: +o.toFixed(2), accise: +a.toFixed(2), iva: +iva.toFixed(2), totale: +(e + t + o + a + iva).toFixed(2) }; };
 const info = {
-  entry_id: "dev", version: "0.1.0", now: new Date().toISOString(),
-  tariff: { mode: "entity", band: 3, price: 0.099, full_price: 0.19 }, contract_kw: 6, contract_base_kw: 3, contract_f3_kw: 6, available_kw: 6.6, overload: params.get("overload") ? 1 : 0,
+  version: "0.1.0", now: new Date().toISOString(),
+  tariff: { mode: "entity", band: 3, price: 0.099, full_price: 0.19 }, contract_kw: 6, available_kw: 6.6, overload: params.get("overload") ? 1 : 0,
   bill: params.get("bill") === "0" ? { enabled: false } : { enabled: true, month: bill(857), last_month: bill(1316), year: bill(8147), last_year: bill(2062), forecast: bill(1180) },
   peak: { w: 7421, at: "00:42" },
   meter: { key: "_meter", name: "Contatore", icon: "mdi:meter-electric", power_entities: ["sensor.linea_16a_power"], energy_entities: ["sensor.linea_16a_energy"], power: meterW, periods: periods(meterDaily),

@@ -454,26 +454,6 @@ export const temperatureSensors = (states: Record<string, HassState>, exclude: s
   candidates(states, (id, st) => id.startsWith("sensor.") && (st.attributes.device_class === "temperature" || ["°C", "°F"].includes(String(st.attributes.unit_of_measurement))), exclude);
 export const fanEntities = (states: Record<string, HassState>): Candidate[] =>
   candidates(states, (id) => /^(switch|fan|light|input_boolean)\./.test(id));
-export const counters = (states: Record<string, HassState>): Candidate[] => candidates(states, (id) => id.startsWith("counter."));
-export const statusSensors = (states: Record<string, HassState>): Candidate[] => candidates(states, (id) => id.startsWith("binary_sensor."));
-
-const OLD_WORDS: Record<ApplianceType, RegExp> = {
-  lavatrice: /lavatrice|lavaggio|washing/,
-  lavastoviglie: /lavastov|dishwasher/,
-  asciugatrice: /asciugatr|dryer/,
-  forno: /forno|oven/,
-  frigorifero: /frigo|fridge/,
-  microonde: /micro/,
-  aspirapolvere: /^$/,
-  umidostato: /^$/,
-};
-/** Il contatore dei cicli e il sensore di stato di un vecchio pacchetto basato su contatori e sensori di stato, se ci sono (id che parlano di quel tipo). */
-export function guessOldPackage(states: Record<string, HassState>, type: ApplianceType): { counter: string; status: string } {
-  const ids = Object.keys(states);
-  const counter = ids.find((id) => id.startsWith("counter.") && OLD_WORDS[type].test(id) && /cicl/.test(id)) ?? ids.find((id) => id.startsWith("counter.") && OLD_WORDS[type].test(id)) ?? "";
-  const status = ids.find((id) => id.startsWith("binary_sensor.") && /_status$/.test(id) && OLD_WORDS[type].test(id)) ?? "";
-  return { counter, status };
-}
 
 export const priceSensors = (states: Record<string, HassState>): Candidate[] => candidates(states, (id) => id.startsWith("sensor."));
 
