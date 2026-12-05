@@ -344,6 +344,8 @@ export function minimaStatus(
     if (st.includes("sonda puffer b assente") && !st.includes("bloccata")) return { text: "sonda assente", waiting: false };
     if (st.includes("bloccata: puffer")) return { text: `attende ${f(central.above ?? central.below)} °C`, waiting: true };
     if (st.includes("bloccata: caldaia in sanitario")) return { text: "ferma: sanitario", waiting: true };
+    // «Pompa: attende il puffer caldo» spento sulla centralina: le soglie non valgono
+    if (st.includes("senza attesa del puffer")) return { text: "parte subito", waiting: false };
     if (st.includes("caldaia in carica")) return { text: "caldaia in carica", waiting: false };
     return { text: `ferma sotto ${f(central.below)} °C`, waiting: false };
   }

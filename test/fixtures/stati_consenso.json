@@ -12,7 +12,8 @@
     "pompa libera (puffer b %.1f °C)",
     "pompa libera: caldaia in carica (puffer b %.1f °C)",
     "pompa libera: sanitario oltre il massimo (puffer b %.1f °C)",
-    "pompa libera: sanitario quasi finito (puffer b %.1f °C)"
+    "pompa libera: sanitario quasi finito (puffer b %.1f °C)",
+    "pompa libera: senza attesa del puffer (puffer b %.1f °C)"
   ],
   "esempi": {
     "libera": "pompa libera (puffer b 53.0 °C)",
@@ -25,6 +26,7 @@
     "manuale_bloccata": "manuale: pompa bloccata",
     "manuale_libera": "manuale: pompa libera",
     "bloccata_puffer_shelly_irraggiungibile": "pompa bloccata: puffer b 40.0 °C - Shelly non raggiungibile: la pompa segue il termostato",
-    "libera_sanitario_quasi_finito": "pompa libera: sanitario quasi finito (puffer b 56.0 °C)"
+    "libera_sanitario_quasi_finito": "pompa libera: sanitario quasi finito (puffer b 56.0 °C)",
+    "libera_senza_attesa": "pompa libera: senza attesa del puffer (puffer b 30.0 °C)"
   }
 }

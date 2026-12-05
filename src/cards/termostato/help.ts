@@ -157,6 +157,11 @@ export const HELP: Record<string, HelpText> = {
     when: "Mettila poco sotto la temperatura che la valvola anticondensa tiene durante la carica.",
     suggested: "50 °C.",
   },
+  central_wait: {
+    title: "La centralina attende il puffer caldo",
+    what: "Acceso: la centralina tiene ferma la pompa dei radiatori finché il puffer è sotto la soglia «blocco» e la libera sopra «libera». Spento: la pompa parte appena il termostato chiama, a qualunque temperatura del puffer; resta ferma solo mentre la caldaia fa l'acqua calda. È un interruttore della centralina: vale subito, senza «Salva».",
+    when: "Spegnilo per provare se, partendo subito, i termosifoni salgono più piano ma la temperatura di ritorno oscilla meno.",
+  },
   pump_block_entity: {
     title: "Pompa bloccata da un altro dispositivo",
     what: "Un interruttore o un sensore che è acceso quando qualcun altro tiene ferma la pompa dei radiatori, per esempio «Pompa bloccata» della centralina del locale caldaia. Serve solo per l'avviso: quando il termostato chiede calore ma la pompa è bloccata, la scheda mostra «Attende il puffer» invece di «Sta scaldando». Il termostato non viene toccato.",

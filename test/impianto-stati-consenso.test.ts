@@ -20,6 +20,8 @@ const ATTESE: Record<string, { text: string; waiting: boolean }> = {
   bloccata_sanitario_sonda_assente: { text: "ferma: sanitario", waiting: true },
   manuale_bloccata: { text: "bloccata a mano", waiting: true },
   manuale_libera: { text: "libera a mano", waiting: false },
+  // attesa del puffer spenta sulla centralina: le soglie non valgono
+  libera_senza_attesa: { text: "parte subito", waiting: false },
   // senza sonda la centralina non blocca mai per il puffer: «ferma sotto 45 °C» non e' vero
   libera_sonda_assente: { text: "sonda assente", waiting: false },
   // lo Shelly non riceve il blocco e la pompa segue il termostato: «attende 47 °C» non e' vero

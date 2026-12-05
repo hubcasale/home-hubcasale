@@ -150,12 +150,12 @@ test("externalPumpBlock: senza entita' della pompa bloccata non c'e' niente da m
 
 test("externalPumpBlock: trova le soglie accanto a «pompa bloccata»", () => {
   const b = externalPumpBlock(CENTRALINA, "switch.locale_centralina_pompa_bloccata");
-  assert.deepEqual(b, { below: 40, above: 42, origin: "dalla caldaia: set 60 - isteresi 20 = blocco 40.0, libera 42.0" });
+  assert.deepEqual(b, { below: 40, above: 42, origin: "dalla caldaia: set 60 - isteresi 20 = blocco 40.0, libera 42.0", waitEntity: null, waitOn: true });
   assert.equal(externalPumpBlockText(b!), "Il blocco del puffer lo fa la centralina: pompa ferma sotto 40 °C, libera sopra 42 °C.");
 });
 
 test("externalPumpBlock: un altro nome o entita' mancanti lasciano i valori vuoti", () => {
-  const vuoto = { below: null, above: null, origin: "" };
+  const vuoto = { below: null, above: null, origin: "", waitEntity: null, waitOn: true };
   assert.deepEqual(externalPumpBlock(CENTRALINA, "binary_sensor.pompa_ferma"), vuoto);
   assert.deepEqual(externalPumpBlock({}, "switch.locale_centralina_pompa_bloccata"), vuoto);
   assert.equal(externalPumpBlockText(vuoto), "Il blocco del puffer lo fa un altro dispositivo.");
@@ -164,6 +164,19 @@ test("externalPumpBlock: un altro nome o entita' mancanti lasciano i valori vuot
 test("externalPumpBlock: valori non disponibili non diventano numeri", () => {
   const stati = { ...CENTRALINA, "number.locale_centralina_pompa_libera_sopra": { state: "unavailable" }, "sensor.locale_centralina_pompa_soglie": { state: "unavailable" } };
   const b = externalPumpBlock(stati, "switch.locale_centralina_pompa_bloccata")!;
-  assert.deepEqual(b, { below: 40, above: null, origin: "" });
+  assert.deepEqual(b, { below: 40, above: null, origin: "", waitEntity: null, waitOn: true });
   assert.equal(externalPumpBlockText(b), "Il blocco del puffer lo fa la centralina: pompa ferma sotto 40 °C.");
+});
+
+test("externalPumpBlock: l'interruttore dell'attesa del puffer della centralina", () => {
+  const id = "switch.locale_centralina_pompa_attende_il_puffer_caldo";
+  const acceso = externalPumpBlock({ ...CENTRALINA, [id]: { state: "on" } }, "switch.locale_centralina_pompa_bloccata")!;
+  assert.equal(acceso.waitEntity, id);
+  assert.equal(acceso.waitOn, true);
+  assert.match(externalPumpBlockText(acceso), /pompa ferma sotto 40 °C/);
+  const spento = externalPumpBlock({ ...CENTRALINA, [id]: { state: "off" } }, "switch.locale_centralina_pompa_bloccata")!;
+  assert.equal(spento.waitOn, false);
+  assert.match(externalPumpBlockText(spento), /parte appena il termostato chiama/);
+  // non raggiungibile: non si sa, si mostra come acceso (le soglie restano visibili)
+  assert.equal(externalPumpBlock({ ...CENTRALINA, [id]: { state: "unavailable" } }, "switch.locale_centralina_pompa_bloccata")!.waitOn, true);
 });

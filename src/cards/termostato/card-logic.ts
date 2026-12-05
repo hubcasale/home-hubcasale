@@ -262,17 +262,21 @@ export interface ExternalPumpBlock {
   above: number | null;
   /** Da dove vengono le soglie, come lo scrive il dispositivo (per esempio «dalla caldaia: set 60 - isteresi 20 ...»). */
   origin: string;
+  /** L'interruttore della centralina che accende o spegne l'attesa del puffer caldo; null se non c'è. */
+  waitEntity: string | null;
+  /** Falso solo se quell'interruttore c'è ed è spento: la pompa parte appena il termostato chiama. */
+  waitOn: boolean;
 }
 
 /**
  * Trova le soglie accanto all'entità «pompa bloccata». Vale la convenzione dei nomi della centralina:
- * `switch.<nome>_pompa_bloccata` ha vicino `number.<nome>_pompa_blocco_sotto`, `number.<nome>_pompa_libera_sopra`
- * e `sensor.<nome>_pompa_soglie`. Con un altro nome, o senza quelle entità, i valori restano vuoti.
+ * `switch.<nome>_pompa_bloccata` ha vicino `number.<nome>_pompa_blocco_sotto`, `number.<nome>_pompa_libera_sopra`,
+ * `sensor.<nome>_pompa_soglie` e `switch.<nome>_pompa_attende_il_puffer_caldo`. Con un altro nome, o senza quelle entità, i valori restano vuoti.
  */
 export function externalPumpBlock(states: Record<string, { state: string } | undefined>, pumpBlockEntity: string): ExternalPumpBlock | null {
   const id = pumpBlockEntity.trim();
   if (!id) return null;
-  const empty: ExternalPumpBlock = { below: null, above: null, origin: "" };
+  const empty: ExternalPumpBlock = { below: null, above: null, origin: "", waitEntity: null, waitOn: true };
   const m = /^[a-z_]+\.(.+)_pompa_bloccata$/.exec(id);
   if (!m) return empty;
   const num = (entity: string): number | null => {
@@ -280,15 +284,19 @@ export function externalPumpBlock(states: Record<string, { state: string } | und
     return Number.isFinite(v) ? v : null;
   };
   const origin = states[`sensor.${m[1]}_pompa_soglie`]?.state ?? "";
+  const wait = `switch.${m[1]}_pompa_attende_il_puffer_caldo`;
   return {
     below: num(`number.${m[1]}_pompa_blocco_sotto`),
     above: num(`number.${m[1]}_pompa_libera_sopra`),
     origin: ["unknown", "unavailable"].includes(origin) ? "" : origin,
+    waitEntity: states[wait] ? wait : null,
+    waitOn: states[wait]?.state !== "off",
   };
 }
 
 /** Riga di sola lettura delle preferenze quando il blocco del puffer lo fa un altro dispositivo. */
 export function externalPumpBlockText(b: ExternalPumpBlock): string {
+  if (!b.waitOn) return "Attesa del puffer spenta sulla centralina: la pompa parte appena il termostato chiama (resta ferma solo durante il sanitario).";
   if (b.below === null) return "Il blocco del puffer lo fa un altro dispositivo.";
   const above = b.above === null ? "" : `, libera sopra ${fmtTemp(b.above)} °C`;
   return `Il blocco del puffer lo fa la centralina: pompa ferma sotto ${fmtTemp(b.below)} °C${above}.`;

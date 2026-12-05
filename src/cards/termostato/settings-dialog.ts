@@ -150,6 +150,17 @@ export class TermostatoSettingsDialog extends LitElement {
       </div>`;
   }
 
+  /** Interruttore della centralina: vale subito, non aspetta «Salva» (non è un'impostazione di questa integrazione). */
+  private _waitRow(entity: string, on: boolean) {
+    const label = "La centralina attende il puffer caldo";
+    return html`
+      <div class="row">
+        <div class="t"><span class="lab">${label}</span>${this._helpBtn("central_wait")}</div>
+        <button class=${on ? "sw on" : "sw"} role="switch" aria-checked=${on ? "true" : "false"} aria-label=${label}
+          @click=${() => void this.hass.callService("switch", on ? "turn_off" : "turn_on", { entity_id: entity })}><span class="knob"></span></button>
+      </div>`;
+  }
+
   private _entityRow(key: SrcKey, label: string, domains: string[], required: boolean) {
     const options = Object.keys(this.hass.states).filter((id) => domains.includes(id.split(".")[0]));
     return html`
@@ -185,6 +196,7 @@ export class TermostatoSettingsDialog extends LitElement {
         if (s.puffer_gate) return `Parte sopra ${fmtTemp(s.puffer_min_temp)} °C`;
         const ext = externalPumpBlock(this.hass.states, s.pump_block_entity);
         if (!ext) return "Non gestito";
+        if (!ext.waitOn) return "Dalla centralina: parte subito";
         return ext.below === null ? "Gestito da un altro dispositivo" : `Dalla centralina: sotto ${fmtTemp(ext.below)} °C`;
       }
       default: return "Termostato e sensori";
@@ -222,7 +234,8 @@ export class TermostatoSettingsDialog extends LitElement {
         const ext = this._s.puffer_gate ? null : externalPumpBlock(this.hass.states, this._s.pump_block_entity);
         return html`${this._boolRow("puffer_gate", "Parte solo col puffer caldo")}
           ${ext
-            ? html`<div class="note">${externalPumpBlockText(ext)}${ext.origin ? html`<div class="orig">${ext.origin}</div>` : nothing}</div>`
+            ? html`${ext.waitEntity ? this._waitRow(ext.waitEntity, ext.waitOn) : nothing}
+                <div class="note">${externalPumpBlockText(ext)}${ext.origin && ext.waitOn ? html`<div class="orig">${ext.origin}</div>` : nothing}</div>`
             : html`${this._boilerRow("puffer_sensor", "Sonda del puffer", "sensor", true, "serve se il blocco è acceso")}${this._numRow("puffer_min_temp")}${this._numRow("puffer_hysteresis")}`}
           ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}
           ${this._boilerRow("boiler_water_sensor", "Sonda acqua caldaia", "sensor", false)}${this._numRow("boiler_charging_temp")}${this._boilerRow("boiler_state_sensor", "Stato della caldaia", "sensor", false)}

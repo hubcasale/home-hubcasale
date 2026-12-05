@@ -170,6 +170,7 @@ test("minimaStatus: blocco della centralina, poi vecchio blocco del termostato",
   assert.deepEqual(c("pompa libera: caldaia in carica (puffer b 44.0 °C)"), { text: "caldaia in carica", waiting: false });
   assert.deepEqual(c("pompa bloccata: caldaia in sanitario da 3 min"), { text: "ferma: sanitario", waiting: true });
   assert.deepEqual(c("manuale: pompa bloccata"), { text: "bloccata a mano", waiting: true });
+  assert.deepEqual(c("pompa libera: senza attesa del puffer (puffer b 30.0 °C)"), { text: "parte subito", waiting: false });
   assert.deepEqual(minimaStatus({ below: 40.5, above: 42, state: null }, { threshold: null, waiting: false }), { text: "ferma sotto 40,5 °C", waiting: false });
   const none = { below: null, above: null, state: null };
   assert.deepEqual(minimaStatus(none, { threshold: null, waiting: false }), { text: "blocco spento", waiting: false });
