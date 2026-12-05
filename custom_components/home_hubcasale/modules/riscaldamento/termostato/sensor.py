@@ -71,6 +71,8 @@ class ModeSensor(TermoEntity, SensorEntity):
             "temperatura": current,
             "atteso": c.expected,
             "azione_termostato": action,
+            "regola_col_sensore": c.room_control,
+            "obiettivo_termostato": c._device()[1],
             "prossima_azione": None if nxt is None else ("riscaldamento" if nxt[0] == "set" else "antigelo"),
             "prossima_temperatura": None if nxt is None else nxt[2],
             "prossimo_evento": None if nxt is None else nxt[1].isoformat(),

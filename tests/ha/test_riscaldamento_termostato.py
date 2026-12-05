@@ -609,3 +609,132 @@ def test_pump_wait_rules() -> None:
     assert pump_wait(True, "heat", 5.0, "heating", s) is False     # antigelo
     assert pump_wait(True, "heat", None, "heating", s) is False
     assert pump_wait(False, "heat", 21.0, "heating", s) is False
+
+
+# ---------------------------------------------------------------------- il riscaldamento segue il sensore collegato
+ROOM = "sensor.mediana_stanze"
+
+
+async def _room(hass: HomeAssistant, value) -> None:
+    hass.states.async_set(ROOM, str(value))
+    await hass.async_block_till_done()
+
+
+async def _internal(hass: HomeAssistant, value: float) -> None:
+    st = hass.states.get(CLIMATE)
+    hass.states.async_set(CLIMATE, st.state, {**st.attributes, "current_temperature": value})
+    await hass.async_block_till_done()
+
+
+def _setpoint(hass: HomeAssistant) -> float:
+    return hass.states.get(CLIMATE).attributes["temperature"]
+
+
+async def test_room_sensor_alone_changes_nothing(hass: HomeAssistant) -> None:
+    """Col solo sensore collegato (preferenza spenta) al termostato non arriva nessun comando."""
+    hass.states.async_set(ROOM, "18.0")
+    entry, ctl, calls = await _setup(hass, data={"temperature_sensor": ROOM}, start=21.0)
+    await _room(hass, 17.0)
+    assert calls == [] and ctl.info()["room_control"]["active"] is False and ctl.info()["current"] == 17.0
+
+
+async def test_room_sensor_drives_the_thermostat(hass: HomeAssistant, hass_ws_client, freezer) -> None:
+    hass.states.async_set(ROOM, "20.0")
+    # il termostato misura 19,0 con obiettivo 20,5: da solo (banda morta 2 °C) non partirebbe
+    entry, ctl, calls = await _setup(hass, {"room_sensor_control": True}, {"temperature_sensor": ROOM}, start=20.5)
+    modo = _entity(hass, entry, "sensor", "modo")
+    assert ctl.desired == 20.5 and ctl.calling and _setpoint(hass) == 22.0          # 19,0 + 3
+    st = hass.states.get(modo)
+    assert st.state == "manuale" and st.attributes["obiettivo"] == 20.5 and st.attributes["azione_termostato"] == "heating"
+    assert st.attributes["regola_col_sensore"] is True and st.attributes["obiettivo_termostato"] == 22.0
+    # la sonda del termostato sale: l'obiettivo scritto la segue solo quando lo scarto scende sotto 2,5
+    await _internal(hass, 19.5)
+    assert _setpoint(hass) == 22.0
+    await _internal(hass, 20.0)
+    assert _setpoint(hass) == 23.0
+    # la stanza arriva all'obiettivo: il termostato viene fermato (1 °C sotto la sua sonda)
+    n = len(calls)
+    await _room(hass, 20.4)
+    assert len(calls) == n and ctl.calling
+    await _room(hass, 20.5)
+    assert not ctl.calling and _setpoint(hass) == 19.0
+    assert hass.states.get(modo).attributes["azione_termostato"] == "idle" and ctl.mode == "manuale"
+    # dentro l'isteresi resta fermo, poi riparte
+    await _room(hass, 20.3)
+    assert not ctl.calling and _setpoint(hass) == 19.0
+    await _room(hass, 20.2)
+    assert ctl.calling and _setpoint(hass) == 23.0
+    # obiettivo dalla scheda: cambia quello voluto, non quello del termostato se va già bene
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "termostato_riscaldamento/target", "temperature": 19.5})
+    res = await client.receive_json()
+    await hass.async_block_till_done()
+    assert res["result"]["target"] == 19.5 and ctl.desired == 19.5 and not ctl.calling and _setpoint(hass) == 19.0
+    assert ctl.info()["target"] == 19.5
+    # resta fermo anche quando la sonda del termostato scende: l'obiettivo scritto scende con lei
+    await _internal(hass, 19.0)
+    assert _setpoint(hass) == 18.0
+
+
+async def test_room_sensor_manual_change_idle_and_restart(hass: HomeAssistant, freezer) -> None:
+    hass.states.async_set(ROOM, "20.0")
+    entry, ctl, calls = await _setup(hass, {"room_sensor_control": True}, {"temperature_sensor": ROOM}, start=21.0)
+    assert ctl.desired == 21.0 and _setpoint(hass) == 22.0
+    # un obiettivo messo dai tasti del termostato (dopo un po') diventa quello voluto
+    await _tick(hass, freezer, datetime(2030, 10, 21, 5, 5, tzinfo=ROME))
+    _set_climate(hass, "heat", 18.0, 19.0)
+    await hass.async_block_till_done()
+    assert ctl.desired == 18.0 and not ctl.calling and _setpoint(hass) == 18.0
+    # spento: si torna all'antigelo e non si regola più
+    ctl.set_mode("spento")
+    await hass.async_block_till_done()
+    assert ctl.desired is None and _setpoint(hass) == 5.0 and ctl.mode == "spento"
+    n = len(calls)
+    await _tick(hass, freezer, datetime(2030, 10, 21, 5, 10, tzinfo=ROME))
+    await _room(hass, 12.0)
+    assert len(calls) == n
+    # manuale: riparte dall'obiettivo predefinito
+    ctl.set_mode("manuale")
+    await hass.async_block_till_done()
+    assert ctl.desired == 20.5 and ctl.calling and _setpoint(hass) == 22.0 and ctl.mode == "manuale"
+    # dopo un riavvio l'obiettivo voluto è ricordato e quello scritto sul termostato non viene scambiato per un cambio a mano
+    await hass.config_entries.async_unload(entry.hub_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.hub_id)
+    await hass.async_block_till_done()
+    ctl = controllers(hass)[entry.entry_id]
+    assert ctl.desired == 20.5 and ctl.calling and _setpoint(hass) == 22.0
+
+
+async def test_room_sensor_missing_or_switched_off(hass: HomeAssistant, freezer) -> None:
+    hass.states.async_set(ROOM, "20.0")
+    entry, ctl, calls = await _setup(hass, {"room_sensor_control": True}, {"temperature_sensor": ROOM}, start=21.0)
+    assert _setpoint(hass) == 22.0
+    # il sensore non risponde: il termostato torna a regolare da solo sull'obiettivo voluto
+    await _room(hass, "unavailable")
+    assert _setpoint(hass) == 21.0 and ctl.desired == 21.0 and ctl.info()["target"] == 21.0
+    await _room(hass, 20.0)
+    assert _setpoint(hass) == 22.0
+    # preferenza spenta: al termostato torna l'obiettivo voluto
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import Settings
+
+    ctl.update_settings(Settings.from_dict({"room_sensor_control": False}))
+    await hass.async_block_till_done()
+    assert ctl.desired is None and _setpoint(hass) == 21.0
+    n = len(calls)
+    await _room(hass, 15.0)
+    assert len(calls) == n
+
+
+async def test_room_sensor_with_program_and_timer(hass: HomeAssistant, freezer) -> None:
+    hass.states.async_set(ROOM, "18.0")
+    entry, ctl, calls = await _setup(hass, {"room_sensor_control": True}, {"temperature_sensor": ROOM}, start=5.0)
+    assert ctl.desired is None and calls == []                                   # a riposo non si regola
+    ctl.set_schedule(Schedule.from_dict({"enabled": True, "slots": [{"days": [0], "start": "07:00", "end": "09:00", "temp": 20.0}]}))
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, datetime(2030, 10, 21, 7, 0, 30, tzinfo=ROME))
+    assert ctl.desired == 20.0 and ctl.calling and _setpoint(hass) == 22.0 and ctl.mode == "programma"
+    await _room(hass, 20.0)
+    assert _setpoint(hass) == 18.0 and ctl.mode == "programma"                   # fermo, ma sempre «in programma»
+    await _tick(hass, freezer, datetime(2030, 10, 21, 9, 0, 30, tzinfo=ROME))
+    assert ctl.desired is None and _setpoint(hass) == 5.0 and ctl.mode == "programma"

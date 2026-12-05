@@ -31,6 +31,8 @@ export interface TermoSettings {
   boiler_climate: string;
   boiler_stop_after_timer: boolean;
   pump_block_entity: string;
+  room_sensor_control: boolean;
+  room_hysteresis: number;
 }
 
 /** Una fascia: giorni (0 = lunedì), "HH:MM" di inizio e fine e temperatura; se la fine non segue l'inizio finisce il giorno dopo. */
@@ -65,6 +67,7 @@ export interface TermoInfo {
   away_applied: boolean;
   boiler_program_paused?: boolean;
   puffer?: { waiting: boolean };
+  room_control?: { active: boolean; calling: boolean; setpoint: number | null };
   last_action: { azione: string; motivo: string; quando: string; temperatura: number | null } | null;
   entities: Record<string, string>;
 }

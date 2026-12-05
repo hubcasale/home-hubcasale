@@ -63,6 +63,8 @@ class Settings:
     boiler_climate: str = ""              # la caldaia da accendere se è spenta all'avvio del timer (climate.*); vuoto = non la tocca
     boiler_stop_after_timer: bool = True  # a fine timer spegne la caldaia, ma solo se l'ha accesa il timer
     pump_block_entity: str = ""           # un altro dispositivo blocca la pompa dei radiatori (acceso = bloccata): solo avviso
+    room_sensor_control: bool = False     # il riscaldamento segue il sensore di temperatura collegato, non la sonda del termostato
+    room_hysteresis: float = 0.3          # col sensore collegato: riparte quando la stanza scende di tanto sotto l'obiettivo
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "Settings":
@@ -104,6 +106,7 @@ class Settings:
             default_target=default,
             timer_max_hours=min(max(self.timer_max_hours, 1), 24),
             away_minutes=min(max(self.away_minutes, 0), 1440),
+            room_hysteresis=min(max(round(self.room_hysteresis, 1), 0.1), 1.0),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -179,3 +182,34 @@ def pump_wait(blocked: bool, hvac_mode: str | None, target: float | None, action
     if not blocked or hvac_mode not in HVAC_ACTIVE or target is None or target <= s.antigelo + 0.01:
         return False
     return action in (None, "heating")
+
+
+# ---- regolazione col sensore di temperatura collegato
+# Il termostato decide con la sua sonda e con una banda morta sua (fino a 2 °C): per farlo scaldare o fermare quando lo
+# dice il sensore delle stanze gli si sposta l'obiettivo attorno alla temperatura che misura lui. Gli scarti sono piccoli
+# apposta: se Home Assistant si ferma, il termostato resta a regolare da solo a pochi gradi da dov'era.
+DRIVE_UP = 3.0          # per scaldare: obiettivo del termostato tanto sopra la sua sonda (più della banda morta)
+DRIVE_UP_MIN = 2.5      # ... e lo si rialza quando lo scarto scende sotto questo
+DRIVE_DOWN = 1.0        # per fermare: obiettivo tanto sotto la sua sonda
+DRIVE_DOWN_MIN = 0.5    # ... e lo si riabbassa quando lo scarto scende sotto questo
+
+
+def room_call(calling: bool, room: float, desired: float, hysteresis: float) -> bool:
+    """La stanza chiede calore? Si ferma all'obiettivo, riparte quando scende dell'isteresi; in mezzo resta com'era."""
+    if room >= desired - 0.001:
+        return False
+    if room <= desired - hysteresis + 0.001:
+        return True
+    return calling
+
+
+def drive_setpoint(calling: bool, internal: float, setpoint: float | None, s: Settings) -> float | None:
+    """L'obiettivo da scrivere sul termostato perché scaldi (o si fermi); None se quello che ha va già bene."""
+    if calling:
+        if setpoint is not None and setpoint - internal >= DRIVE_UP_MIN - 0.001:
+            return None
+        return min(round_step(internal + DRIVE_UP), TEMP_MAX)
+    if setpoint is not None and s.antigelo - 0.001 <= setpoint <= internal - DRIVE_DOWN_MIN + 0.001:
+        return None
+    want = max(round_step(internal - DRIVE_DOWN), s.antigelo)
+    return None if setpoint is not None and abs(want - setpoint) < 0.01 else want

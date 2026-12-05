@@ -145,8 +145,14 @@ export const HELP: Record<string, HelpText> = {
   },
   temperature_sensor: {
     title: "Sensore di temperatura",
-    what: "Un sensore ambiente da mostrare al posto di quello del termostato.",
-    when: "Utile se hai una sonda più precisa in un'altra stanza. Facoltativo.",
+    what: "Un sensore ambiente da mostrare al posto di quello del termostato. Da solo cambia solo la temperatura mostrata: per far partire e fermare il riscaldamento con questo sensore accendi «Il riscaldamento segue questo sensore».",
+    when: "Utile se hai una sonda più precisa in un'altra stanza, o la mediana di più stanze. Facoltativo.",
+  },
+  room_sensor_control: {
+    title: "Il riscaldamento segue questo sensore",
+    what: "Acceso: il riscaldamento parte quando il sensore scende di 0,3 °C sotto l'obiettivo e si ferma quando lo raggiunge. Il termostato decide sempre con la sua sonda, quindi per farlo scaldare gli viene scritto un obiettivo 3 °C sopra quello che misura lui, e per fermarlo 1 °C sotto: sul display del termostato vedrai questi valori, non il tuo obiettivo, che resta sulla scheda. Un obiettivo cambiato dai tasti del termostato viene preso come nuovo obiettivo. Se il sensore non risponde il termostato torna a regolare con la sua sonda; se Home Assistant è fermo resta sull'ultimo valore ricevuto.",
+    when: "Accendilo se la sonda del termostato non rappresenta la casa (corridoio, parete fredda) o se la sua banda morta fa partire i termosifoni troppo tardi.",
+    suggested: "Spento finché non hai un sensore affidabile.",
   },
   away_entity: {
     title: "Casa vuota",

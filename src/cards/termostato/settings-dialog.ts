@@ -6,7 +6,7 @@ import { HELP } from "./help";
 import type { HomeAssistant, TermoInfo, TermoSettings } from "./types";
 
 type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes";
-type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer";
+type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control";
 type BoilerKey = "boiler_program_switch" | "boiler_climate" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
 
@@ -208,7 +208,7 @@ export class TermostatoSettingsDialog extends LitElement {
         if (!ext.waitOn) return "Dalla centralina: parte subito";
         return ext.below === null ? "Gestito da un altro dispositivo" : `Dalla centralina: sotto ${fmtTemp(ext.below)} °C`;
       }
-      default: return "Termostato e sensori";
+      default: return s.room_sensor_control && this._src.temperature_sensor ? "Regola il sensore di temperatura" : "Termostato e sensori";
     }
   }
 
@@ -249,7 +249,7 @@ export class TermostatoSettingsDialog extends LitElement {
           ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}`;
       }
       default:
-        return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["sensor"], false)}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
+        return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["sensor"], false)}${this._src.temperature_sensor ? this._boolRow("room_sensor_control", "Il riscaldamento segue questo sensore") : nothing}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
     }
   }
 

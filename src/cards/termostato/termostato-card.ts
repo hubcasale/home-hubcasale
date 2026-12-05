@@ -135,12 +135,15 @@ export class TermostatoCard extends LitElement {
     const nextRaw = (ma.prossimo_evento as string | null | undefined) ?? info.next_event?.time ?? null;
     const nextKind = ma.prossima_azione ? (ma.prossima_azione === "riscaldamento" ? "set" : "idle") : info.next_event?.kind ?? "idle";
     const timerRaw = (ma.timer_fino as string | null | undefined) ?? info.timer_until;
+    // col sensore collegato che regola, obiettivo e «sta scaldando» sono quelli dell'integrazione: sul termostato c'è
+    // solo l'obiettivo che lo fa scaldare o fermare
+    const room = ma.regola_col_sensore === true || (mo === undefined && info.room_control?.active === true);
     return {
       available,
       mode: modeNow,
       hvac: st?.state ?? info.hvac_mode,
-      action: (a.hvac_action as string | undefined) ?? info.hvac_action,
-      target: toNumber(a.temperature) ?? info.target,
+      action: (room ? (ma.azione_termostato as string | undefined) : undefined) ?? (a.hvac_action as string | undefined) ?? info.hvac_action,
+      target: (room ? toNumber(ma.obiettivo) : null) ?? toNumber(a.temperature) ?? info.target,
       current: current ?? info.current,
       next: nextRaw ? { kind: nextKind as "set" | "idle", time: Date.parse(nextRaw), temp: toNumber(ma.prossima_temperatura) ?? info.next_event?.temp ?? null } : null,
       timerUntil: timerRaw ? Date.parse(timerRaw) : null,

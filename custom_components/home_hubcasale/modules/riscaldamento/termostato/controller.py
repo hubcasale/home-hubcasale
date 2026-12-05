@@ -19,8 +19,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
 from .logic import (
-    HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, format_minutes, format_temp,
-    is_idle, pump_wait, timer_target, valid_temp,
+    HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, drive_setpoint, format_minutes,
+    format_temp, is_idle, pump_wait, room_call, timer_target, valid_temp,
 )
 from .schedule import Schedule
 
@@ -63,6 +63,11 @@ class TermoController:
         # il vecchio blocco del puffer (tolto con la 0.8.23) aveva lasciato il termostato spento: va riacceso una volta
         self._old_gate_held = False
         self.gate_waiting = False    # il termostato chiede calore ma la centralina tiene ferma la pompa dei radiatori
+        # regolazione col sensore collegato: l'obiettivo voluto (quello del termostato diventa solo un comando),
+        # se la stanza chiede calore e gli ultimi obiettivi scritti da noi (per riconoscere i cambi fatti a mano)
+        self.desired: float | None = None
+        self.calling = False
+        self._sent: list[tuple[datetime, float]] = []
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list = []
         self.sources = sources_of(entry.data)
@@ -104,6 +109,11 @@ class TermoController:
         started = saved.get("boiler_started")
         self.boiler_started = started if isinstance(started, str) and started else None
         self._old_gate_held = saved.get("gate_held") is True
+        self.desired = valid_temp(saved.get("room_desired"))
+        self.calling = saved.get("room_calling") is True
+        last_sent = valid_temp(saved.get("room_last_sent"))
+        if last_sent is not None:
+            self._sent = [(now, last_sent)]
         entities = [e for e in (self.climate_entity, self.temp_entity, self.away_entity, self.guests_entity, self.settings.pump_block_entity) if e]
         self._unsubs.append(async_track_state_change_event(self.hass, entities, self._on_event))
         self._unsubs.append(async_track_time_interval(self.hass, self._on_tick, timedelta(seconds=TICK_SECONDS)))
@@ -131,6 +141,9 @@ class TermoController:
                 "away_override_until": self.away_override_until.isoformat() if self.away_override_until else None,
                 "boiler_paused": self.boiler_paused,
                 "boiler_started": self.boiler_started,
+                "room_desired": self.desired,
+                "room_calling": self.calling,
+                "room_last_sent": self._sent[-1][1] if self._sent else None,
             }
         )
 
@@ -163,20 +176,41 @@ class TermoController:
         self._save_soon()
 
     # ------------------------------------------------------------------ lettura del termostato
-    def _climate(self) -> tuple[str | None, float | None, float | None, str | None]:
-        """(modo, obiettivo, temperatura ambiente, azione) del termostato; None dove non si sa."""
+    def _device(self) -> tuple[str | None, float | None, float | None, str | None]:
+        """(modo, obiettivo, sonda interna, azione) così come li dice il termostato; None dove non si sa."""
         st = self.hass.states.get(self.climate_entity)
         if st is None or st.state in ("unavailable", "unknown"):
             return None, None, None, None
-        mode = st.state
-        target = valid_temp(st.attributes.get("temperature"))
-        current = valid_temp(st.attributes.get("current_temperature"))
-        if self.temp_entity:
-            ts = self.hass.states.get(self.temp_entity)
-            override = valid_temp(ts.state) if ts is not None else None
-            if override is not None:
-                current = override
-        return mode, target, current, st.attributes.get("hvac_action")
+        return (st.state, valid_temp(st.attributes.get("temperature")), valid_temp(st.attributes.get("current_temperature")),
+                st.attributes.get("hvac_action"))
+
+    def _room(self) -> float | None:
+        """La temperatura del sensore collegato; None se non c'è o non risponde."""
+        ts = self.hass.states.get(self.temp_entity) if self.temp_entity else None
+        return valid_temp(ts.state) if ts is not None else None
+
+    @property
+    def room_control(self) -> bool:
+        """Il riscaldamento segue il sensore collegato (preferenza accesa e sensore indicato)."""
+        return self.settings.room_sensor_control and self.temp_entity is not None
+
+    def _climate(self) -> tuple[str | None, float | None, float | None, str | None]:
+        """(modo, obiettivo, temperatura ambiente, azione); None dove non si sa.
+
+        Col sensore collegato che regola, l'obiettivo è quello voluto (non quello scritto sul termostato per farlo
+        scaldare o fermare) e l'azione è la richiesta di calore della stanza.
+        """
+        mode, target, current, action = self._device()
+        if mode is None:
+            return None, None, None, None
+        room = self._room()
+        if room is not None:
+            current = room
+        if self.room_control and self.desired is not None and mode in HVAC_ACTIVE:
+            target = self.desired
+            if room is not None:
+                action = "heating" if self.calling else "idle"
+        return mode, target, current, action
 
     @property
     def available(self) -> bool:
@@ -199,6 +233,7 @@ class TermoController:
                 self._end_timer(now, "timer")
             self._run_away(now, startup)
             self._run_schedule(now, startup)
+            self._run_room(now)
         self._run_boiler_program(now)
         self._run_pump_wait()
         async_dispatcher_send(self.hass, self.signal)
@@ -218,8 +253,8 @@ class TermoController:
         st = self.hass.states.get(self.climate_entity)
         if st is None or st.state in ("unavailable", "unknown"):
             return
-        target = valid_temp(st.attributes.get("temperature"))
-        self.gate_waiting = pump_wait(self.pump_blocked(), st.state, target, st.attributes.get("hvac_action"), s)
+        _mode, target, _current, action = self._climate()
+        self.gate_waiting = pump_wait(self.pump_blocked(), st.state, target, action, s)
         if self._old_gate_held:
             # ultimo strascico del vecchio blocco: il termostato era stato spento da noi, si riaccende se deve scaldare
             self._old_gate_held = False
@@ -227,6 +262,65 @@ class TermoController:
             if st.state == "off" and target is not None and target > s.antigelo + 0.01:
                 self._call_many([("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": "heat"})])
                 self._remember("riscaldamento", "blocco del puffer tolto", dt_util.now(), self._climate()[1])
+
+    # ------------------------------------------------------------------ regolazione col sensore collegato
+    def _is_ours(self, setpoint: float, now: datetime) -> bool:
+        """L'obiettivo che il termostato mostra l'abbiamo scritto noi? (l'ultimo scritto, o uno degli ultimi minuti)"""
+        if not self._sent:
+            return False
+        if abs(self._sent[-1][1] - setpoint) < 0.01:
+            return True
+        return any(abs(v - setpoint) < 0.01 and (now - at).total_seconds() < 120 for at, v in self._sent)
+
+    def _drive(self, internal: float | None, setpoint: float | None) -> float | None:
+        """Aggiorna la richiesta di calore e dice l'obiettivo da scrivere sul termostato (None = va bene quello che ha)."""
+        assert self.desired is not None
+        room = self._room()
+        if room is None or internal is None:
+            # senza sensore (o senza sonda del termostato) regola il termostato da solo, sull'obiettivo voluto
+            want = self.desired
+        else:
+            self.calling = room_call(self.calling, room, self.desired, self.settings.room_hysteresis)
+            want = drive_setpoint(self.calling, internal, setpoint, self.settings)
+        return None if want is None or (setpoint is not None and abs(want - setpoint) < 0.01) else want
+
+    @callback
+    def _run_room(self, now: datetime) -> None:
+        """Col sensore collegato che regola: sposta l'obiettivo del termostato perché scaldi o si fermi quando lo dice
+        la stanza. Un obiettivo cambiato sul termostato a mano diventa il nuovo obiettivo voluto."""
+        mode, setpoint, internal, _action = self._device()
+        if not self.room_control:
+            if self.desired is not None:
+                # regolazione appena spenta: al termostato torna l'obiettivo voluto e regola con la sua sonda
+                desired, self.desired, self.calling = self.desired, None, False
+                if mode in HVAC_ACTIVE and setpoint is not None and abs(setpoint - desired) > 0.01:
+                    self._call_many([("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": desired})])
+                self._save_soon()
+            return
+        if mode not in HVAC_ACTIVE or setpoint is None:
+            return
+        idle = setpoint <= self.settings.antigelo + 0.01
+        if self.desired is None:
+            # a riposo non si regola; si comincia quando il termostato ha un obiettivo vero (e non è un nostro comando in corso)
+            if idle or self._own_change(now):
+                return
+            self.desired = setpoint
+            self._save_soon()
+        elif not self._is_ours(setpoint, now) and not self._own_change(now):
+            # obiettivo cambiato sul termostato a mano
+            self.desired = None if idle else setpoint
+            self._save_soon()
+            if idle:
+                self.calling = False
+                return
+        if self._sent and (now - self._sent[-1][0]).total_seconds() < OWN_CHANGE_SECONDS and abs(self._sent[-1][1] - setpoint) > 0.01:
+            return                      # l'ultimo comando non è ancora arrivato al termostato
+        before = self.calling
+        want = self._drive(internal, setpoint)
+        if want is not None:
+            self._call_many([("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": want})])
+        if want is not None or before != self.calling:
+            self._save_soon()
 
     # ------------------------------------------------------------------ programma settimanale della caldaia
     def _run_boiler_program(self, now: datetime) -> None:
@@ -363,20 +457,32 @@ class TermoController:
                     _LOGGER.warning("Servizio %s.%s non riuscito: %s", domain, service, err)
 
         self._last_cmd = dt_util.now()
+        for domain, service, data in calls:
+            if domain == "climate" and service == "set_temperature" and data.get("entity_id") == self.climate_entity:
+                self._sent = [*self._sent[-5:], (self._last_cmd, float(data["temperature"]))]
         self.hass.async_create_task(_run())
 
     def _apply_heat(self, temp: float, reason: str, now: datetime) -> None:
-        mode, _target, _cur, _act = self._climate()
+        mode, setpoint, internal, _act = self._device()
         calls: list[tuple[str, str, dict[str, Any]]] = []
         if mode not in ("heat",):
             calls.append(("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": "heat"}))
-        calls.append(("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": temp}))
-        self._call_many(calls)
+        if self.room_control:
+            # l'obiettivo voluto resta a noi: al termostato va quello che lo fa scaldare o fermare
+            self.desired = temp
+            want = self._drive(internal, setpoint)
+            if want is not None:
+                calls.append(("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": want}))
+        else:
+            calls.append(("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": temp}))
+        if calls:
+            self._call_many(calls)
         self._remember("riscaldamento", reason, now, temp)
 
     def _apply_idle(self, reason: str, now: datetime) -> None:
         s = self.settings
         mode, _target, _cur, _act = self._climate()
+        self.desired, self.calling = None, False
         calls: list[tuple[str, str, dict[str, Any]]] = []
         if s.frost_keep_heat:
             if mode != "heat":
@@ -567,5 +673,6 @@ class TermoController:
             "away_applied": self.away_applied,
             "boiler_program_paused": self.boiler_paused is not None,
             "puffer": {"waiting": self.gate_waiting},
+            "room_control": {"active": self.room_control, "calling": self.calling, "setpoint": self._device()[1]},
             "last_action": self.last_action,
         }

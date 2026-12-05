@@ -126,3 +126,23 @@ def test_empty_or_broken_schedule() -> None:
 @pytest.mark.parametrize("raw", [{}, {"days": "x"}, 5, None])
 def test_slot_garbage(raw) -> None:
     assert Slot.from_dict(raw) is None
+
+
+def test_room_call_and_drive_setpoint() -> None:
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import drive_setpoint, room_call
+
+    # la stanza: si ferma all'obiettivo, riparte 0,3 sotto, in mezzo resta com'era
+    assert room_call(False, 20.7, 21.0, 0.3) is True
+    assert room_call(False, 20.8, 21.0, 0.3) is False and room_call(True, 20.8, 21.0, 0.3) is True
+    assert room_call(True, 21.0, 21.0, 0.3) is False and room_call(True, 21.4, 21.0, 0.3) is False
+    # per scaldare: 3 °C sopra la sonda del termostato, e basta finché lo scarto resta almeno 2,5
+    assert drive_setpoint(True, 19.5, 21.0, S) == 22.5
+    assert drive_setpoint(True, 19.5, 22.5, S) is None and drive_setpoint(True, 20.0, 22.5, S) is None
+    assert drive_setpoint(True, 20.5, 22.5, S) == 23.5
+    assert drive_setpoint(True, 33.5, 30.0, S) == 35.0                      # mai oltre il massimo del termostato
+    # per fermare: 1 °C sotto, e lo si riabbassa prima che lo scarto arrivi alla banda morta
+    assert drive_setpoint(False, 20.0, 23.0, S) == 19.0
+    assert drive_setpoint(False, 20.0, 19.0, S) is None and drive_setpoint(False, 19.5, 19.0, S) is None
+    assert drive_setpoint(False, 19.0, 19.0, S) == 18.0
+    assert drive_setpoint(False, 5.5, 9.0, S) == 5.0 and drive_setpoint(False, 4.0, 5.0, S) is None   # mai sotto l'antigelo
+    assert Settings.from_dict({"room_hysteresis": "7"}).room_hysteresis == 1.0
