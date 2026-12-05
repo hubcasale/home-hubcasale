@@ -589,18 +589,18 @@ export class ImpiantoOverviewCard extends LitElement {
         ? nothing
         : svg`<g class="btn info" role="button" tabindex="0" aria-label="Stato dell'impianto" @click=${() => this._openInfo()}
             @keydown=${(ev: KeyboardEvent) => (ev.key === "Enter" || ev.key === " ") && this._openInfo()}>
-            <rect x="491" y="106" width="66" height="44" rx="14" class="infobg" />
-            <circle cx="505" cy="128" r="7" class="infoc" />
-            <text x="505" y="131.5" class="b" font-size="10" text-anchor="middle">i</text>
-            <text x="516" y="133" class="b" font-size="12">Stato</text>
+            <rect x="491" y="88" width="66" height="62" rx="14" class="infobg" />
+            <circle cx="505" cy="119" r="7" class="infoc" />
+            <text x="505" y="122.5" class="b" font-size="10" text-anchor="middle">i</text>
+            <text x="516" y="124" class="b" font-size="12">Stato</text>
           </g>`}
       ${this._config.charts === false
         ? nothing
         : svg`<g class="btn info" role="button" tabindex="0" aria-label="Grafici" @click=${() => this._openCharts()}
             @keydown=${(ev: KeyboardEvent) => (ev.key === "Enter" || ev.key === " ") && this._openCharts()}>
-            <rect x="561" y="106" width="66" height="44" rx="14" class="infobg" />
-            <polyline points="567,134 572,125 576,130 582,120" class="infoc" />
-            <text x="585" y="133" class="b" font-size="11">Grafici</text>
+            <rect x="561" y="88" width="66" height="62" rx="14" class="infobg" />
+            <polyline points="567,125 572,116 576,121 582,111" class="infoc" />
+            <text x="585" y="124" class="b" font-size="11">Grafici</text>
           </g>`}
 
       <!-- potenze: solare (entra nell'accumulo), riscaldamento (esce verso i termosifoni) e acqua calda (esce dalla serpentina sanitaria) -->
