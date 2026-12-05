@@ -71,7 +71,28 @@ export class ImpiantoRoomsCard extends LitElement {
 
   private _target(): number | null {
     const id = this._config.target_entity ?? "climate.termostato";
+    // se il riscaldamento segue un sensore delle stanze, sul termostato cè solo lobiettivo che lo fa scaldare o
+    // fermare: quello voluto lo dice il sensore «Modalità» del termostato di Home Hubcasale
+    const mode = this._modeSensor();
+    if (mode) {
+      const wanted = toNum(String(mode.attributes?.obiettivo ?? ""));
+      if (wanted !== null) return wanted;
+    }
     return toNum(String(this.hass?.states[id]?.attributes?.temperature ?? ""));
+  }
+
+  private _modeId = "";
+  private _modeSought = 0;
+  /** Il sensore «Modalità» del termostato, solo mentre regola col sensore collegato (cercato una volta, poi ricordato). */
+  private _modeSensor() {
+    const states = this.hass?.states ?? {};
+    if (!this._modeId && Date.now() - this._modeSought > 30000) {
+      // non trovato (ancora): si riprova ogni tanto, l'integrazione può caricarsi dopo la scheda
+      this._modeSought = Date.now();
+      this._modeId = Object.keys(states).find((k) => k.startsWith("sensor.") && states[k].attributes?.regola_col_sensore !== undefined) ?? "";
+    }
+    const st = this._modeId ? states[this._modeId] : undefined;
+    return st && st.attributes?.regola_col_sensore === true ? st : undefined;
   }
 
   private _open(roomId: string): void {
@@ -161,7 +182,8 @@ export class ImpiantoRoomsCard extends LitElement {
       gap: 4px;
       height: 100%;
       box-sizing: border-box;
-      --below: 50px;
+      /* spazio sotto le colonne: umidità (6 + 20) e nome su due righe (3 + 27) */
+      --below: 56px;
     }
     .head {
       display: flex;
@@ -207,7 +229,8 @@ export class ImpiantoRoomsCard extends LitElement {
       gap: 6px;
       flex: 1;
       min-height: 112px;
-      margin-top: 12px;
+      /* spazio per la scritta «obiettivo» quando la linea è in cima */
+      margin-top: 20px;
     }
     .col {
       display: grid;
@@ -245,7 +268,8 @@ export class ImpiantoRoomsCard extends LitElement {
       color: #111;
       font-weight: 700;
       font-size: 13px;
-      min-height: 10px;
+      /* anche la colonna più bassa contiene il suo numero */
+      min-height: 26px;
       position: relative;
       z-index: 1;
     }
@@ -256,15 +280,26 @@ export class ImpiantoRoomsCard extends LitElement {
       background: var(--card-background-color);
       border-radius: 10px;
       padding: 2px 9px;
+      height: 20px;
+      line-height: 16px;
+      box-sizing: border-box;
+      white-space: nowrap;
+      max-width: 100%;
     }
+    /* nome: sempre due righe di spazio (così le colonne restano allineate) e a capo anche dentro una parola lunga */
     .nm {
-      margin-top: 3px;
+      margin: 3px -3px 0;
+      width: calc(100% + 6px);
+      height: 27px;
       font-size: 11.5px;
-      line-height: 1.15;
+      line-height: 13.5px;
       text-align: center;
       color: var(--secondary-text-color);
-      overflow-wrap: break-word;
-      min-height: 14px;
+      overflow-wrap: anywhere;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
     }
     .tline {
       position: absolute;
@@ -288,21 +323,26 @@ export class ImpiantoRoomsCard extends LitElement {
     @container (max-width: 480px) {
       .rooms {
         padding: 12px 10px 8px;
+        --below: 49px;
       }
       .area {
         gap: 3px;
       }
       .nm {
-        font-size: 9.5px;
-        letter-spacing: -0.2px;
+        font-size: 9px;
+        letter-spacing: -0.3px;
+        height: 22px;
+        line-height: 11px;
       }
       .hum {
         font-size: 11px;
-        padding: 2px 5px;
+        padding: 1px 4px;
+        height: 18px;
       }
       .bar {
         font-size: 11px;
         width: 84%;
+        min-height: 24px;
       }
       .chip {
         font-size: 12px;
