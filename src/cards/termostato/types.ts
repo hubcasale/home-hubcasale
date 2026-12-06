@@ -33,6 +33,7 @@ export interface TermoSettings {
   pump_block_entity: string;
   room_sensor_control: boolean;
   room_hysteresis: number;
+  room_confirm_minutes: number;
 }
 
 /** Una fascia: giorni (0 = lunedì), "HH:MM" di inizio e fine e temperatura; se la fine non segue l'inizio finisce il giorno dopo. */

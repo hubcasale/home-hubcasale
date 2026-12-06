@@ -145,4 +145,32 @@ def test_room_call_and_drive_setpoint() -> None:
     assert drive_setpoint(False, 20.0, 19.0, S) is None and drive_setpoint(False, 19.5, 19.0, S) is None
     assert drive_setpoint(False, 19.0, 19.0, S) == 18.0
     assert drive_setpoint(False, 5.5, 9.0, S) == 5.0 and drive_setpoint(False, 4.0, 5.0, S) is None   # mai sotto l'antigelo
-    assert Settings.from_dict({"room_hysteresis": "7"}).room_hysteresis == 1.0
+    assert Settings.from_dict({"room_hysteresis": "7"}).room_hysteresis == 3.0
+    assert Settings.from_dict({"room_hysteresis": "0"}).room_hysteresis == 0.1
+    assert Settings.from_dict({"room_confirm_minutes": "99"}).room_confirm_minutes == 30
+    assert Settings.from_dict({"room_confirm_minutes": "-4"}).room_confirm_minutes == 0
+    assert Settings().room_confirm_minutes == 5
+
+
+def test_room_call_confirmed() -> None:
+    from datetime import datetime, timedelta
+
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import room_call_confirmed as rc
+
+    t0 = datetime(2030, 10, 21, 22, 0, 0)
+    # richiesta nuova: sotto la soglia (21,0 - 0,3) ma solo da pochi secondi -> aspetta; dopo 5 minuti parte
+    assert rc(False, 20.6, 21.0, 0.3, None, t0, 300) == (False, t0)
+    assert rc(False, 20.6, 21.0, 0.3, t0, t0 + timedelta(seconds=299), 300) == (False, t0)
+    assert rc(False, 20.6, 21.0, 0.3, t0, t0 + timedelta(seconds=300), 300) == (True, None)
+    # un picco: la stanza torna dentro la soglia prima della conferma -> il conteggio riparte da zero
+    assert rc(False, 20.9, 21.0, 0.3, t0, t0 + timedelta(seconds=120), 300) == (False, None)
+    # scarto grande (>= 1,5 °C): parte subito
+    assert rc(False, 19.4, 21.0, 0.3, None, t0, 300) == (True, None)
+    # senza conferma (0 minuti) parte subito, come prima
+    assert rc(False, 20.7, 21.0, 0.3, None, t0, 0) == (True, None)
+    # già in richiesta: resta tale dentro l'isteresi, si ferma subito all'obiettivo
+    assert rc(True, 20.8, 21.0, 0.3, None, t0, 300) == (True, None)
+    assert rc(True, 21.0, 21.0, 0.3, None, t0, 300) == (False, None)
+    # appena avviato: nessuna richiesta nuova (nemmeno con scarto grande), ma si ferma comunque
+    assert rc(False, 19.4, 21.0, 0.3, None, t0, 300, allow_start=False) == (False, None)
+    assert rc(True, 21.2, 21.0, 0.3, None, t0, 300, allow_start=False) == (False, None)

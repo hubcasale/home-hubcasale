@@ -5,7 +5,7 @@ import { gaugeSvg } from "../src/cards/termostato/gauge";
 import { HELP } from "../src/cards/termostato/help";
 import type { SlotData, TermoSettings } from "../src/cards/termostato/types";
 
-const S: TermoSettings = { antigelo: 5, min_target: 10, max_target: 23, default_target: 20.5, timer_max_hours: 6, frost_keep_heat: true, away_setback: true, away_minutes: 30, notify_enabled: true, notify_service: "", notify_targets: [], boiler_program_pause: false, boiler_program_switch: "", boiler_climate: "", boiler_stop_after_timer: true, pump_block_entity: "", room_sensor_control: false, room_hysteresis: 0.3 };
+const S: TermoSettings = { antigelo: 5, min_target: 10, max_target: 23, default_target: 20.5, timer_max_hours: 6, frost_keep_heat: true, away_setback: true, away_minutes: 30, notify_enabled: true, notify_service: "", notify_targets: [], boiler_program_pause: false, boiler_program_switch: "", boiler_climate: "", boiler_stop_after_timer: true, pump_block_entity: "", room_sensor_control: false, room_hysteresis: 0.3, room_confirm_minutes: 5 };
 
 test("fmtTemp e toNumber", () => {
   assert.equal(fmtTemp(20.5), "20,5");

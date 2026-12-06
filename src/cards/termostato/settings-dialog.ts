@@ -5,7 +5,7 @@ import { clampStep, externalPumpBlock, externalPumpBlockText, fmtTemp, validateS
 import { HELP } from "./help";
 import type { HomeAssistant, TermoInfo, TermoSettings } from "./types";
 
-type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes";
+type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes";
 type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control";
 type BoilerKey = "boiler_program_switch" | "boiler_climate" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
@@ -19,6 +19,8 @@ const NUMS: Record<NumKey, NumField> = {
   default_target: { key: "default_target", label: "Obiettivo predefinito", unit: "°C", min: 5, max: 35, step: 0.5 },
   timer_max_hours: { key: "timer_max_hours", label: "Durata massima del timer", unit: "h", min: 1, max: 24, step: 1 },
   away_minutes: { key: "away_minutes", label: "Minuti di casa vuota prima di abbassare", unit: "min", min: 0, max: 1440, step: 5 },
+  room_hysteresis: { key: "room_hysteresis", label: "Riparte quando la stanza scende di", unit: "°C", min: 0.1, max: 3, step: 0.1 },
+  room_confirm_minutes: { key: "room_confirm_minutes", label: "Conferma prima di ripartire", unit: "min", min: 0, max: 30, step: 1 },
 };
 
 interface Block {
@@ -249,7 +251,7 @@ export class TermostatoSettingsDialog extends LitElement {
           ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}`;
       }
       default:
-        return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["sensor"], false)}${this._src.temperature_sensor ? this._boolRow("room_sensor_control", "Il riscaldamento segue questo sensore") : nothing}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
+        return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["sensor"], false)}${this._src.temperature_sensor ? this._boolRow("room_sensor_control", "Il riscaldamento segue questo sensore") : nothing}${this._src.temperature_sensor && this._s.room_sensor_control ? html`${this._numRow("room_hysteresis")}${this._numRow("room_confirm_minutes")}` : nothing}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
     }
   }
 

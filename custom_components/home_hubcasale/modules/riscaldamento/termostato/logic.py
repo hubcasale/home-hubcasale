@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, fields, replace
+from datetime import datetime
 from typing import Any
 
 MODE_PROGRAM = "programma"
@@ -65,6 +66,7 @@ class Settings:
     pump_block_entity: str = ""           # un altro dispositivo blocca la pompa dei radiatori (acceso = bloccata): solo avviso
     room_sensor_control: bool = False     # il riscaldamento segue il sensore di temperatura collegato, non la sonda del termostato
     room_hysteresis: float = 0.3          # col sensore collegato: riparte quando la stanza scende di tanto sotto l'obiettivo
+    room_confirm_minutes: int = 5         # ... e solo se ci resta per tanti minuti (0 = subito): scarta i picchi del sensore
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "Settings":
@@ -106,7 +108,8 @@ class Settings:
             default_target=default,
             timer_max_hours=min(max(self.timer_max_hours, 1), 24),
             away_minutes=min(max(self.away_minutes, 0), 1440),
-            room_hysteresis=min(max(round(self.room_hysteresis, 1), 0.1), 1.0),
+            room_hysteresis=min(max(round(self.room_hysteresis, 1), 0.1), 3.0),
+            room_confirm_minutes=min(max(self.room_confirm_minutes, 0), 30),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -201,6 +204,29 @@ def room_call(calling: bool, room: float, desired: float, hysteresis: float) -> 
     if room <= desired - hysteresis + 0.001:
         return True
     return calling
+
+
+ROOM_EMERGENCY = 1.5    # scarto (°C) sotto l'obiettivo oltre il quale la richiesta di calore parte senza aspettare la conferma
+
+
+def room_call_confirmed(calling: bool, room: float, desired: float, hysteresis: float, below_since: datetime | None,
+                        now: datetime, confirm_seconds: float, allow_start: bool = True) -> tuple[bool, datetime | None]:
+    """Come `room_call`, ma la richiesta di calore NUOVA parte solo se la stanza resta sotto la soglia per `confirm_seconds`
+    (un picco di pochi secondi del sensore non la fa partire) o se lo scarto è grande (ROOM_EMERGENCY). Fermarsi è immediato.
+    `allow_start` falso (per esempio subito dopo l'avvio di Home Assistant) impedisce di cominciare una nuova richiesta.
+    Ritorna (richiesta, da quando la stanza è sotto la soglia o None)."""
+    if room >= desired - 0.001:
+        return False, None
+    if calling:
+        return True, None
+    if room > desired - hysteresis + 0.001 or not allow_start:
+        return False, None
+    if confirm_seconds <= 0 or desired - room >= ROOM_EMERGENCY - 0.001:
+        return True, None
+    since = below_since or now
+    if (now - since).total_seconds() >= confirm_seconds:
+        return True, None
+    return False, since
 
 
 def drive_setpoint(calling: bool, internal: float, setpoint: float | None, s: Settings) -> float | None:

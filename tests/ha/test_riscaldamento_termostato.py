@@ -1,6 +1,6 @@
 """Prove dentro un Home Assistant vero (pytest-homeassistant-custom-component): configurazione, entità, programma, timer, assenza."""
 import pytest
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from homeassistant.core import HomeAssistant
@@ -663,6 +663,11 @@ async def test_room_sensor_drives_the_thermostat(hass: HomeAssistant, hass_ws_cl
     await _room(hass, 20.3)
     assert not ctl.calling and _setpoint(hass) == 19.0
     await _room(hass, 20.2)
+    assert not ctl.calling and _setpoint(hass) == 19.0                                # sotto la soglia, ma si aspetta la conferma
+    t0 = datetime(2030, 10, 21, 5, 0, tzinfo=ROME)
+    await _tick(hass, freezer, t0 + timedelta(minutes=4))                              # finita l'attesa dopo l'avvio: parte il conteggio
+    assert not ctl.calling
+    await _tick(hass, freezer, t0 + timedelta(minutes=10))                            # 5 minuti sotto la soglia: riparte
     assert ctl.calling and _setpoint(hass) == 23.0
     # obiettivo dalla scheda: cambia quello voluto, non quello del termostato se va già bene
     client = await hass_ws_client(hass)
@@ -738,3 +743,68 @@ async def test_room_sensor_with_program_and_timer(hass: HomeAssistant, freezer) 
     assert _setpoint(hass) == 18.0 and ctl.mode == "programma"                   # fermo, ma sempre «in programma»
     await _tick(hass, freezer, datetime(2030, 10, 21, 9, 0, 30, tzinfo=ROME))
     assert ctl.desired is None and _setpoint(hass) == 5.0 and ctl.mode == "programma"
+
+
+async def test_room_sensor_spike_does_not_call(hass: HomeAssistant, freezer) -> None:
+    """Un picco del sensore (stasera: 18,35 invece di 19,0 per pochi secondi) non fa partire il riscaldamento."""
+    hass.states.async_set(ROOM, "20.5")
+    entry, ctl, calls = await _setup(hass, {"room_sensor_control": True}, {"temperature_sensor": ROOM}, start=20.5)
+    t0 = datetime(2030, 10, 21, 5, 0, tzinfo=ROME)
+    await _tick(hass, freezer, t0 + timedelta(minutes=5))                              # fuori dall'attesa dopo l'avvio
+    await _room(hass, 20.6)                                                            # raggiunto l'obiettivo: ferma
+    assert not ctl.calling and _setpoint(hass) == 18.0
+    n = len(calls)
+    await _room(hass, 20.0)                                                            # picco: 0,5 sotto l'obiettivo
+    await _tick(hass, freezer, t0 + timedelta(minutes=7))
+    await _room(hass, 20.6)                                                            # dopo pochi minuti è rientrato
+    await _tick(hass, freezer, t0 + timedelta(minutes=12))
+    assert not ctl.calling and len(calls) == n
+    # un calo vero, che dura: dopo la conferma riparte (e il conteggio non conserva il picco di prima)
+    await _room(hass, 20.0)
+    await _tick(hass, freezer, t0 + timedelta(minutes=14))
+    assert not ctl.calling
+    await _tick(hass, freezer, t0 + timedelta(minutes=19, seconds=30))
+    assert ctl.calling and _setpoint(hass) == 22.0
+
+
+async def test_room_sensor_big_drop_calls_at_once_and_zero_confirm(hass: HomeAssistant, freezer) -> None:
+    hass.states.async_set(ROOM, "20.5")
+    entry, ctl, calls = await _setup(hass, {"room_sensor_control": True}, {"temperature_sensor": ROOM}, start=20.5)
+    t0 = datetime(2030, 10, 21, 5, 0, tzinfo=ROME)
+    await _tick(hass, freezer, t0 + timedelta(minutes=5))
+    await _room(hass, 20.6)
+    assert not ctl.calling
+    await _room(hass, 18.9)                                                            # 1,6 °C sotto: serve calore subito
+    assert ctl.calling
+    await _room(hass, 20.6)
+    assert not ctl.calling
+    # con la conferma a zero minuti riparte subito, come prima della 0.9.3
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import Settings
+
+    ctl.update_settings(Settings.from_dict({"room_sensor_control": True, "room_confirm_minutes": 0}))
+    await hass.async_block_till_done()
+    await _room(hass, 20.1)
+    assert ctl.calling
+
+
+async def test_room_sensor_no_new_call_just_after_restart(hass: HomeAssistant, freezer) -> None:
+    """Dopo un riavvio di Home Assistant i sensori tornano uno alla volta: per qualche minuto non parte nessuna richiesta nuova."""
+    hass.states.async_set(ROOM, "20.5")
+    entry, ctl, calls = await _setup(hass, {"room_sensor_control": True}, {"temperature_sensor": ROOM}, start=20.5)
+    t0 = datetime(2030, 10, 21, 5, 0, tzinfo=ROME)
+    await _tick(hass, freezer, t0 + timedelta(minutes=5))
+    await _room(hass, 20.6)
+    assert not ctl.calling
+    await hass.config_entries.async_unload(entry.hub_id)
+    await hass.async_block_till_done()
+    await hass.config_entries.async_setup(entry.hub_id)
+    await hass.async_block_till_done()
+    ctl = controllers(hass)[entry.entry_id]
+    assert not ctl.calling
+    await _room(hass, 19.0)                                                            # picco di avvio, anche grande
+    assert not ctl.calling
+    await _tick(hass, freezer, t0 + timedelta(minutes=6))                              # ancora nei primi 3 minuti
+    assert not ctl.calling
+    await _room(hass, 20.6)                                                            # il sensore si assesta
+    await _tick(hass, freezer, t0 + timedelta(minutes=20))
+    assert not ctl.calling

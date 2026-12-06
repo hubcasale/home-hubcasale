@@ -102,6 +102,8 @@ embedded: true  # senza cornice, per metterla dentro un'altra scheda
 
 Quadrante con l'ago, + e −, modalità Programma / Manuale / Timer / Spento, programma settimanale e preferenze in sei blocchi (Temperature, Timer, Casa vuota, Annunci vocali, Programma della caldaia, Collegamenti), ciascuno con la sua spiegazione. Con un servizio `notify.*` (per esempio `notify.alexa_media`) annuncia a voce inizio e fine del timer, i cambi del programma, la casa vuota e il rientro.
 
+**Il riscaldamento segue il sensore di una stanza (o la media di più stanze).** In «Collegamenti», con un sensore di temperatura indicato, la preferenza «Il riscaldamento segue questo sensore» fa decidere al sensore quando scaldare, al posto della sonda del termostato (e della sua banda morta). Il riscaldamento si ferma quando il sensore raggiunge l'obiettivo e **riparte** quando scende sotto di «Riparte quando la stanza scende di» (0,3 °C all'inizio, da 0,1 a 3 °C) e ci resta per «Conferma prima di ripartire» (5 minuti all'inizio, da 0 a 30), così un picco del sensore non lo fa partire. Parte subito, senza conferma, se la stanza è sotto l'obiettivo di 1,5 °C o più, o se l'obiettivo è appena cambiato (programma, timer, scheda). Nei primi 3 minuti dopo l'avvio di Home Assistant non parte nessuna richiesta nuova, perché i sensori tornano uno alla volta. Con la caldaia a pellet, che rende meglio con accensioni lunghe, conviene un'isteresi più alta (0,5–1 °C).
+
 Le schede sono pensate per il tocco (tablet): nessun suggerimento al passaggio del mouse, pulsanti da almeno 44 px.
 
 ### Servizi (script, automazioni, Assist)

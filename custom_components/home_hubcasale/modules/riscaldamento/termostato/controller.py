@@ -17,10 +17,10 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
+from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN, ROOM_STARTUP_GRACE_SECONDS, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
 from .logic import (
     HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, drive_setpoint, format_minutes,
-    format_temp, is_idle, pump_wait, room_call, timer_target, valid_temp,
+    format_temp, is_idle, pump_wait, room_call_confirmed, timer_target, valid_temp,
 )
 from .schedule import Schedule
 
@@ -67,6 +67,9 @@ class TermoController:
         # se la stanza chiede calore e gli ultimi obiettivi scritti da noi (per riconoscere i cambi fatti a mano)
         self.desired: float | None = None
         self.calling = False
+        self._below_since: datetime | None = None      # da quando la stanza è sotto la soglia di ripartenza (conferma)
+        self._desired_seen: float | None = None         # l'ultimo obiettivo voluto visto: se cambia, la richiesta parte subito
+        self._grace_until: datetime | None = None       # fino a quando, dopo l'avvio, non parte una nuova richiesta
         self._sent: list[tuple[datetime, float]] = []
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list = []
@@ -111,6 +114,8 @@ class TermoController:
         self._old_gate_held = saved.get("gate_held") is True
         self.desired = valid_temp(saved.get("room_desired"))
         self.calling = saved.get("room_calling") is True
+        self._desired_seen = self.desired
+        self._grace_until = now + timedelta(seconds=ROOM_STARTUP_GRACE_SECONDS)
         last_sent = valid_temp(saved.get("room_last_sent"))
         if last_sent is not None:
             self._sent = [(now, last_sent)]
@@ -272,15 +277,26 @@ class TermoController:
             return True
         return any(abs(v - setpoint) < 0.01 and (now - at).total_seconds() < 120 for at, v in self._sent)
 
-    def _drive(self, internal: float | None, setpoint: float | None) -> float | None:
-        """Aggiorna la richiesta di calore e dice l'obiettivo da scrivere sul termostato (None = va bene quello che ha)."""
+    def _drive(self, internal: float | None, setpoint: float | None, now: datetime) -> float | None:
+        """Aggiorna la richiesta di calore e dice l'obiettivo da scrivere sul termostato (None = va bene quello che ha).
+
+        Una richiesta NUOVA, a parità di obiettivo, parte solo se la stanza resta sotto la soglia per `room_confirm_minutes`
+        (un picco del sensore non conta) e non nei primi minuti dopo l'avvio; con un obiettivo nuovo (programma, scheda,
+        timer) parte subito."""
         assert self.desired is not None
         room = self._room()
         if room is None or internal is None:
             # senza sensore (o senza sonda del termostato) regola il termostato da solo, sull'obiettivo voluto
+            self._below_since = None
             want = self.desired
         else:
-            self.calling = room_call(self.calling, room, self.desired, self.settings.room_hysteresis)
+            new_target = self._desired_seen is None or abs(self._desired_seen - self.desired) > 0.01
+            self._desired_seen = self.desired
+            in_grace = self._grace_until is not None and now < self._grace_until
+            confirm = 0.0 if new_target else self.settings.room_confirm_minutes * 60.0
+            self.calling, self._below_since = room_call_confirmed(
+                self.calling, room, self.desired, self.settings.room_hysteresis, self._below_since, now, confirm,
+                allow_start=new_target or not in_grace)
             want = drive_setpoint(self.calling, internal, setpoint, self.settings)
         return None if want is None or (setpoint is not None and abs(want - setpoint) < 0.01) else want
 
@@ -289,6 +305,8 @@ class TermoController:
         """Col sensore collegato che regola: sposta l'obiettivo del termostato perché scaldi o si fermi quando lo dice
         la stanza. Un obiettivo cambiato sul termostato a mano diventa il nuovo obiettivo voluto."""
         mode, setpoint, internal, _action = self._device()
+        if self.desired is None:
+            self._desired_seen, self._below_since = None, None
         if not self.room_control:
             if self.desired is not None:
                 # regolazione appena spenta: al termostato torna l'obiettivo voluto e regola con la sua sonda
@@ -316,7 +334,7 @@ class TermoController:
         if self._sent and (now - self._sent[-1][0]).total_seconds() < OWN_CHANGE_SECONDS and abs(self._sent[-1][1] - setpoint) > 0.01:
             return                      # l'ultimo comando non è ancora arrivato al termostato
         before = self.calling
-        want = self._drive(internal, setpoint)
+        want = self._drive(internal, setpoint, now)
         if want is not None:
             self._call_many([("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": want})])
         if want is not None or before != self.calling:
@@ -470,7 +488,7 @@ class TermoController:
         if self.room_control:
             # l'obiettivo voluto resta a noi: al termostato va quello che lo fa scaldare o fermare
             self.desired = temp
-            want = self._drive(internal, setpoint)
+            want = self._drive(internal, setpoint, now)
             if want is not None:
                 calls.append(("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": want}))
         else:
