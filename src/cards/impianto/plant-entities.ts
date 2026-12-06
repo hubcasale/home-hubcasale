@@ -85,7 +85,7 @@ export interface PlantEntities {
   consent_state: string;
   /** calore utile nel puffer (kWh sopra 40 °C, da tutte le sonde: ha-packages puffer_energia.yaml) */
   puffer_energy: string;
-  /** acqua calda sanitaria, sonde sui tubi della centralina: calda miscelata verso le utenze, fredda dalla rete, prelievo in corso e calo dell'ultimo prelievo */
+  /** acqua calda sanitaria, sonde sui tubi della centralina: calda miscelata verso le utenze, fredda dalla rete; prelievo in corso (riconosciuto da Node-RED) e calo dell'ultimo prelievo (ha-packages/acqua_calda_consumi.yaml) */
   dhw_hot: string;
   dhw_cold: string;
   dhw_draw: string;
@@ -191,8 +191,8 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   consent_state: "sensor.locale_caldaia_centralina_caldaia_consenso_pompa_stato",
   dhw_hot: "sensor.locale_caldaia_centralina_caldaia_acs_miscelata",
   dhw_cold: "sensor.locale_caldaia_centralina_caldaia_acs_fredda",
-  dhw_draw: "binary_sensor.locale_caldaia_centralina_caldaia_acqua_calda_prelievo",
-  dhw_drop: "sensor.locale_caldaia_centralina_caldaia_acqua_calda_calo_ultimo_prelievo",
+  dhw_draw: "binary_sensor.acqua_calda_prelievo_node_red",
+  dhw_drop: "sensor.acqua_calda_calo_ultimo_prelievo",
   dhw_flow: "sensor.acqua_calda_portata",
   dhw_power: "sensor.acqua_calda_potenza",
   dhw_energy_today: "sensor.acqua_calda_energia_oggi",
