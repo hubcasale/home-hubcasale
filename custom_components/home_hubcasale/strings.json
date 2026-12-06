@@ -140,6 +140,18 @@
       "luci_in_corso": {
         "name": "Running timers"
       },
+      "natale_stato": {
+        "name": "Schedule status",
+        "state": {
+          "programma_spento": "Schedule off",
+          "fuori_periodo": "Out of season",
+          "in_attesa": "Waiting",
+          "in_orario": "Lights on time"
+        }
+      },
+      "natale_prossimo_cambio": {
+        "name": "Next change"
+      },
       "elettrodomestici_stato": {
         "name": "Status",
         "state": {
@@ -300,6 +312,9 @@
       },
       "luci_tenuta": {
         "name": "Keep on"
+      },
+      "natale_programma": {
+        "name": "Schedule"
       },
       "stufa_programmazione": {
         "name": "Schedule"

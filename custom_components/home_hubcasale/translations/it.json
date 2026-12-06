@@ -140,6 +140,18 @@
       "luci_in_corso": {
         "name": "Timer in corso"
       },
+      "natale_stato": {
+        "name": "Stato del programma",
+        "state": {
+          "programma_spento": "Programma spento",
+          "fuori_periodo": "Fuori periodo",
+          "in_attesa": "In attesa",
+          "in_orario": "In orario"
+        }
+      },
+      "natale_prossimo_cambio": {
+        "name": "Prossimo cambio"
+      },
       "elettrodomestici_stato": {
         "name": "Stato",
         "state": {
@@ -300,6 +312,9 @@
       },
       "luci_tenuta": {
         "name": "Tieni accesa"
+      },
+      "natale_programma": {
+        "name": "Programma"
       },
       "stufa_programmazione": {
         "name": "Programmazione"

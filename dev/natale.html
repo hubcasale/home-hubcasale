@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luci di Natale (prova)</title>
+<style>
+  :root { --card-background-color:#fff; --primary-text-color:#212121; --secondary-text-color:#727272; --divider-color:#e0e0e0; --secondary-background-color:#f2f2f2; --primary-color:#03a9f4; }
+  body.dark { --card-background-color:#1c1c1c; --primary-text-color:#e1e1e1; --secondary-text-color:#9b9b9b; --divider-color:#3a3a3a; --secondary-background-color:#2a2a2a; background:#111; }
+  body { margin:0; padding:16px; background:#e9ecef; font-family:Roboto,Helvetica,Arial,sans-serif; }
+  .wrap { max-width:780px; margin:0 auto; }
+  ha-icon { display:inline-block; width:1em; height:1em; }
+</style></head>
+<body><div class="wrap" id="root"></div>
+<script>customElements.define('ha-card', class extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<style>:host{display:block;background:var(--ha-card-background,var(--card-background-color));border-radius:12px;box-shadow:0 1px 4px rgba(0,0,0,.15);color:var(--primary-text-color)}</style><slot></slot>'}});</script>
+<script>customElements.define('ha-icon', class extends HTMLElement{connectedCallback(){this.textContent='●'; this.style.fontSize='14px'}});</script>
+<script type="module" src="build/home-hubcasale.js?m=natale"></script>
+<script type="module">
+// Parametri: ?theme=dark  ?stato=in_orario|in_attesa|fuori_periodo|programma_spento  ?vuoto=1  ?colore=green  ?open=1
+const params = new URLSearchParams(location.search);
+if (params.get("theme") === "dark") document.body.classList.add("dark");
+const stato = params.get("stato") || "in_orario";
+const now = new Date();
+const today = (h, m) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).toISOString();
+const next = { in_orario: [today(23, 30), "off"], in_attesa: [today(23, 59), "on"], fuori_periodo: [new Date(now.getFullYear() + 1, 11, 8, 17, 0).toISOString(), "on"], programma_spento: [null, null] }[stato];
+const on = stato === "in_orario";
+let states = {
+  "light.luci_albero_natale": { entity_id:"light.luci_albero_natale", state: on ? "on" : "off", attributes:{ friendly_name:"Luci albero Natale" } },
+  "switch.presepe": { entity_id:"switch.presepe", state: on ? "on" : "off", attributes:{ friendly_name:"Presepe" } },
+  "light.balcone": { entity_id:"light.balcone", state:"unavailable", attributes:{ friendly_name:"Luci balcone" } },
+  "light.finestra_cucina": { entity_id:"light.finestra_cucina", state:"off", attributes:{ friendly_name:"Stella finestra cucina" } },
+  "switch.ghirlanda": { entity_id:"switch.ghirlanda", state:"off", attributes:{ friendly_name:"Ghirlanda ingresso" } },
+  "sensor.n_stato": { entity_id:"sensor.n_stato", state: stato, attributes:{} },
+  "sensor.n_prossimo": { entity_id:"sensor.n_prossimo", state: next[0] ?? "unknown", attributes:{} },
+  "switch.n_programma": { entity_id:"switch.n_programma", state: stato === "programma_spento" ? "off" : "on", attributes:{} },
+};
+const empty = params.get("vuoto") === "1";
+let info = {
+  title:"Luci di Natale", enabled: stato !== "programma_spento",
+  entities: empty ? [] : ["light.luci_albero_natale", "switch.presepe", "light.balcone"],
+  start:"12-08", end:"01-06",
+  timers: empty ? [] : [{ on:"sunset-30", off:"23:30", days:[0,1,2,3,4,5,6] }, { on:"06:30", off:"sunrise+15", days:[0,1,2,3,4] }],
+  state:{ status: stato, on_now: on, in_period: stato !== "fuori_periodo", next: next[0], next_action: next[1] },
+  entity_ids:{ stato:"sensor.n_stato", prossimo_cambio:"sensor.n_prossimo", programma:"switch.n_programma" },
+};
+const el = document.createElement("luci-natale-card");
+const setState = (id, state) => { states = { ...states, [id]: { ...states[id], state } }; el.hass = { ...hass, states }; };
+const hass = { states, callService: async (domain, service, data) => {
+    const ids = [].concat(data.entity_id);
+    for (const id of ids) {
+      const cur = states[id]?.state; if (cur !== "on" && cur !== "off") continue;
+      setState(id, service === "toggle" ? (cur === "on" ? "off" : "on") : service === "turn_on" ? "on" : "off");
+      if (id === "switch.n_programma") { info = { ...info, enabled: states[id].state === "on", state: { ...info.state, status: states[id].state === "on" ? stato : "programma_spento" } }; setState("sensor.n_stato", info.state.status); }
+    }
+  }, callWS: async (m) => {
+    if (m.type === "home_hubcasale/natale/info") return info;
+    if (m.type === "home_hubcasale/natale/update") { const { type, ...rest } = m; info = { ...info, ...rest }; return info; }
+    if (m.type === "home_hubcasale/natale/action") { for (const id of info.entities) if (states[id].state !== "unavailable") setState(id, m.action === "on" ? "on" : "off"); return { ok:true }; }
+    throw new Error("non gestito " + m.type); } };
+el.setConfig({ type:"custom:luci-natale-card", color: params.get("colore") || undefined, title: params.get("titolo") || undefined }); el.hass = hass;
+document.getElementById("root").appendChild(el);
+if (params.get("open")) setTimeout(() => el.querySelector("*")?._openSettings?.(), 800);
+</script></body></html>

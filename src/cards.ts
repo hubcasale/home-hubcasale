@@ -89,6 +89,15 @@ export const CARDS: LazyCard[] = [
     load: () => import("./cards/luci-timer/luci-timer-card").then((m) => m.LuciTimerCard),
   },
   {
+    tag: "luci-natale-card",
+    module: "natale",
+    name: "Luci di Natale",
+    description: "Luci di Natale: stato del programma, accendi e spegni tutte, periodo e orari dalle preferenze.",
+    size: 3,
+    grid: () => ({ columns: 12, rows: "auto", min_columns: 4 }),
+    load: () => import("./cards/natale/luci-natale-card").then((m) => m.LuciNataleCard),
+  },
+  {
     tag: "ev-charge-flow-card",
     module: "schede",
     name: "EV Charge Flow Card",
