@@ -152,6 +152,24 @@
       "natale_prossimo_cambio": {
         "name": "Next change"
       },
+      "natale_stato_interno": {
+        "name": "Status, indoor",
+        "state": {
+          "programma_spento": "Schedule off",
+          "fuori_periodo": "Out of season",
+          "in_attesa": "Waiting",
+          "in_orario": "Lights on time"
+        }
+      },
+      "natale_stato_esterno": {
+        "name": "Status, outdoor",
+        "state": {
+          "programma_spento": "Schedule off",
+          "fuori_periodo": "Out of season",
+          "in_attesa": "Waiting",
+          "in_orario": "Lights on time"
+        }
+      },
       "elettrodomestici_stato": {
         "name": "Status",
         "state": {

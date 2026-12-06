@@ -20,24 +20,42 @@ export interface TimerCfg {
   days: number[];
 }
 
+/** Le due zone: luci di dentro casa e luci di fuori (giardino, balcone…), ognuna con i suoi orari. */
+export type ZoneKey = "indoor" | "outdoor";
+export const ZONE_KEYS: ZoneKey[] = ["indoor", "outdoor"];
+
+export interface ZoneCfg {
+  entities: string[];
+  timers: TimerCfg[];
+}
+
+export interface StateInfo {
+  status: Status;
+  on_now: boolean;
+  in_period: boolean;
+  next: string | null;
+  next_action: "on" | "off" | null;
+}
+
 export interface NataleSettings {
   enabled: boolean;
-  entities: string[];
   /** primo giorno del periodo, `MM-GG` */
   start: string;
   /** ultimo giorno del periodo (compreso), `MM-GG` */
   end: string;
-  timers: TimerCfg[];
+  zones: Record<ZoneKey, ZoneCfg>;
 }
 
 export interface NataleInfo extends NataleSettings {
   title: string;
-  state: {
-    status: Status;
-    on_now: boolean;
-    in_period: boolean;
-    next: string | null;
-    next_action: "on" | "off" | null;
+  /** stato di tutto il modulo (la zona più avanti nell'orario) */
+  state: StateInfo;
+  zones: Record<ZoneKey, ZoneCfg & { state: StateInfo }>;
+  entity_ids: {
+    stato?: string | null;
+    prossimo_cambio?: string | null;
+    stato_interno?: string | null;
+    stato_esterno?: string | null;
+    programma?: string | null;
   };
-  entity_ids: { stato?: string | null; prossimo_cambio?: string | null; programma?: string | null };
 }

@@ -1,10 +1,10 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { friendlyName, lightsCount, lightsLabel, statusLine } from "./card-logic";
+import { ZONE_NAMES, friendlyName, lightsCount, lightsLabel, periodSummary, statusLine, zoneLine } from "./card-logic";
 import { tintColor } from "./color-logic";
 import "./card-editor";
 import "./settings-dialog";
-import type { HomeAssistant, NataleInfo } from "./types";
+import { ZONE_KEYS, type HomeAssistant, type NataleInfo, type ZoneKey } from "./types";
 
 interface CardConfig {
   type: string;
@@ -67,7 +67,7 @@ export class LuciNataleCard extends LitElement {
   private _signature(): string {
     const ids = this._info?.entity_ids;
     if (!ids || !this.hass) return "";
-    return [ids.stato, ids.prossimo_cambio, ids.programma].map((id) => (id ? this.hass.states[id]?.state ?? "" : "")).join("|");
+    return [ids.stato, ids.prossimo_cambio, ids.stato_interno, ids.stato_esterno, ids.programma].map((id) => (id ? this.hass.states[id]?.state ?? "" : "")).join("|");
   }
 
   protected updated(): void {
@@ -121,8 +121,8 @@ export class LuciNataleCard extends LitElement {
     el.addEventListener("closed", () => this._syncers.delete(sync));
   }
 
-  private _all(action: "on" | "off"): void {
-    void this.hass.callWS({ type: "home_hubcasale/natale/action", action });
+  private _all(action: "on" | "off", zone: ZoneKey): void {
+    void this.hass.callWS({ type: "home_hubcasale/natale/action", action, zone });
   }
   private _toggle(entity: string): void {
     void this.hass.callService("homeassistant", "toggle", { entity_id: entity });
@@ -155,8 +155,11 @@ export class LuciNataleCard extends LitElement {
     const program = programId && this.hass.states[programId] ? this.hass.states[programId].state !== "off" : info.enabled;
     // l'interruttore del programma può cambiare prima che i dati della scheda siano riletti
     const shown: NataleInfo = program === info.enabled ? info : { ...info, enabled: program, state: { ...info.state, status: program ? info.state.status : "programma_spento" } };
-    const count = lightsCount(info.entities, this.hass.states);
-    const anyOn = count.on > 0;
+    const used = ZONE_KEYS.filter((k) => info.zones[k].entities.length > 0);
+    const anyOn = used.some((k) => lightsCount(info.zones[k].entities, this.hass.states).on > 0);
+    const now = new Date(this._now);
+    // una zona sola in uso: la riga sotto il titolo è la sua; due zone: sotto il titolo solo il periodo, ogni zona dice i suoi orari
+    const summary = used.length > 1 ? periodSummary(shown) : statusLine(shown, now);
     return html`
       <ha-card>
         <div class="pad">
@@ -165,7 +168,7 @@ export class LuciNataleCard extends LitElement {
               <span class=${anyOn ? "tree on" : "tree"}><ha-icon icon="mdi:pine-tree"></ha-icon></span>
               <div>
                 <div class="title">${title}</div>
-                <div class="sum">${statusLine(shown, new Date(this._now))}</div>
+                <div class="sum">${summary}</div>
               </div>
             </div>
             <div class="tools">
@@ -175,16 +178,31 @@ export class LuciNataleCard extends LitElement {
               <button class="ib" aria-label="Preferenze" @click=${() => void this._openSettings()}><ha-icon icon="mdi:cog"></ha-icon></button>
             </div>
           </div>
-          ${info.entities.length > 0
-            ? html`<div class="all">
-                  <span class="cnt">${lightsLabel(count)}</span>
-                  <button class="a go" @click=${() => this._all("on")}>Accendi tutte</button>
-                  <button class="a off" @click=${() => this._all("off")}>Spegni tutte</button>
-                </div>
-                <div class="grid">${info.entities.map((e) => this._tile(e))}</div>`
-            : html`<button class="a wide" @click=${() => void this._openSettings()}>Scegli le luci</button>`}
+          ${used.length === 0 ? html`<button class="a wide" @click=${() => void this._openSettings()}>Scegli le luci</button>` : nothing}
+          ${used.map((k) => this._zone(shown, k, used.length > 1, now))}
+          ${used.length === 1
+            ? html`<button class="a wide add" @click=${() => void this._openSettings()}>Aggiungi luci ${used[0] === "indoor" ? "di fuori" : "di dentro"}</button>`
+            : nothing}
         </div>
       </ha-card>`;
+  }
+
+  /** Una zona: titolo (se ce n'è più d'una), quando cambia, accendi/spegni tutte, una tessera per luce. */
+  private _zone(info: NataleInfo, key: ZoneKey, titled: boolean, now: Date) {
+    const entities = info.zones[key].entities;
+    const count = lightsCount(entities, this.hass.states);
+    return html`<section class="zone">
+      ${titled
+        ? html`<div class="zhead"><ha-icon icon=${key === "indoor" ? "mdi:home-lightbulb" : "mdi:tree"}></ha-icon><span class="zt">${ZONE_NAMES[key].title}</span></div>
+            <div class="zline">${zoneLine(info, key, now)}</div>`
+        : nothing}
+      <div class="all">
+        <span class="cnt">${lightsLabel(count)}</span>
+        <button class="a go" aria-label=${`Accendi ${ZONE_NAMES[key].lights}`} @click=${() => this._all("on", key)}>Accendi tutte</button>
+        <button class="a off" aria-label=${`Spegni ${ZONE_NAMES[key].lights}`} @click=${() => this._all("off", key)}>Spegni tutte</button>
+      </div>
+      <div class="grid">${entities.map((e) => this._tile(e))}</div>
+    </section>`;
   }
 
   static styles = css`
@@ -210,6 +228,10 @@ export class LuciNataleCard extends LitElement {
     .mst.on ha-icon { color: #16a34a; }
     .ib { width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--divider-color, #ccc); background: var(--secondary-background-color, #f4f4f4); color: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     ha-icon { --mdc-icon-size: 22px; }
+    .zone + .zone, .zone + .add { margin-top: 16px; }
+    .zhead { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 1rem; }
+    .zhead ha-icon { --mdc-icon-size: 22px; color: var(--secondary-text-color, #727272); }
+    .zline { font-size: 0.85rem; color: var(--secondary-text-color, #727272); margin: 2px 0 8px; line-height: 1.3; }
     .all { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
     .cnt { flex: 1 1 120px; font-size: 0.92rem; font-weight: 500; }
     .a { min-height: 48px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; font-size: 0.92rem; cursor: pointer; }

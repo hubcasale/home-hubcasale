@@ -12,7 +12,19 @@ from custom_components.home_hubcasale.const import DOMAIN
 ROME = ZoneInfo("Europe/Rome")
 ALBERO = "light.luci_albero_natale"
 PRESA = "switch.presepe"
+# impostazioni nella forma di prima delle zone: devono valere come zona «interno»
 OPTIONS = {"enabled": True, "entities": [ALBERO, PRESA], "start": "12-08", "end": "01-06", "timers": [{"on": "17:00", "off": "23:30"}]}
+GIARDINO = "switch.giardino"
+LUCI_FUORI = "light.balcone"
+ZONES_OPTIONS = {
+    "enabled": True,
+    "start": "12-08",
+    "end": "01-06",
+    "zones": {
+        "indoor": {"entities": [ALBERO, PRESA], "timers": [{"on": "17:00", "off": "23:30"}]},
+        "outdoor": {"entities": [GIARDINO, LUCI_FUORI], "timers": [{"on": "18:00", "off": "22:00"}]},
+    },
+}
 
 
 @pytest.fixture(autouse=True)
@@ -46,10 +58,10 @@ def _record(hass: HomeAssistant) -> list[tuple[str, list[str]]]:
     return calls
 
 
-async def _setup(hass: HomeAssistant, freezer, when: datetime, options=None, states=("off", "off")) -> MockConfigEntry:
+async def _setup(hass: HomeAssistant, freezer, when: datetime, options=None, states=("off", "off"), outdoor=False) -> MockConfigEntry:
     await hass.config.async_set_time_zone("Europe/Rome")
     freezer.move_to(when)
-    for entity, state in zip((ALBERO, PRESA), states):
+    for entity, state in zip((ALBERO, PRESA, GIARDINO, LUCI_FUORI), (*states, "off", "off") if outdoor else states):
         hass.states.async_set(entity, state)
     entry = MockConfigEntry(
         domain=DOMAIN, title="Home Hubcasale", data={}, unique_id=DOMAIN,
@@ -186,23 +198,30 @@ async def test_websocket_info_update_and_action(hass: HomeAssistant, hass_ws_cli
     client = await hass_ws_client(hass)          # il token nasce alle 11:45 (vedi _start_in_the_future): a mezzogiorno vale ancora
     await client.send_json({"id": 1, "type": "home_hubcasale/natale/info"})
     info = (await client.receive_json())["result"]
-    assert info["title"] == "Luci di Natale" and info["entities"] == [ALBERO, PRESA] and info["start"] == "12-08"
+    assert info["title"] == "Luci di Natale" and info["start"] == "12-08"
+    assert info["zones"]["indoor"]["entities"] == [ALBERO, PRESA] and info["zones"]["outdoor"]["entities"] == []
     assert info["state"] == {"status": "in_attesa", "on_now": False, "in_period": True, "next": at(12, 10, 17).isoformat(), "next_action": "on"}
-    assert info["entity_ids"] == {k: _eid(hass, entry, p, k) for k, p in (("stato", "sensor"), ("prossimo_cambio", "sensor"), ("programma", "switch"))}
+    assert info["zones"]["indoor"]["state"]["status"] == "in_attesa" and info["zones"]["outdoor"]["state"]["status"] == "in_attesa"
+    assert info["entity_ids"] == {
+        k: _eid(hass, entry, p, k)
+        for k, p in (("stato", "sensor"), ("prossimo_cambio", "sensor"), ("stato_interno", "sensor"), ("stato_esterno", "sensor"), ("programma", "switch"))
+    }
 
     # nuovo orario che contiene «adesso»: le luci si accendono subito; il resto delle impostazioni non cambia
-    await client.send_json({"id": 2, "type": "home_hubcasale/natale/update", "timers": [{"on": "11:00", "off": "13:00", "days": [0, 1, 2, 3, 4]}, {"on": "boh", "off": "x"}]})
+    new_timers = [{"on": "11:00", "off": "13:00", "days": [0, 1, 2, 3, 4]}, {"on": "boh", "off": "x"}]
+    await client.send_json({"id": 2, "type": "home_hubcasale/natale/update", "zones": {"indoor": {"timers": new_timers}}})
     saved = (await client.receive_json())["result"]
     await hass.async_block_till_done()
-    assert saved["timers"] == [{"on": "11:00", "off": "13:00", "days": [0, 1, 2, 3, 4]}] and saved["state"]["status"] == "in_orario"
-    assert entry.options["natale"]["entities"] == [ALBERO, PRESA] and entry.options["natale"]["timers"] == saved["timers"]
-    assert entry.options["modules"] == ["natale"]
+    assert saved["zones"]["indoor"]["timers"] == [{"on": "11:00", "off": "13:00", "days": [0, 1, 2, 3, 4]}] and saved["state"]["status"] == "in_orario"
+    assert entry.options["natale"]["zones"]["indoor"]["entities"] == [ALBERO, PRESA]
+    assert entry.options["natale"]["zones"]["indoor"]["timers"] == saved["zones"]["indoor"]["timers"]
+    assert "entities" not in entry.options["natale"] and entry.options["modules"] == ["natale"]
     assert calls == [("turn_on", [ALBERO, PRESA])]
 
     # una luce aggiunta durante l'orario si accende con le altre
     hass.states.async_set("light.finestra", "off")
-    await client.send_json({"id": 3, "type": "home_hubcasale/natale/update", "entities": [ALBERO, PRESA, "light.finestra", "climate.no"]})
-    assert (await client.receive_json())["result"]["entities"] == [ALBERO, PRESA, "light.finestra"]
+    await client.send_json({"id": 3, "type": "home_hubcasale/natale/update", "zones": {"indoor": {"entities": [ALBERO, PRESA, "light.finestra", "climate.no"]}}})
+    assert (await client.receive_json())["result"]["zones"]["indoor"]["entities"] == [ALBERO, PRESA, "light.finestra"]
     await hass.async_block_till_done()
     assert calls[-1] == ("turn_on", ["light.finestra"])
 
@@ -219,6 +238,63 @@ async def test_websocket_info_update_and_action(hass: HomeAssistant, hass_ws_cli
     assert calls[-1] == ("turn_on", [ALBERO, PRESA, "light.finestra"])
     await client.send_json({"id": 6, "type": "home_hubcasale/natale/action", "action": "boh"})
     assert not (await client.receive_json())["success"]
+    # una zona sola senza luci: niente da fare
+    await client.send_json({"id": 7, "type": "home_hubcasale/natale/action", "action": "on", "zone": "outdoor"})
+    assert (await client.receive_json())["result"] == {"ok": False}
+
+
+async def test_indoor_and_outdoor_follow_their_own_times(hass: HomeAssistant, freezer) -> None:
+    """Dentro dalle 17:00 alle 23:30, fuori dalle 18:00 alle 22:00: ognuno si accende e si spegne per conto suo."""
+    calls = _record(hass)
+    entry = await _setup(hass, freezer, at(12, 10, 16, 59), options=ZONES_OPTIONS, outdoor=True)
+    interno = _eid(hass, entry, "sensor", "stato_interno")
+    esterno = _eid(hass, entry, "sensor", "stato_esterno")
+    assert hass.states.get(interno).state == "in_attesa" and hass.states.get(esterno).state == "in_attesa"
+    assert hass.states.get(esterno).attributes["luci"] == [GIARDINO, LUCI_FUORI]
+    assert hass.states.get(interno).attributes["prossimo_cambio"] == at(12, 10, 17).isoformat()
+    assert hass.states.get(esterno).attributes["prossimo_cambio"] == at(12, 10, 18).isoformat()
+
+    await _tick(hass, freezer, at(12, 10, 17, 0, 5))
+    assert calls == [("turn_on", [ALBERO, PRESA])]          # fuori ancora spento
+    assert hass.states.get(interno).state == "in_orario" and hass.states.get(esterno).state == "in_attesa"
+    assert hass.states.get(_eid(hass, entry, "sensor", "stato")).state == "in_orario"
+    await _tick(hass, freezer, at(12, 10, 18, 0, 5))
+    assert calls[-1] == ("turn_on", [GIARDINO, LUCI_FUORI]) and len(calls) == 2
+    await _tick(hass, freezer, at(12, 10, 22, 0, 5))
+    assert calls[-1] == ("turn_off", [GIARDINO, LUCI_FUORI]) and len(calls) == 3   # dentro restano accese
+    assert hass.states.get(ALBERO).state == "on" and hass.states.get(GIARDINO).state == "off"
+    assert hass.states.get(esterno).state == "in_attesa" and hass.states.get(interno).state == "in_orario"
+    await _tick(hass, freezer, at(12, 10, 23, 30, 5))
+    assert calls[-1] == ("turn_off", [ALBERO, PRESA]) and len(calls) == 4
+
+
+async def test_outdoor_zone_alone_and_zone_actions(hass: HomeAssistant, hass_ws_client, freezer) -> None:
+    calls = _record(hass)
+    entry = await _setup(hass, freezer, at(12, 10, 12), options=ZONES_OPTIONS, outdoor=True)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "home_hubcasale/natale/action", "action": "on", "zone": "outdoor"})
+    assert (await client.receive_json())["result"] == {"ok": True}
+    await hass.async_block_till_done()
+    assert calls == [("turn_on", [GIARDINO, LUCI_FUORI])]
+    await client.send_json({"id": 2, "type": "home_hubcasale/natale/action", "action": "off"})
+    assert (await client.receive_json())["result"] == {"ok": True}
+    await hass.async_block_till_done()
+    assert calls[-1] == ("turn_off", [ALBERO, PRESA, GIARDINO, LUCI_FUORI])
+    await client.send_json({"id": 3, "type": "home_hubcasale/natale/action", "action": "on", "zone": "terrazzo"})
+    assert not (await client.receive_json())["success"]
+    # una luce non può stare in due zone: vale la prima
+    await client.send_json({"id": 4, "type": "home_hubcasale/natale/update", "zones": {"outdoor": {"entities": [GIARDINO, ALBERO]}}})
+    saved = (await client.receive_json())["result"]
+    assert saved["zones"]["outdoor"]["entities"] == [GIARDINO] and saved["zones"]["indoor"]["entities"] == [ALBERO, PRESA]
+    assert saved["zones"]["outdoor"]["timers"] == [{"on": "18:00", "off": "22:00", "days": [0, 1, 2, 3, 4, 5, 6]}]
+
+
+async def test_state_saved_before_zones_still_works(hass: HomeAssistant, freezer, hass_storage) -> None:
+    """Il file dello stato di prima (un solo valore) vale per l'interno."""
+    hass_storage["home_hubcasale.natale"] = {"version": 1, "minor_version": 1, "key": "home_hubcasale.natale", "data": {"desired": True}}
+    calls = _record(hass)
+    await _setup(hass, freezer, at(12, 11, 7), options=ZONES_OPTIONS, states=("on", "on"), outdoor=True)
+    assert calls == [("turn_off", [ALBERO, PRESA])]
 
 
 async def test_websocket_answers_when_the_module_is_off(hass: HomeAssistant, hass_ws_client) -> None:
@@ -236,6 +312,6 @@ async def test_without_lights_or_slots_the_module_waits(hass: HomeAssistant, fre
     calls = _record(hass)
     entry = await _setup(hass, freezer, at(12, 10, 18), options={})
     assert hass.states.get(_eid(hass, entry, "sensor", "stato")).state == "in_attesa"
-    assert _ctl(entry).info()["timers"] == [] and calls == []
+    assert _ctl(entry).info()["zones"]["indoor"]["timers"] == [] and calls == []
     await _tick(hass, freezer, at(12, 10, 18, 1) + timedelta(seconds=30))
     assert calls == []

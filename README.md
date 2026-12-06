@@ -2,7 +2,7 @@
 
 Un'unica integrazione di Home Assistant per la casa, fatta di **moduli** che si accendono e si spengono: luci, luci di Natale, elettrodomestici, meteo, energia, riscaldamento, caldaia Micronova e schede varie. Un solo aggiornamento da HACS, un solo file JS per tutte le schede, un pannello comune per i moduli e le preferenze.
 
-> **Stato:** v0.9.0. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Luci di Natale**, **Elettrodomestici**, **Meteo** (Weather Hubcasale), **Energia** (Consumi elettrici) e **Riscaldamento** (stufa a pellet, termostato e le schede dell'impianto). Il trasloco automatico dalle vecchie integrazioni (ora archiviate) c'è stato fino alla v0.8.22: chi arriva ancora da lì passa prima da quella versione. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
+> **Stato:** v0.9.1. Ci sono i moduli **Schede** (EV Charge Flow e Videocitofono), **Luci** (Timer luci), **Luci di Natale**, **Elettrodomestici**, **Meteo** (Weather Hubcasale), **Energia** (Consumi elettrici) e **Riscaldamento** (stufa a pellet, termostato e le schede dell'impianto). Il trasloco automatico dalle vecchie integrazioni (ora archiviate) c'è stato fino alla v0.8.22: chi arriva ancora da lì passa prima da quella versione. Gli altri moduli sono «in arrivo» e verranno portati dentro uno alla volta dalle integrazioni esistenti, conservando entità e storico.
 
 ## Come funziona
 

@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from ...const import DOMAIN
 from .const import KEY
+from .engine import ZONES
 
 if TYPE_CHECKING:
     from . import NataleModule
@@ -42,10 +43,9 @@ def ws_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     {
         vol.Required("type"): f"{PREFIX}/update",
         vol.Optional("enabled"): bool,
-        vol.Optional("entities"): [str],
         vol.Optional("start"): str,
         vol.Optional("end"): str,
-        vol.Optional("timers"): [dict],
+        vol.Optional("zones"): dict,
     }
 )
 @websocket_api.require_admin
@@ -57,13 +57,19 @@ def ws_update(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     connection.send_result(msg["id"], module.update(msg))
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/action", vol.Required("action"): vol.In(["on", "off"])})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/action",
+        vol.Required("action"): vol.In(["on", "off"]),
+        vol.Optional("zone"): vol.In(list(ZONES)),
+    }
+)
 @callback
 def ws_action(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Accende o spegne adesso tutte le luci scelte."""
+    """Accende o spegne adesso le luci di una zona, o tutte se non se ne dice una."""
     if (module := _module(hass, connection, msg)) is None:
         return
-    connection.send_result(msg["id"], {"ok": module.controller.action(msg["action"])})
+    connection.send_result(msg["id"], {"ok": module.controller.action(msg["action"], msg.get("zone"))})
 
 
 COMMANDS = (ws_info, ws_update, ws_action)

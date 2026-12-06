@@ -13,10 +13,18 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from ...const import DOMAIN
 from .const import KEY, TITLE
 from .controller import NataleController
-from .engine import STATUSES, format_md
+from .engine import STATUSES, ZONES, format_md, overall
 
 #: parte finale degli unique_id, con la piattaforma di ciascuna entità
-ENTITY_KEYS = {"stato": "sensor", "prossimo_cambio": "sensor", "programma": "switch"}
+ENTITY_KEYS = {
+    "stato": "sensor",
+    "prossimo_cambio": "sensor",
+    "stato_interno": "sensor",
+    "stato_esterno": "sensor",
+    "programma": "switch",
+}
+#: la zona di ciascun sensore di stato per zona
+ZONE_OF = {"stato_interno": "indoor", "stato_esterno": "outdoor"}
 
 
 def unique_id(entry_id: str, rest: str) -> str:
@@ -65,14 +73,54 @@ class StatusSensor(NataleEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        s, p = self.controller.settings, self.controller.plan
+        c = self.controller
+        cfg = c.config
+        p = overall(cfg, c.plans)[1]
         return {
-            "luci": list(s.entities),
-            "dal": format_md(s.start),
-            "al": format_md(s.end),
-            "orari": [slot.to_dict() for slot in s.slots],
+            "luci": cfg.all_entities(),
+            "dal": format_md(cfg.start),
+            "al": format_md(cfg.end),
             "prossima_azione": None if p.next_on is None else ("accensione" if p.next_on else "spegnimento"),
+            **{_zone_attrs_key(key): _zone_attrs(c, key) for key in ZONES},
         }
+
+
+_ZONE_NAMES = {"indoor": "interno", "outdoor": "esterno"}
+
+
+def _zone_attrs_key(key: str) -> str:
+    return _ZONE_NAMES[key]
+
+
+def _zone_attrs(controller: NataleController, key: str) -> dict[str, Any]:
+    zone, p = controller.config.zone(key), controller.plans[key]
+    return {
+        "stato": controller.zone_status(key),
+        "luci": list(zone.entities),
+        "orari": [slot.to_dict() for slot in zone.slots],
+        "prossimo_cambio": p.next_time.isoformat() if p.next_time else None,
+        "prossima_azione": None if p.next_on is None else ("accensione" if p.next_on else "spegnimento"),
+    }
+
+
+class ZoneStatusSensor(NataleEntity, SensorEntity):
+    """Come lo stato del programma, ma per una zona sola: luci di dentro o luci di fuori."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = STATUSES
+
+    def __init__(self, controller: NataleController, rest: str) -> None:
+        super().__init__(controller, rest)
+        self._zone = ZONE_OF[rest]
+        self._attr_icon = "mdi:home-lightbulb" if self._zone == "indoor" else "mdi:tree"
+
+    @property
+    def native_value(self) -> str:
+        return self.controller.zone_status(self._zone)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return _zone_attrs(self.controller, self._zone)
 
 
 class NextChangeSensor(NataleEntity, SensorEntity):
@@ -86,7 +134,7 @@ class NextChangeSensor(NataleEntity, SensorEntity):
 
     @property
     def native_value(self) -> datetime | None:
-        return self.controller.plan.next_time if self.controller.settings.enabled else None
+        return overall(self.controller.config, self.controller.plans)[1].next_time if self.controller.config.enabled else None
 
 
 class ProgramSwitch(NataleEntity, SwitchEntity):
@@ -100,7 +148,7 @@ class ProgramSwitch(NataleEntity, SwitchEntity):
 
     @property
     def is_on(self) -> bool:
-        return self.controller.settings.enabled
+        return self.controller.config.enabled
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         self._set_enabled(True)

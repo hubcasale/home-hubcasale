@@ -1,8 +1,9 @@
 """Modulo «Luci di Natale»: accende e spegne da solo le luci scelte, negli orari scelti, in un periodo dell'anno.
 
-- impostazioni (luci e prese, primo e ultimo giorno, orari, programma attivo) nelle opzioni della voce, chiave ``natale``;
+- impostazioni (programma attivo, primo e ultimo giorno, e per ogni zona — interno, esterno — luci e prese e orari)
+  nelle opzioni della voce, chiave ``natale``;
 - lo stato voluto applicato per ultimo nel file ``.storage/home_hubcasale.natale``;
-- entità: stato del programma, prossimo cambio, interruttore «Programma»;
+- entità: stato del programma, prossimo cambio, stato di ciascuna zona, interruttore «Programma»;
 - comandi ``home_hubcasale/natale/info|update|action`` per la scheda ``luci-natale-card``.
 """
 from __future__ import annotations
@@ -18,11 +19,11 @@ from ...const import DOMAIN
 from .. import Module
 from .const import KEY
 from .controller import NataleController
-from .engine import Settings
-from .entities import ENTITY_KEYS, NextChangeSensor, ProgramSwitch, StatusSensor, unique_id
+from .engine import Config
+from .entities import ENTITY_KEYS, ZONE_OF, NextChangeSensor, ProgramSwitch, StatusSensor, ZoneStatusSensor, unique_id
 
 #: campi che la scheda può cambiare
-FIELDS = ("enabled", "entities", "start", "end", "timers")
+FIELDS = ("enabled", "start", "end", "zones")
 
 
 class NataleModule(Module):
@@ -36,7 +37,7 @@ class NataleModule(Module):
     async def async_setup_platform(self, platform: Platform, async_add_entities: AddEntitiesCallback) -> None:
         c = self.controller
         if platform == Platform.SENSOR:
-            async_add_entities([StatusSensor(c), NextChangeSensor(c)])
+            async_add_entities([StatusSensor(c), NextChangeSensor(c), *(ZoneStatusSensor(c, rest) for rest in ZONE_OF)])
         elif platform == Platform.SWITCH:
             async_add_entities([ProgramSwitch(c, self.set_enabled)])
 
@@ -48,8 +49,15 @@ class NataleModule(Module):
     @callback
     def update(self, changes: dict[str, Any]) -> dict[str, Any]:
         """Dalla scheda: cambia i campi dati, ripulisce tutto e applica subito (la voce non si ricarica)."""
-        merged = {**self.options, **{k: v for k, v in changes.items() if k in FIELDS and v is not None}}
-        self.set_options(Settings.from_dict(merged).to_dict())
+        merged = Config.from_dict(self.options).to_dict()
+        for key, value in changes.items():
+            if key in FIELDS and value is not None and key != "zones":
+                merged[key] = value
+        if isinstance(changes.get("zones"), dict):  # per zona e per campo: chi non è nominato resta com'è
+            for zone, fields in changes["zones"].items():
+                if zone in merged["zones"] and isinstance(fields, dict):
+                    merged["zones"][zone].update({k: v for k, v in fields.items() if k in ("entities", "timers") and v is not None})
+        self.set_options(Config.from_dict(merged).to_dict())
         self.controller.apply_options()
         return self.card_info()
 

@@ -6,6 +6,8 @@ import {
   DAY_NAMES,
   MAX_TIMERS,
   MONTHS,
+  ZONE_NAMES,
+  allEntities,
   OFFSETS,
   addableEntities,
   daysInMonth,
@@ -24,7 +26,7 @@ import {
   withKind,
   type MomentKind,
 } from "./card-logic";
-import type { HomeAssistant, NataleInfo, TimerCfg } from "./types";
+import { ZONE_KEYS, type HomeAssistant, type NataleInfo, type TimerCfg, type ZoneCfg, type ZoneKey } from "./types";
 
 const KINDS: { kind: MomentKind; label: string }[] = [
   { kind: "time", label: "Ora" },
@@ -32,15 +34,15 @@ const KINDS: { kind: MomentKind; label: string }[] = [
   { kind: "sunrise", label: "Alba" },
 ];
 
-/** Preferenze: programma attivo, periodo dell'anno, luci e prese, orari di accensione e spegnimento. */
+/** Preferenze: programma attivo, periodo dell'anno e, per ogni zona (dentro casa, fuori), luci e prese e orari di accensione e spegnimento. */
 export class LuciNataleSettingsDialog extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
   @property({ attribute: false }) info!: NataleInfo;
   @state() private _enabled = true;
-  @state() private _entities: string[] = [];
   @state() private _start = "12-08";
   @state() private _end = "01-06";
-  @state() private _timers: TimerCfg[] = [];
+  @state() private _zones: Record<ZoneKey, ZoneCfg> = { indoor: { entities: [], timers: [] }, outdoor: { entities: [], timers: [] } };
+  @state() private _zone: ZoneKey = "indoor";
   @state() private _add = "";
   @state() private _busy = false;
   @state() private _error = "";
@@ -52,10 +54,12 @@ export class LuciNataleSettingsDialog extends LitElement {
     super.connectedCallback();
     window.addEventListener("keydown", this._onKey);
     this._enabled = this.info.enabled;
-    this._entities = [...this.info.entities];
     this._start = this.info.start;
     this._end = this.info.end;
-    this._timers = this.info.timers.map((t) => ({ on: t.on, off: t.off, days: [...t.days] }));
+    const copy = (k: ZoneKey): ZoneCfg => ({ entities: [...this.info.zones[k].entities], timers: this.info.zones[k].timers.map((t) => ({ on: t.on, off: t.off, days: [...t.days] })) });
+    this._zones = { indoor: copy("indoor"), outdoor: copy("outdoor") };
+    // si apre sulla zona che ha già qualcosa: dentro, salvo che sia vuota e fuori no
+    this._zone = this._zones.indoor.entities.length === 0 && this._zones.outdoor.entities.length > 0 ? "outdoor" : "indoor";
   }
   disconnectedCallback(): void {
     super.disconnectedCallback();
@@ -67,27 +71,33 @@ export class LuciNataleSettingsDialog extends LitElement {
   }
 
   private _settings() {
-    return { enabled: this._enabled, entities: this._entities, start: this._start, end: this._end, timers: this._timers };
+    return { enabled: this._enabled, start: this._start, end: this._end, zones: this._zones };
+  }
+
+  /** Cambia solo la zona che si sta modificando. */
+  private _patchZone(p: Partial<ZoneCfg>): void {
+    this._zones = { ...this._zones, [this._zone]: { ...this._zones[this._zone], ...p } };
   }
 
   private _addEntity(): void {
     const id = this._add.trim();
     if (!id) return;
-    if (this._entities.includes(id)) {
-      this._error = "È già nell'elenco.";
+    const where = ZONE_KEYS.find((k) => this._zones[k].entities.includes(id));
+    if (where) {
+      this._error = where === this._zone ? "È già nell'elenco." : `È già fra le luci «${ZONE_NAMES[where].title}»: una luce sta in una zona sola.`;
       return;
     }
     if (!validEntityId(id)) {
       this._error = "Scegli una luce, una presa o un interruttore dall'elenco.";
       return;
     }
-    this._entities = [...this._entities, id];
+    this._patchZone({ entities: [...this._zones[this._zone].entities, id] });
     this._add = "";
     this._error = "";
   }
 
   private _patchTimer(index: number, p: Partial<TimerCfg>): void {
-    this._timers = this._timers.map((t, i) => (i === index ? { ...t, ...p } : t));
+    this._patchZone({ timers: this._zones[this._zone].timers.map((t, i) => (i === index ? { ...t, ...p } : t)) });
   }
 
   private async _save(): Promise<void> {
@@ -148,7 +158,7 @@ export class LuciNataleSettingsDialog extends LitElement {
   private _timer(t: TimerCfg, index: number) {
     return html`<div class="item">
       <div class="ihead"><span class="nm">${timerLabel(t)}</span>
-        <button class="btn del" aria-label=${`Togli l'orario ${index + 1}`} @click=${() => (this._timers = this._timers.filter((_, i) => i !== index))}>Togli</button></div>
+        <button class="btn del" aria-label=${`Togli l'orario ${index + 1}`} @click=${() => this._patchZone({ timers: this._zones[this._zone].timers.filter((_, i) => i !== index) })}>Togli</button></div>
       <div class="ed">
         ${this._momentPicker("Accendi", t.on, "17:00", (v) => this._patchTimer(index, { on: v }))}
         ${this._momentPicker("Spegni", t.off, "23:00", (v) => this._patchTimer(index, { off: v }))}
@@ -164,7 +174,9 @@ export class LuciNataleSettingsDialog extends LitElement {
   render() {
     if (!this.info) return nothing;
     const err = settingsError(this._settings());
-    const addable = addableEntities(this.hass.states, this._entities);
+    const zone = this._zones[this._zone];
+    const addable = addableEntities(this.hass.states, allEntities({ zones: this._zones }));
+    const where = ZONE_NAMES[this._zone];
     return html`
       <div class="backdrop" @click=${(e: Event) => e.target === e.currentTarget && this._close()}>
         <div class="panel" role="dialog" aria-modal="true" aria-label="Preferenze delle luci di Natale">
@@ -178,12 +190,18 @@ export class LuciNataleSettingsDialog extends LitElement {
               ${this._dayPicker("Primo giorno", this._start, (v) => (this._start = v))}
               ${this._dayPicker("Ultimo giorno", this._end, (v) => (this._end = v))}
             </div>
-            <div class="hint">Le luci seguono gli orari ${periodLabel(this._start, this._end)}, estremi compresi. Fuori da questi giorni il programma non le tocca.</div>
+            <div class="hint">Le luci seguono gli orari ${periodLabel(this._start, this._end)}, estremi compresi, dentro e fuori. Fuori da questi giorni il programma non le tocca.</div>
 
-            <div class="sec">Luci e prese</div>
+            <div class="sec">Zona</div>
+            <div class="chips" role="tablist" aria-label="Zona da modificare">
+              ${ZONE_KEYS.map((k) => html`<button class=${this._zone === k ? "chip on" : "chip"} role="tab" aria-selected=${this._zone === k ? "true" : "false"} @click=${() => { this._zone = k; this._add = ""; this._error = ""; }}>${ZONE_NAMES[k].title} (${this._zones[k].entities.length})</button>`)}
+            </div>
+            <div class="hint">${this._zone === "indoor" ? "Luci e prese dentro l'abitazione." : "Luci e prese messe fuori: giardino, balcone, facciata."} Ogni zona ha i suoi orari.</div>
+
+            <div class="sec">Luci e prese · ${where.title.toLowerCase()}</div>
             <div class="chips">
-              ${this._entities.map((id) => html`<span class="tag">${friendlyName(this.hass.states, id)}<button aria-label=${`Togli ${id}`} @click=${() => (this._entities = this._entities.filter((x) => x !== id))}>✕</button></span>`)}
-              ${this._entities.length === 0 ? html`<span class="hint">Nessuna: aggiungine una qui sotto.</span>` : nothing}
+              ${zone.entities.map((id) => html`<span class="tag">${friendlyName(this.hass.states, id)}<button aria-label=${`Togli ${id}`} @click=${() => this._patchZone({ entities: zone.entities.filter((x) => x !== id) })}>✕</button></span>`)}
+              ${zone.entities.length === 0 ? html`<span class="hint">Nessuna: aggiungine una qui sotto.</span>` : nothing}
             </div>
             <div class="addrow">
               <input class="txt" list="dl-natale-add" placeholder="light.nome, switch.nome…" .value=${this._add} @input=${(e: Event) => (this._add = (e.target as HTMLInputElement).value)} />
@@ -191,10 +209,10 @@ export class LuciNataleSettingsDialog extends LitElement {
               <button class="btn primary" ?disabled=${!this._add.trim()} @click=${() => this._addEntity()}>Aggiungi</button>
             </div>
 
-            <div class="sec">Orari</div>
-            ${this._timers.length === 0 ? html`<div class="empty">Nessun orario: senza orari le luci non si accendono da sole.</div>` : nothing}
-            ${this._timers.map((t, i) => this._timer(t, i))}
-            <button class="btn" ?disabled=${this._timers.length >= MAX_TIMERS} @click=${() => (this._timers = [...this._timers, newTimer()])}>Aggiungi un orario</button>
+            <div class="sec">Orari · ${where.title.toLowerCase()}</div>
+            ${zone.timers.length === 0 ? html`<div class="empty">Nessun orario: senza orari ${where.lights} non si accendono da sole.</div>` : nothing}
+            ${zone.timers.map((t, i) => this._timer(t, i))}
+            <button class="btn" ?disabled=${zone.timers.length >= MAX_TIMERS} @click=${() => this._patchZone({ timers: [...zone.timers, newTimer()] })}>Aggiungi un orario</button>
             <div class="hint">Se lo spegnimento viene prima dell'accensione si intende il giorno dopo. Una luce spenta a mano durante un orario resta spenta fino all'orario successivo.</div>
 
             ${err ? html`<div class="err">${err}</div>` : nothing}

@@ -2,12 +2,17 @@
  * Logica della scheda «Luci di Natale», senza interfaccia: testi, controlli delle preferenze, elenchi.
  * Le regole vere (periodo, orari, accensione) stanno nell'integrazione: qui si prepara solo quello che si mostra.
  */
-import type { HassEntity, NataleInfo, NataleSettings, TimerCfg } from "./types";
+import { ZONE_KEYS, type StateInfo, type HassEntity, type NataleInfo, type NataleSettings, type TimerCfg, type ZoneKey } from "./types";
 
 export const DOMAINS = ["light", "switch", "input_boolean"];
 export const MAX_TIMERS = 8;
 export const MAX_OFFSET = 240;
 export const MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+/** Nome della zona: titoli delle sezioni, bottoni e frasi. */
+export const ZONE_NAMES: Record<ZoneKey, { title: string; short: string; lights: string }> = {
+  indoor: { title: "Dentro casa", short: "Dentro", lights: "le luci di dentro" },
+  outdoor: { title: "Fuori", short: "Fuori", lights: "le luci di fuori" },
+};
 export const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
 export const DAY_NAMES = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
 const DAY_SHORT = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
@@ -146,20 +151,35 @@ export function timerError(t: TimerCfg): string | null {
   return null;
 }
 
+/** Il primo problema degli orari di una zona (niente = vanno bene). */
+export function timersError(timers: readonly TimerCfg[]): string | null {
+  if (timers.length > MAX_TIMERS) return `Al massimo ${MAX_TIMERS} orari.`;
+  for (let i = 0; i < timers.length; i++) {
+    const err = timerError(timers[i]);
+    if (err) return `Orario ${i + 1}: ${err}`;
+  }
+  const seen = new Set<string>();
+  for (const t of timers) {
+    const key = `${t.on}|${t.off}|${[...t.days].sort().join("")}`;
+    if (seen.has(key)) return "Due orari sono uguali.";
+    seen.add(key);
+  }
+  return null;
+}
+
 /** Il primo problema delle preferenze, da mostrare prima di salvare (niente = si può salvare). */
 export function settingsError(s: NataleSettings): string | null {
   if (!parseMd(s.start)) return "Il primo giorno non è valido.";
   if (!parseMd(s.end)) return "L'ultimo giorno non è valido.";
-  if (s.timers.length > MAX_TIMERS) return `Al massimo ${MAX_TIMERS} orari.`;
-  for (let i = 0; i < s.timers.length; i++) {
-    const err = timerError(s.timers[i]);
-    if (err) return `Orario ${i + 1}: ${err}`;
-  }
-  const seen = new Set<string>();
-  for (const t of s.timers) {
-    const key = `${t.on}|${t.off}|${[...t.days].sort().join("")}`;
-    if (seen.has(key)) return "Due orari sono uguali.";
-    seen.add(key);
+  const owner = new Map<string, ZoneKey>();
+  for (const key of ZONE_KEYS) {
+    const err = timersError(s.zones[key].timers);
+    if (err) return `${ZONE_NAMES[key].title}: ${err}`;
+    for (const id of s.zones[key].entities) {
+      const other = owner.get(id);
+      if (other && other !== key) return `${id} è sia in «${ZONE_NAMES[other].title}» sia in «${ZONE_NAMES[key].title}»: una luce sta in una zona sola.`;
+      owner.set(id, key);
+    }
   }
   return null;
 }
@@ -229,19 +249,52 @@ export function whenLabel(iso: string, now: Date): string {
   return `${elided(d.getDate()) ? "l'" : "il "}${d.getDate()} ${MONTHS[d.getMonth()]} ${time}`;
 }
 
-/** La riga sotto il titolo: cosa sta facendo il programma e quando cambia. */
-export function statusLine(info: NataleInfo, now: Date): string {
-  const { status, next } = info.state;
-  if (info.entities.length === 0) return "Nessuna luce scelta: aggiungile dalle preferenze";
-  if (status === "programma_spento") return "Programma spento: le luci si comandano solo a mano";
-  if (info.timers.length === 0) return "Nessun orario: aggiungine uno dalle preferenze";
+/** Cosa dice una zona (o tutto il modulo) di sé: «Si accendono alle 17:00», «In orario: si spengono alle 23:30»… */
+export function stateLine(
+  enabled: boolean,
+  period: string,
+  entities: readonly string[],
+  timers: readonly TimerCfg[],
+  state: StateInfo,
+  now: Date,
+): string {
+  const { status, next } = state;
+  if (entities.length === 0) return "Nessuna luce scelta: aggiungile dalle preferenze";
+  if (!enabled || status === "programma_spento") return "Programma spento: le luci si comandano solo a mano";
+  if (timers.length === 0) return "Nessun orario: aggiungine uno dalle preferenze";
   const when = next ? whenLabel(next, now) : "";
   if (status === "in_orario") return when ? `In orario: si spengono ${when}` : "In orario";
-  if (status === "fuori_periodo") {
-    const period = periodLabel(info.start, info.end);
-    return when ? `Fuori periodo (${period}): si riaccendono ${when}` : `Fuori periodo (${period})`;
-  }
+  if (status === "fuori_periodo") return when ? `Fuori periodo (${period}): si riaccendono ${when}` : `Fuori periodo (${period})`;
   return when ? `Si accendono ${when}` : "In attesa del prossimo orario";
+}
+
+/** La riga di una zona. */
+export function zoneLine(info: NataleInfo, key: ZoneKey, now: Date): string {
+  const z = info.zones[key];
+  return stateLine(info.enabled, periodLabel(info.start, info.end), z.entities, z.timers, z.state, now);
+}
+
+/** Le luci di tutte le zone, nell'ordine delle zone. */
+export function allEntities(s: Pick<NataleSettings, "zones">): string[] {
+  return ZONE_KEYS.flatMap((k) => s.zones[k].entities);
+}
+
+/** La riga sotto il titolo: cosa sta facendo il programma in tutto. Se le zone hanno orari diversi ognuna ha la sua riga. */
+export function statusLine(info: NataleInfo, now: Date): string {
+  const used = ZONE_KEYS.filter((k) => info.zones[k].entities.length > 0);
+  if (used.length === 0) return "Nessuna luce scelta: aggiungile dalle preferenze";
+  if (!info.enabled || info.state.status === "programma_spento") return "Programma spento: le luci si comandano solo a mano";
+  const lines = used.map((k) => zoneLine(info, k, now));
+  const same = lines.every((l) => l === lines[0]);
+  if (same || used.length === 1) return lines[0];
+  return used.map((k, i) => `${ZONE_NAMES[k].short}: ${lines[i].charAt(0).toLowerCase()}${lines[i].slice(1)}`).join(" · ");
+}
+
+/** Con due zone in uso, sotto il titolo si dice solo del periodo: ogni zona racconta i suoi orari nella sua sezione. */
+export function periodSummary(info: NataleInfo): string {
+  if (!info.enabled || info.state.status === "programma_spento") return "Programma spento: le luci si comandano solo a mano";
+  const period = periodLabel(info.start, info.end);
+  return info.state.in_period ? `In periodo: ${period}` : `Fuori periodo (${period})`;
 }
 
 // ---------------------------------------------------------------- opzioni della scheda («Modifica scheda»)

@@ -6,7 +6,10 @@ Qui non c'è Home Assistant: solo date e orari, così si prova da sola (vedi ``t
 - un **orario** ha un momento di accensione e uno di spegnimento: un'ora (``17:00``) oppure il tramonto o l'alba,
   con uno scostamento in minuti (``sunset-30``, ``sunrise+15``); se lo spegnimento viene prima dell'accensione
   si intende il giorno dopo; un orario appartiene al giorno in cui comincia;
-- lo **stato voluto** è «acceso» dentro un orario di un giorno del periodo, «spento» altrimenti.
+- lo **stato voluto** è «acceso» dentro un orario di un giorno del periodo, «spento» altrimenti;
+- le luci sono in due **zone**, «interno» (dentro casa) e «esterno» (giardino, balcone…): il periodo e il programma
+  attivo sono uno solo, ma ogni zona ha le sue luci e i suoi orari. ``Settings`` è la situazione di *una* zona
+  (con periodo e programma già copiati dentro), ``Config`` è tutto il modulo.
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ DOMAINS = ("light", "switch", "input_boolean")
 MAX_ENTITIES = 30
 MAX_TIMERS = 8
 MAX_OFFSET = 240
+ZONES = ("indoor", "outdoor")
 DEFAULT_START = (12, 8)
 DEFAULT_END = (1, 6)
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
@@ -137,9 +141,28 @@ class Slot:
         return start, end
 
 
+def _clean_entities(raw: Any, taken: set[str]) -> list[str]:
+    """Le entità valide e senza doppioni; quelle già assegnate a un'altra zona (``taken``) si scartano."""
+    found: list[str] = []
+    for item in raw or []:
+        m = _ENTITY.match(item) if isinstance(item, str) else None
+        if m and m.group(1) in DOMAINS and item not in found and item not in taken:
+            found.append(item)
+    return found[:MAX_ENTITIES]
+
+
+def _clean_slots(raw: Any) -> list[Slot]:
+    slots: list[Slot] = []
+    for item in raw or []:
+        slot = Slot.from_dict(item)
+        if slot is not None and slot not in slots:
+            slots.append(slot)
+    return slots[:MAX_TIMERS]
+
+
 @dataclass(frozen=True)
 class Settings:
-    """Le impostazioni del modulo, già ripulite."""
+    """La situazione di una zona: le sue luci e i suoi orari, più periodo e programma attivo, già ripuliti."""
 
     enabled: bool = True
     entities: tuple[str, ...] = ()
@@ -149,24 +172,14 @@ class Settings:
 
     @classmethod
     def from_dict(cls, raw: Any) -> Settings:
-        """Dalle opzioni salvate o dalla scheda: quello che non è valido si scarta, i doppioni anche."""
+        """Da una zona sola (``entities`` e ``timers`` al primo livello): quello che non è valido si scarta, i doppioni anche."""
         raw = raw if isinstance(raw, dict) else {}
-        entities: list[str] = []
-        for item in raw.get("entities") or []:
-            m = _ENTITY.match(item) if isinstance(item, str) else None
-            if m and m.group(1) in DOMAINS and item not in entities:
-                entities.append(item)
-        slots: list[Slot] = []
-        for item in raw.get("timers") or []:
-            slot = Slot.from_dict(item)
-            if slot is not None and slot not in slots:
-                slots.append(slot)
         return cls(
             enabled=raw.get("enabled", True) is not False,
-            entities=tuple(entities[:MAX_ENTITIES]),
+            entities=tuple(_clean_entities(raw.get("entities"), set())),
             start=parse_md(raw.get("start"), DEFAULT_START),
             end=parse_md(raw.get("end"), DEFAULT_END),
-            slots=tuple(slots[:MAX_TIMERS]),
+            slots=tuple(_clean_slots(raw.get("timers"))),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -177,6 +190,58 @@ class Settings:
             "end": format_md(self.end),
             "timers": [slot.to_dict() for slot in self.slots],
         }
+
+
+@dataclass(frozen=True)
+class Config:
+    """Tutto il modulo: programma attivo, periodo e le zone (interno, esterno) con luci e orari propri."""
+
+    enabled: bool = True
+    start: tuple[int, int] = DEFAULT_START
+    end: tuple[int, int] = DEFAULT_END
+    #: una voce per ogni zona di ``ZONES``, nello stesso ordine: (luci, orari)
+    zones: tuple[tuple[tuple[str, ...], tuple[Slot, ...]], ...] = tuple(((), ()) for _ in ZONES)
+
+    @classmethod
+    def from_dict(cls, raw: Any) -> Config:
+        """Dalle opzioni salvate o dalla scheda. Le impostazioni di prima delle zone (``entities`` e ``timers`` al primo
+        livello) diventano la zona «interno». Una luce può stare in una zona sola: vale la prima."""
+        raw = raw if isinstance(raw, dict) else {}
+        zones_raw = raw.get("zones")
+        if not isinstance(zones_raw, dict):
+            zones_raw = {"indoor": {"entities": raw.get("entities"), "timers": raw.get("timers")}}
+        taken: set[str] = set()
+        zones: list[tuple[tuple[str, ...], tuple[Slot, ...]]] = []
+        for key in ZONES:
+            z = zones_raw.get(key)
+            z = z if isinstance(z, dict) else {}
+            entities = _clean_entities(z.get("entities"), taken)
+            taken.update(entities)
+            zones.append((tuple(entities), tuple(_clean_slots(z.get("timers")))))
+        return cls(
+            enabled=raw.get("enabled", True) is not False,
+            start=parse_md(raw.get("start"), DEFAULT_START),
+            end=parse_md(raw.get("end"), DEFAULT_END),
+            zones=tuple(zones),
+        )
+
+    def zone(self, key: str) -> Settings:
+        entities, slots = self.zones[ZONES.index(key)]
+        return Settings(self.enabled, entities, self.start, self.end, slots)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "start": format_md(self.start),
+            "end": format_md(self.end),
+            "zones": {
+                key: {"entities": list(entities), "timers": [slot.to_dict() for slot in slots]}
+                for key, (entities, slots) in zip(ZONES, self.zones, strict=True)
+            },
+        }
+
+    def all_entities(self) -> list[str]:
+        return [e for entities, _ in self.zones for e in entities]
 
 
 def intervals(settings: Settings, first: date, last: date, tz: tzinfo, sun: SunFn) -> list[tuple[datetime, datetime]]:
@@ -240,3 +305,18 @@ def status(settings: Settings, current: Plan) -> str:
     if current.on_now:
         return STATUS_ON
     return STATUS_WAIT if current.in_period else STATUS_OUT
+
+
+def overall(config: Config, plans: dict[str, Plan]) -> tuple[str, Plan]:
+    """Stato e prossimo cambio di tutto il modulo: contano solo le zone con luci e orari.
+
+    Acceso se almeno una zona è dentro un orario; il prossimo cambio è il più vicino fra le zone.
+    """
+    active = [plans[k] for k in ZONES if config.zone(k).entities and config.zone(k).slots]
+    inside = next(iter(plans.values())).in_period if plans else False
+    if not active:
+        return status(config.zone(ZONES[0]), Plan(False, inside)), Plan(False, inside)
+    changes = [p for p in active if p.next_time is not None]
+    nxt = min(changes, key=lambda p: p.next_time) if changes else None  # type: ignore[arg-type,return-value]
+    merged = Plan(any(p.on_now for p in active), inside, nxt.next_time if nxt else None, nxt.next_on if nxt else None)
+    return status(config.zone(ZONES[0]), merged), merged

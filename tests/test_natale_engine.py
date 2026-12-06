@@ -170,3 +170,56 @@ def test_plan_wants_an_aware_time_in_any_zone():
     utc = at(12, 10, 17, 30).astimezone(ZoneInfo("UTC"))
     assert plan(s, utc, ROME, sun).on_now
     assert plan(s, utc, ROME, sun).next_time - utc == timedelta(hours=6)
+
+
+# ---------------------------------------------------------------- zone: interno ed esterno
+
+
+def test_config_has_two_zones_with_own_lights_and_times():
+    from natale_engine import Config, overall
+
+    c = Config.from_dict(
+        {
+            "start": "12-01",
+            "zones": {
+                "indoor": {"entities": ["light.albero", "switch.presepe"], "timers": [{"on": "17:00", "off": "23:30"}]},
+                "outdoor": {"entities": ["switch.giardino", "light.albero"], "timers": [{"on": "sunset", "off": "22:00"}]},
+            },
+        }
+    )
+    # una luce sta in una zona sola: vale la prima
+    assert c.zone("indoor").entities == ("light.albero", "switch.presepe")
+    assert c.zone("outdoor").entities == ("switch.giardino",)
+    assert c.zone("outdoor").start == (12, 1) and c.zone("outdoor").end == (1, 6)
+    assert c.all_entities() == ["light.albero", "switch.presepe", "switch.giardino"]
+    assert Config.from_dict(c.to_dict()) == c
+    # orari diversi: alle 16:45 fuori è già acceso (tramonto 16:40), dentro no
+    plans = {k: plan(c.zone(k), at(12, 10, 16, 45), ROME, sun) for k in ("indoor", "outdoor")}
+    assert not plans["indoor"].on_now and plans["outdoor"].on_now
+    assert plans["indoor"].next_time == at(12, 10, 17) and plans["outdoor"].next_time == at(12, 10, 22)
+    st, whole = overall(c, plans)
+    assert st == "in_orario" and whole.on_now and whole.next_time == at(12, 10, 17)
+
+
+def test_config_from_settings_before_zones_is_indoor():
+    from natale_engine import Config
+
+    old = {"enabled": True, "entities": ["light.albero"], "start": "12-08", "end": "01-06", "timers": [{"on": "17:00", "off": "23:30"}]}
+    c = Config.from_dict(old)
+    assert c.zone("indoor").entities == ("light.albero",) and len(c.zone("indoor").slots) == 1
+    assert c.zone("outdoor").entities == () and c.zone("outdoor").slots == ()
+    assert "entities" not in c.to_dict() and c.to_dict()["zones"]["indoor"]["entities"] == ["light.albero"]
+    assert Config.from_dict(None) == Config()
+
+
+def test_overall_ignores_empty_zones():
+    from natale_engine import Config, overall
+
+    c = Config.from_dict({"zones": {"indoor": {"entities": ["light.a"], "timers": [{"on": "17:00", "off": "23:30"}]}, "outdoor": {"entities": ["switch.b"]}}})
+    plans = {k: plan(c.zone(k), at(12, 10, 12), ROME, sun) for k in ("indoor", "outdoor")}
+    st, whole = overall(c, plans)
+    assert st == "in_attesa" and whole.next_time == at(12, 10, 17) and whole.next_on
+    off = Config.from_dict({**c.to_dict(), "enabled": False})
+    assert overall(off, plans)[0] == "programma_spento"
+    nothing = Config()
+    assert overall(nothing, {k: plan(nothing.zone(k), at(12, 10, 12), ROME, sun) for k in ("indoor", "outdoor")})[0] == "in_attesa"

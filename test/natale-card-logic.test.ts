@@ -16,6 +16,9 @@ import {
   periodLabel,
   settingsError,
   statusLine,
+  periodSummary,
+  zoneLine,
+  allEntities,
   timerError,
   timerLabel,
   toggleDay,
@@ -28,17 +31,23 @@ import type { HassEntity, NataleInfo, NataleSettings } from "../src/cards/natale
 const st = (entity_id: string, state: string, attributes: Record<string, unknown> = {}): HassEntity => ({ entity_id, state, attributes });
 const ALL = [0, 1, 2, 3, 4, 5, 6];
 
-function info(over: Partial<NataleInfo> = {}, state: Partial<NataleInfo["state"]> = {}): NataleInfo {
+type StateOver = Partial<NataleInfo["state"]>;
+const stateOf = (state: StateOver = {}): NataleInfo["state"] => ({ status: "in_attesa", on_now: false, in_period: true, next: null, next_action: null, ...state });
+const TIMERS = [{ on: "17:00", off: "23:30", days: ALL }];
+
+/** `over` cambia dentro casa (e lo stato di tutto il modulo); `outdoor` la zona di fuori, che di norma è vuota. */
+function info(over: { enabled?: boolean; entities?: string[]; timers?: NataleInfo["zones"]["indoor"]["timers"] } = {}, state: StateOver = {}, outdoor?: { entities: string[]; timers: NataleInfo["zones"]["indoor"]["timers"]; state?: StateOver }): NataleInfo {
   return {
     title: "Luci di Natale",
-    enabled: true,
-    entities: ["light.albero"],
+    enabled: over.enabled ?? true,
     start: "12-08",
     end: "01-06",
-    timers: [{ on: "17:00", off: "23:30", days: ALL }],
     entity_ids: {},
-    ...over,
-    state: { status: "in_attesa", on_now: false, in_period: true, next: null, next_action: null, ...state },
+    state: stateOf(state),
+    zones: {
+      indoor: { entities: over.entities ?? ["light.albero"], timers: over.timers ?? TIMERS, state: stateOf(state) },
+      outdoor: { entities: outdoor?.entities ?? [], timers: outdoor?.timers ?? [], state: stateOf(outdoor?.state) },
+    },
   };
 }
 
@@ -105,14 +114,22 @@ test("orari: giorni, etichetta, controlli", () => {
 });
 
 test("preferenze: il primo problema, oppure niente", () => {
-  const ok: NataleSettings = { enabled: true, entities: ["light.albero"], start: "12-08", end: "01-06", timers: [newTimer()] };
+  const zone = (entities: string[], timers = [newTimer()]) => ({ entities, timers });
+  const ok: NataleSettings = { enabled: true, start: "12-08", end: "01-06", zones: { indoor: zone(["light.albero"]), outdoor: zone(["switch.giardino"], [{ on: "18:00", off: "22:00", days: ALL }]) } };
   assert.equal(settingsError(ok), null);
-  assert.equal(settingsError({ ...ok, entities: [], timers: [] }), null);
+  assert.equal(settingsError({ ...ok, zones: { indoor: zone([], []), outdoor: zone([], []) } }), null);
   assert.equal(settingsError({ ...ok, start: "boh" }), "Il primo giorno non è valido.");
   assert.equal(settingsError({ ...ok, end: "02-30" }), "L'ultimo giorno non è valido.");
-  assert.equal(settingsError({ ...ok, timers: [newTimer(), { on: "17:00", off: "17:00", days: ALL }] }), "Orario 2: Accensione e spegnimento coincidono.");
-  assert.equal(settingsError({ ...ok, timers: [newTimer(), newTimer()] }), "Due orari sono uguali.");
-  assert.equal(settingsError({ ...ok, timers: Array.from({ length: 9 }, (_, i) => ({ on: `0${i}:00`, off: "23:00", days: ALL })) }), "Al massimo 8 orari.");
+  const indoor = (timers: NataleSettings["zones"]["indoor"]["timers"]): NataleSettings => ({ ...ok, zones: { ...ok.zones, indoor: zone(["light.albero"], timers) } });
+  assert.equal(settingsError(indoor([newTimer(), { on: "17:00", off: "17:00", days: ALL }])), "Dentro casa: Orario 2: Accensione e spegnimento coincidono.");
+  assert.equal(settingsError(indoor([newTimer(), newTimer()])), "Dentro casa: Due orari sono uguali.");
+  assert.equal(settingsError(indoor(Array.from({ length: 9 }, (_, i) => ({ on: `0${i}:00`, off: "23:00", days: ALL })))), "Dentro casa: Al massimo 8 orari.");
+  // gli orari di fuori si controllano a parte, e una luce non può stare in due zone
+  assert.equal(settingsError({ ...ok, zones: { ...ok.zones, outdoor: zone(["switch.giardino"], [{ on: "x", off: "22:00", days: ALL }]) } }), "Fuori: Orario 1: L'accensione non è un orario valido.");
+  assert.equal(
+    settingsError({ ...ok, zones: { ...ok.zones, outdoor: zone(["switch.giardino", "light.albero"]) } }),
+    "light.albero è sia in «Dentro casa» sia in «Fuori»: una luce sta in una zona sola.",
+  );
 });
 
 test("luci: quali si possono aggiungere e quante sono accese", () => {
@@ -158,6 +175,31 @@ test("stato: quando cambia, detto con le parole di tutti i giorni", () => {
   assert.equal(statusLine(info({ timers: [] }), now), "Nessun orario: aggiungine uno dalle preferenze");
   assert.equal(statusLine(info({ entities: [] }), now), "Nessuna luce scelta: aggiungile dalle preferenze");
   assert.equal(statusLine(info(), now), "In attesa del prossimo orario");
+});
+
+test("zone: dentro e fuori hanno ciascuna la sua riga e i suoi orari", () => {
+  const now = new Date(2026, 11, 10, 12, 0);
+  const iso = (d: Date) => d.toISOString();
+  const both = info(
+    {},
+    { next: iso(new Date(2026, 11, 10, 17, 0)), next_action: "on" },
+    { entities: ["switch.giardino"], timers: [{ on: "18:00", off: "22:00", days: ALL }], state: { status: "in_attesa", next: iso(new Date(2026, 11, 10, 18, 0)), next_action: "on" } },
+  );
+  assert.equal(zoneLine(both, "indoor", now), "Si accendono alle 17:00");
+  assert.equal(zoneLine(both, "outdoor", now), "Si accendono alle 18:00");
+  assert.equal(statusLine(both, now), "Dentro: si accendono alle 17:00 · Fuori: si accendono alle 18:00");
+  assert.equal(periodSummary(both), "In periodo: dall'8 dicembre al 6 gennaio");
+  assert.equal(periodSummary(info({}, { in_period: false })), "Fuori periodo (dall'8 dicembre al 6 gennaio)");
+  assert.equal(periodSummary(info({ enabled: false })), "Programma spento: le luci si comandano solo a mano");
+  // la zona di fuori vuota non conta; quella di dentro vuota nemmeno
+  assert.equal(statusLine(info({}, {}, { entities: [], timers: [] }), now), "In attesa del prossimo orario");
+  assert.equal(zoneLine(info(), "outdoor", now), "Nessuna luce scelta: aggiungile dalle preferenze");
+  const onlyOutdoor = info({ entities: [] }, {}, { entities: ["switch.giardino"], timers: TIMERS });
+  assert.equal(statusLine(onlyOutdoor, now), "In attesa del prossimo orario");
+  assert.deepEqual(allEntities(both), ["light.albero", "switch.giardino"]);
+  // stesse parole in tutte e due: una riga sola
+  const same = info({}, {}, { entities: ["switch.giardino"], timers: TIMERS });
+  assert.equal(statusLine(same, now), "In attesa del prossimo orario");
 });
 
 test("editor della scheda: titolo e colore, il resto dello YAML resta", () => {

@@ -152,6 +152,24 @@
       "natale_prossimo_cambio": {
         "name": "Prossimo cambio"
       },
+      "natale_stato_interno": {
+        "name": "Stato interno",
+        "state": {
+          "programma_spento": "Programma spento",
+          "fuori_periodo": "Fuori periodo",
+          "in_attesa": "In attesa",
+          "in_orario": "In orario"
+        }
+      },
+      "natale_stato_esterno": {
+        "name": "Stato esterno",
+        "state": {
+          "programma_spento": "Programma spento",
+          "fuori_periodo": "Fuori periodo",
+          "in_attesa": "In attesa",
+          "in_orario": "In orario"
+        }
+      },
       "elettrodomestici_stato": {
         "name": "Stato",
         "state": {

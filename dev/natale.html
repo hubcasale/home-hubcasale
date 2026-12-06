@@ -13,7 +13,7 @@
 <script>customElements.define('ha-icon', class extends HTMLElement{connectedCallback(){this.textContent='●'; this.style.fontSize='14px'}});</script>
 <script type="module" src="build/home-hubcasale.js?m=natale"></script>
 <script type="module">
-// Parametri: ?theme=dark  ?stato=in_orario|in_attesa|fuori_periodo|programma_spento  ?vuoto=1  ?colore=green  ?open=1
+// Parametri: ?theme=dark  ?stato=in_orario|in_attesa|fuori_periodo|programma_spento  ?vuoto=1  ?fuori=0  ?colore=green  ?open=1
 const params = new URLSearchParams(location.search);
 if (params.get("theme") === "dark") document.body.classList.add("dark");
 const stato = params.get("stato") || "in_orario";
@@ -32,12 +32,16 @@ let states = {
   "switch.n_programma": { entity_id:"switch.n_programma", state: stato === "programma_spento" ? "off" : "on", attributes:{} },
 };
 const empty = params.get("vuoto") === "1";
+const zoneState = (st, nx, act) => ({ status: st, on_now: st === "in_orario", in_period: st !== "fuori_periodo", next: nx, next_action: act });
+const outsideOnly = params.get("fuori") === "0";   // ?fuori=0 = niente luci di fuori
 let info = {
   title:"Luci di Natale", enabled: stato !== "programma_spento",
-  entities: empty ? [] : ["light.luci_albero_natale", "switch.presepe", "light.balcone"],
   start:"12-08", end:"01-06",
-  timers: empty ? [] : [{ on:"sunset-30", off:"23:30", days:[0,1,2,3,4,5,6] }, { on:"06:30", off:"sunrise+15", days:[0,1,2,3,4] }],
-  state:{ status: stato, on_now: on, in_period: stato !== "fuori_periodo", next: next[0], next_action: next[1] },
+  zones: {
+    indoor: { entities: empty ? [] : ["light.luci_albero_natale", "switch.presepe"], timers: empty ? [] : [{ on:"sunset-30", off:"23:30", days:[0,1,2,3,4,5,6] }], state: zoneState(stato, next[0], next[1]) },
+    outdoor: { entities: empty || outsideOnly ? [] : ["light.balcone", "switch.ghirlanda"], timers: empty || outsideOnly ? [] : [{ on:"sunset", off:"22:00", days:[0,1,2,3,4,5,6] }], state: zoneState(stato, next[0], next[1]) },
+  },
+  state: zoneState(stato, next[0], next[1]),
   entity_ids:{ stato:"sensor.n_stato", prossimo_cambio:"sensor.n_prossimo", programma:"switch.n_programma" },
 };
 const el = document.createElement("luci-natale-card");
@@ -51,8 +55,8 @@ const hass = { states, callService: async (domain, service, data) => {
     }
   }, callWS: async (m) => {
     if (m.type === "home_hubcasale/natale/info") return info;
-    if (m.type === "home_hubcasale/natale/update") { const { type, ...rest } = m; info = { ...info, ...rest }; return info; }
-    if (m.type === "home_hubcasale/natale/action") { for (const id of info.entities) if (states[id].state !== "unavailable") setState(id, m.action === "on" ? "on" : "off"); return { ok:true }; }
+    if (m.type === "home_hubcasale/natale/update") { const { type, ...rest } = m; const zones = { ...info.zones }; for (const [k, v] of Object.entries(rest.zones || {})) zones[k] = { ...zones[k], ...v }; info = { ...info, ...rest, zones }; return info; }
+    if (m.type === "home_hubcasale/natale/action") { const list = m.zone ? info.zones[m.zone].entities : [...info.zones.indoor.entities, ...info.zones.outdoor.entities]; for (const id of list) if (states[id].state !== "unavailable") setState(id, m.action === "on" ? "on" : "off"); return { ok:true }; }
     throw new Error("non gestito " + m.type); } };
 el.setConfig({ type:"custom:luci-natale-card", color: params.get("colore") || undefined, title: params.get("titolo") || undefined }); el.hass = hass;
 document.getElementById("root").appendChild(el);
