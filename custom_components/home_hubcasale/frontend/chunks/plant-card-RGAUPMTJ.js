@@ -3439,16 +3439,17 @@ import{a as Se,b as Ot,c as Ht}from"./chunk-6E34UW3K.js";import{a as de,b as vt,
       margin-top: 8px;
       padding: 6px 12px;
       border-radius: 10px;
-      background: rgba(245, 158, 11, 0.14);
-      color: #b45309;
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--primary-text-color);
       font-size: 14px;
     }
     .ashbar.due {
-      background: rgba(245, 158, 11, 0.26);
+      background: rgba(245, 158, 11, 0.3);
       font-weight: 600;
     }
     .ashbar ha-icon {
       --mdc-icon-size: 22px;
+      color: #f59e0b;
     }
     .ashbtn {
       margin-left: auto;
