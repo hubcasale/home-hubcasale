@@ -349,3 +349,33 @@ export function minimaStatus(
   }
   return { text: "blocco spento", waiting: false };
 }
+
+
+export type AshLevel = "ok" | "soon" | "due";
+export interface AshStatus {
+  level: AshLevel;
+  kg: number;
+  limit: number;
+  /** la frase da mostrare */
+  text: string;
+}
+
+/**
+ * Il vano compattatori cenere della caldaia: chili di pellet dall'ultima pulizia contro il limite scelto.
+ * Da 80 % del limite («tra poco») compare l'avviso nella scheda; al limite (o con l'avviso acceso) diventa «da svuotare».
+ * Senza i dati (entità assenti) non c'è niente da dire.
+ */
+export function ashStatus(kg: number | null, limit: number | null, alert: boolean | null): AshStatus | null {
+  if (kg === null || limit === null || !(limit > 0)) return null;
+  const due = alert === true || kg >= limit;
+  const level: AshLevel = due ? "due" : kg >= limit * 0.8 ? "soon" : "ok";
+  const k = Math.round(kg);
+  const l = Math.round(limit);
+  const text =
+    level === "due"
+      ? `Svuota il vano della cenere: ${k} kg di pellet dall'ultima pulizia (avviso a ${l})`
+      : level === "soon"
+        ? `Cenere: ${k} kg su ${l}, tra poco da svuotare`
+        : `Cenere: ${k} kg su ${l}`;
+  return { level, kg, limit, text };
+}

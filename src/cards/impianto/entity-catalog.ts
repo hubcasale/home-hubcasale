@@ -117,6 +117,11 @@ export const ENTITY_GROUPS: EntityGroup[] = [
       { key: "pellet_ref_kg", label: "Riferimento: chili nel serbatoio" },
       { key: "pellet_ref_total", label: "Riferimento: totale stimato" },
       { key: "pellet_bag", label: "Peso di un sacco (kg)" },
+      { key: "ash_kg", label: "Cenere: kg di pellet dall'ultima pulizia" },
+      { key: "ash_alert", label: "Cenere: da svuotare" },
+      { key: "ash_limit", label: "Cenere: avviso ogni (kg)" },
+      { key: "ash_done", label: "Cenere: pulsante «Fatto»" },
+      { key: "ash_last", label: "Cenere: data dell'ultima pulizia" },
     ],
   },
   {

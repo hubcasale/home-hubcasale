@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_MODEL, minimaStatus, heatingPumpRunning, pumpWattsText, dhwTodayText, kwhTodayText, trendOf, stovePumpRunning, panelColor, panelModel, fmt, pelletStatus, showersFromZones, stoveLook, tempColor, toNumber, sinceText, stufaButton, stufaKey, STUFA_LABEL } from "../src/cards/impianto/plant-logic";
+import { ashStatus, DEFAULT_MODEL, minimaStatus, heatingPumpRunning, pumpWattsText, dhwTodayText, kwhTodayText, trendOf, stovePumpRunning, panelColor, panelModel, fmt, pelletStatus, showersFromZones, stoveLook, tempColor, toNumber, sinceText, stufaButton, stufaKey, STUFA_LABEL } from "../src/cards/impianto/plant-logic";
 
 test("stato della stufa", () => {
   assert.equal(stoveLook("WORK"), "work");
@@ -174,4 +174,21 @@ test("minimaStatus: blocco della centralina", () => {
   assert.deepEqual(minimaStatus({ below: 40.5, above: 42, state: null }), { text: "ferma sotto 40,5 °C", waiting: false });
   const none = { below: null, above: null, state: null };
   assert.deepEqual(minimaStatus(none), { text: "blocco spento", waiting: false });
+});
+
+
+test("vano cenere: sotto l'80 % niente avviso, poi «tra poco», poi «da svuotare»", () => {
+  assert.equal(ashStatus(null, 150, false), null);
+  assert.equal(ashStatus(40, null, false), null);
+  assert.equal(ashStatus(40, 0, false), null);
+  assert.deepEqual(ashStatus(40, 150, false), { level: "ok", kg: 40, limit: 150, text: "Cenere: 40 kg su 150" });
+  assert.equal(ashStatus(119, 150, false)?.level, "ok");
+  const soon = ashStatus(120, 150, false);
+  assert.equal(soon?.level, "soon");
+  assert.equal(soon?.text, "Cenere: 120 kg su 150, tra poco da svuotare");
+  const due = ashStatus(151.4, 150, false);
+  assert.equal(due?.level, "due");
+  assert.equal(due?.text, "Svuota il vano della cenere: 151 kg di pellet dall'ultima pulizia (avviso a 150)");
+  // l'avviso di Home Assistant vale anche se il conteggio non ha ancora raggiunto il limite
+  assert.equal(ashStatus(100, 150, true)?.level, "due");
 });

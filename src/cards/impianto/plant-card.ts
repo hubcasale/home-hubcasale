@@ -28,7 +28,7 @@ import { DEFAULT_ENTITIES, type PlantEntities } from "./plant-entities";
 import { summarize, type SummaryLine } from "./summary-logic";
 import { tintColor } from "./color-logic";
 import { CLESS_MASK, CLESS_RENDER } from "./cless-render";
-import { DEFAULT_MODEL, minimaStatus, type MinimaStatus, SEASON_LABEL, seasonKey, dhwTodayText, kwhTodayText, trendOf, TREND_WINDOW_MIN, type Trend, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, heatingPumpRunning, pumpWattsText, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
+import { ashStatus, DEFAULT_MODEL, minimaStatus, type MinimaStatus, SEASON_LABEL, seasonKey, dhwTodayText, kwhTodayText, trendOf, TREND_WINDOW_MIN, type Trend, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, heatingPumpRunning, pumpWattsText, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
 
 const CARD_TAG = "impianto-overview-card";
 
@@ -911,6 +911,7 @@ export class ImpiantoOverviewCard extends LitElement {
                 ? html`<button class="restorebtn" @click=${() => this._restore()}><ha-icon icon="mdi:restore-alert"></ha-icon><span>Ripristina</span></button>`
                 : nothing}
             </div>`}
+        ${this._ashBar()}
         <div class="tiles">
           ${this._tile("Sonda S. BOILER", `${fmt(this._n(this.hass.states[e.puffer_effective] ? e.puffer_effective : e.puffer), 1)} °C${this.hass.states[e.puffer_effective]?.attributes?.fonte === "sonda pozzetto" ? " (stima)" : ""}`, "#f59e0b")}
           ${this._tile("Set boiler", `${fmt(this._n(e.set_boiler), 0)} °C`)}
@@ -935,6 +936,37 @@ export class ImpiantoOverviewCard extends LitElement {
         <p class="look">${LOOK_LABEL[look]}</p>
       </section>
     `;
+  }
+
+  /** Il vano compattatori cenere: avviso (con «Fatto») quando manca poco o è ora di svuotarlo; niente senza le entità. */
+  private _ashStatus() {
+    const e = this._e;
+    if (!this.hass.states[e.ash_kg] || !this.hass.states[e.ash_limit]) return null;
+    return ashStatus(this._n(e.ash_kg), this._n(e.ash_limit), this._yes(e.ash_alert));
+  }
+
+  private _ashBar() {
+    const a = this._ashStatus();
+    if (!a || a.level === "ok") return nothing;
+    const can = !!this.hass.states[this._e.ash_done];
+    return html`<div class="ashbar ${a.level}" role=${a.level === "due" ? "alert" : "status"}>
+      <ha-icon icon="mdi:delete-alert"></ha-icon><span>${a.text}</span>
+      ${can
+        ? html`<button class="ashbtn" @click=${() => this._ashDone()}><ha-icon icon="mdi:check-bold"></ha-icon><span>Fatto</span></button>`
+        : nothing}
+    </div>`;
+  }
+
+  /** «Fatto»: chiede conferma, poi azzera il conteggio dei chili dall'ultima pulizia. */
+  private _ashDone(): void {
+    const id = this._e.ash_done;
+    this._ask(
+      "Vano cenere svuotato?",
+      ["Il conteggio dei chili di pellet dall'ultima pulizia riparte da zero.", "Segna «Fatto» solo dopo aver svuotato il vano compattatori cenere, a caldaia spenta e fredda."],
+      "Fatto",
+      false,
+      () => void this.hass.callService("input_button", "press", { entity_id: id }),
+    );
   }
 
   /** Tutti i valori che non stanno nella colonna principale della caldaia. */
@@ -971,6 +1003,19 @@ export class ImpiantoOverviewCard extends LitElement {
           { label: "Oggi", value: `${fmt(this._n(e.pellet_today), 1)} kg` },
           { label: "Settimana", value: `${fmt(this._n(e.pellet_week), 1)} kg` },
           { label: "Mese", value: `${fmt(this._n(e.pellet_month), 0)} kg` },
+        ],
+      });
+    }
+    const ash = this._ashStatus();
+    if (ash) {
+      const last = this.hass.states[this._e.ash_last]?.state;
+      const lastText = last && !last.startsWith("1970") && !Number.isNaN(Date.parse(last.replace(" ", "T"))) ? new Date(last.replace(" ", "T")).toLocaleDateString("it-IT", { day: "numeric", month: "short" }) : "–";
+      groups.push({
+        title: "Manutenzione: vano cenere",
+        tiles: [
+          { label: "Dall'ultima pulizia", value: `${fmt(ash.kg, 0)} kg`, color: ash.level === "due" ? "#ef4444" : ash.level === "soon" ? "#f59e0b" : undefined },
+          { label: "Avviso a", value: `${fmt(ash.limit, 0)} kg` },
+          { label: "Ultima pulizia", value: lastText },
         ],
       });
     }
@@ -2305,6 +2350,42 @@ export class ImpiantoOverviewCard extends LitElement {
       cursor: pointer;
     }
     .restorebtn ha-icon {
+      --mdc-icon-size: 20px;
+    }
+    .ashbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-top: 8px;
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+      font-size: 14px;
+    }
+    .ashbar.due {
+      background: rgba(245, 158, 11, 0.26);
+      font-weight: 600;
+    }
+    .ashbar ha-icon {
+      --mdc-icon-size: 22px;
+    }
+    .ashbtn {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 10px;
+      background: #f59e0b;
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ashbtn ha-icon {
       --mdc-icon-size: 20px;
     }
     .alarmbar {

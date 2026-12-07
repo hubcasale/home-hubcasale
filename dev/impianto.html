@@ -167,6 +167,14 @@ set("sensor.caldaia_pellet_stimato_totale", 62.3, { unit_of_measurement: "kg" })
 set("input_number.caldaia_pellet_totale_riferimento", 59.27, { min: 0, max: 100000, step: 0.01 });
 set("input_number.caldaia_pellet_kg_riferimento", (parseFloat(q.get("kg") || "108") ) + 3.03, { min: 0, max: 130, step: 0.1 });
 set("input_number.caldaia_pellet_sacco_kg", 15, { min: 5, max: 25, step: 1 });
+// vano cenere (?cenere=152 chili dall'ultima pulizia; limite 150)
+if (q.get("cenere")) {
+  set("sensor.caldaia_cenere_kg_dalla_pulizia", parseFloat(q.get("cenere")), { unit_of_measurement: "kg" });
+  set("binary_sensor.caldaia_cenere_da_svuotare", parseFloat(q.get("cenere")) >= 150 ? "on" : "off");
+  set("input_number.caldaia_cenere_soglia_kg", 150, { min: 20, max: 600, step: 10, unit_of_measurement: "kg" });
+  set("input_button.caldaia_cenere_svuotata", "unknown");
+  set("input_datetime.caldaia_cenere_ultima_pulizia", "2026-12-01 18:30:00");
+}
 set("sensor.solare_termico_irraggiamento_sul_piano", 420, { unit_of_measurement: "W/m²" });
 set("sensor.open_meteo_irraggiamento_previsto_sul_piano", 380, { unit_of_measurement: "W/m²" });
 set("sensor.open_meteo_irraggiamento_osservato_dal_satellite", 400, { unit_of_measurement: "W/m²" });

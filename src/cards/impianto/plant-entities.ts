@@ -129,6 +129,12 @@ export interface PlantEntities {
   away_flag: string;
   away_guests: string;
   away_minutes: string;
+  /** manutenzione: kg di pellet dall'ultima pulizia del vano cenere, avviso, limite, pulsante «Fatto» e data (ha-packages/caldaia_cenere.yaml) */
+  ash_kg: string;
+  ash_alert: string;
+  ash_limit: string;
+  ash_done: string;
+  ash_last: string;
 }
 
 export const DEFAULT_ENTITIES: PlantEntities = {
@@ -222,4 +228,9 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   away_flag: "input_boolean.caldaia_assenza_ha_spento",
   away_guests: "input_boolean.caldaia_assenza_ospiti",
   away_minutes: "input_number.caldaia_assenza_minuti",
+  ash_kg: "sensor.caldaia_cenere_kg_dalla_pulizia",
+  ash_alert: "binary_sensor.caldaia_cenere_da_svuotare",
+  ash_limit: "input_number.caldaia_cenere_soglia_kg",
+  ash_done: "input_button.caldaia_cenere_svuotata",
+  ash_last: "input_datetime.caldaia_cenere_ultima_pulizia",
 };

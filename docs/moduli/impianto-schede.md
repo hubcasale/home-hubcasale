@@ -46,6 +46,12 @@ Il pulsante **«Programma»** nel titolo apre la programmazione settimanale (`ca
 
 **Spegnimento con nessuno in casa** (`ha-packages/caldaia_assenza.yaml`): la presenza viene dai telefoni seguiti da iCloud3 **e** dal Wi-Fi di casa; se una delle due fonti non è disponibile non si considera nessuno fuori. Dopo 60 minuti di assenza (regolabili) la caldaia accesa viene fermata, tranne con il termostato che chiede calore, modalità ospiti, gelo (meno di 5 °C fuori) o caldaia già spenta o in allarme. Al rientro si riaccende solo se un programma è attivo in quel momento.
 
+## Vano cenere: avviso di pulizia
+
+Il manuale della Polygon dice di svuotare il **vano compattatori cenere ogni 30 giorni** «a titolo indicativo» e che dipende dalla qualità del pellet e da quanto si usa la caldaia. `ha-packages/caldaia_cenere.yaml` conta i **chili di pellet dall'ultima pulizia** (dalla stima di `caldaia_pellet.yaml`) e li confronta con un limite che scegli (150 kg all'inizio, circa una settimana d'inverno: `input_number.caldaia_cenere_soglia_kg`).
+
+Nella scheda, dentro la caldaia, compare una barra: da 80 % del limite «Cenere: N kg su 150, tra poco da svuotare», al limite «Svuota il vano della cenere». Il pulsante **Fatto** (con conferma) azzera il conteggio; in «Altri dati» c'è il gruppo «Manutenzione: vano cenere» con i chili, il limite e la data dell'ultima pulizia. Al limite arriva anche un avviso al telefono, e un promemoria ogni sera alle 18:30 finché non premi «Fatto». Le entità sono `sensor.caldaia_cenere_kg_dalla_pulizia`, `binary_sensor.caldaia_cenere_da_svuotare`, `input_button.caldaia_cenere_svuotata`, `input_datetime.caldaia_cenere_ultima_pulizia` (gruppo «Pellet» dell'editor, voci «Cenere»). Senza le entità la barra non compare.
+
 ## Stima del consumo di pellet
 
 `ha-packages/caldaia_pellet.yaml` stima i chili di pellet bruciati e la scheda li mostra sotto i contatori di oggi (oggi, settimana, mese). È una **stima** da calibrare: la caldaia non comunica i chili. Il modello usa lo stato e la potenza reale:
