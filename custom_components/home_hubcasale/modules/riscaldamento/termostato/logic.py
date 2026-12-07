@@ -207,21 +207,33 @@ def room_call(calling: bool, room: float, desired: float, hysteresis: float) -> 
 
 
 ROOM_EMERGENCY = 1.5    # scarto (°C) sotto l'obiettivo oltre il quale la richiesta di calore parte senza aspettare la conferma
+ROOM_START_BAND = 0.1   # finché l'obiettivo non è stato raggiunto il riscaldamento parte appena la stanza è questo sotto (l'isteresi non vale)
 
 
 def room_call_confirmed(calling: bool, room: float, desired: float, hysteresis: float, below_since: datetime | None,
-                        now: datetime, confirm_seconds: float, allow_start: bool = True) -> tuple[bool, datetime | None]:
-    """Come `room_call`, ma la richiesta di calore NUOVA parte solo se la stanza resta sotto la soglia per `confirm_seconds`
-    (un picco di pochi secondi del sensore non la fa partire) o se lo scarto è grande (ROOM_EMERGENCY). Fermarsi è immediato.
-    `allow_start` falso (per esempio subito dopo l'avvio di Home Assistant) impedisce di cominciare una nuova richiesta.
+                        now: datetime, confirm_seconds: float, allow_start: bool = True,
+                        reached: bool = True) -> tuple[bool, datetime | None]:
+    """Come `room_call`, ma con tre differenze.
+
+    - Finché l'obiettivo non è stato raggiunto (`reached` falso: obiettivo appena messo dal programma, dal timer, dalla
+      scheda o a mano) il riscaldamento parte appena la stanza è sotto di ROOM_START_BAND, subito e senza isteresi: l'isteresi
+      serve a non far ripartire dopo che si è arrivati all'obiettivo, non a ritardare la prima partenza.
+    - Dopo aver raggiunto l'obiettivo una richiesta NUOVA parte solo se la stanza resta sotto la soglia (obiettivo meno
+      isteresi) per `confirm_seconds`: un picco di pochi secondi del sensore non la fa partire. Parte subito se lo scarto è
+      grande (un grado sotto la soglia, e comunque ROOM_EMERGENCY). Fermarsi è sempre immediato.
+    - `allow_start` falso (per esempio subito dopo l'avvio di Home Assistant) impedisce di cominciare una nuova richiesta.
     Ritorna (richiesta, da quando la stanza è sotto la soglia o None)."""
     if room >= desired - 0.001:
         return False, None
     if calling:
         return True, None
-    if room > desired - hysteresis + 0.001 or not allow_start:
+    if not allow_start:
         return False, None
-    if confirm_seconds <= 0 or desired - room >= ROOM_EMERGENCY - 0.001:
+    if not reached:
+        return (True, None) if room <= desired - ROOM_START_BAND + 0.001 else (False, None)
+    if room > desired - hysteresis + 0.001:
+        return False, None
+    if confirm_seconds <= 0 or desired - room >= max(ROOM_EMERGENCY, hysteresis + 1.0) - 0.001:
         return True, None
     since = below_since or now
     if (now - since).total_seconds() >= confirm_seconds:

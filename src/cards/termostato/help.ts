@@ -150,19 +150,19 @@ export const HELP: Record<string, HelpText> = {
   },
   room_sensor_control: {
     title: "Il riscaldamento segue questo sensore",
-    what: "Acceso: il riscaldamento parte quando il sensore resta per qualche minuto sotto l'obiettivo di almeno la soglia scelta qui sotto (all'inizio 0,3 °C) e si ferma quando lo raggiunge. Il termostato decide sempre con la sua sonda, quindi per farlo scaldare gli viene scritto un obiettivo 3 °C sopra quello che misura lui, e per fermarlo 1 °C sotto: sul display del termostato vedrai questi valori, non il tuo obiettivo, che resta sulla scheda. Un obiettivo cambiato dai tasti del termostato viene preso come nuovo obiettivo. Se il sensore non risponde il termostato torna a regolare con la sua sonda; se Home Assistant è fermo resta sull'ultimo valore ricevuto.",
+    what: "Acceso: il riscaldamento parte appena il sensore è sotto l'obiettivo (programma, timer, scheda o tasti del termostato appena cambiati) e si ferma quando lo raggiunge; da quel momento, per ripartire, il sensore deve scendere sotto l'obiettivo della soglia scelta qui sotto (all'inizio 0,3 °C) e restarci per qualche minuto. Il termostato decide sempre con la sua sonda, quindi per farlo scaldare gli viene scritto un obiettivo 3 °C sopra quello che misura lui, e per fermarlo 1 °C sotto: sul display del termostato vedrai questi valori, non il tuo obiettivo, che resta sulla scheda. Un obiettivo cambiato dai tasti del termostato viene preso come nuovo obiettivo. Se il sensore non risponde il termostato torna a regolare con la sua sonda; se Home Assistant è fermo resta sull'ultimo valore ricevuto.",
     when: "Accendilo se la sonda del termostato non rappresenta la casa (corridoio, parete fredda) o se la sua banda morta fa partire i termosifoni troppo tardi.",
     suggested: "Spento finché non hai un sensore affidabile.",
   },
   room_hysteresis: {
     title: "Riparte quando la stanza scende di",
-    what: "Di quanti gradi deve scendere il sensore sotto l'obiettivo, dopo che il riscaldamento si è fermato, perché possa ripartire. Più è alto, meno ripartenze fai (e meno accensioni della caldaia).",
+    what: "Di quanti gradi deve scendere il sensore sotto l'obiettivo, DOPO che il riscaldamento ha raggiunto l'obiettivo e si è fermato, perché possa ripartire. Non conta alla prima partenza: con un obiettivo nuovo il riscaldamento parte subito, anche se la casa è di poco sotto. Più è alto, meno ripartenze fai (e meno accensioni della caldaia).",
     when: "Alzalo se il riscaldamento si accende e spegne troppo spesso, soprattutto con la caldaia a pellet che rende meglio con accensioni lunghe.",
     suggested: "Da 0,5 a 1 °C.",
   },
   room_confirm_minutes: {
     title: "Conferma prima di ripartire",
-    what: "Per quanti minuti il sensore deve restare sotto la soglia di ripartenza prima di far partire il riscaldamento. Un picco di pochi secondi (per esempio quando Home Assistant si riavvia e i sensori tornano uno alla volta) non fa partire niente. Se la stanza è molto sotto l'obiettivo (1,5 °C o più) o l'obiettivo è appena cambiato (programma, timer, scheda) parte subito. Nei primi 3 minuti dopo l'avvio di Home Assistant una nuova richiesta non parte comunque.",
+    what: "Per quanti minuti il sensore deve restare sotto la soglia di ripartenza prima di far partire il riscaldamento. Un picco di pochi secondi (per esempio quando Home Assistant si riavvia e i sensori tornano uno alla volta) non fa partire niente. Se la stanza è molto sotto la soglia (un grado più giù, e almeno 1,5 °C sotto l'obiettivo) parte subito; con un obiettivo appena cambiato (programma, timer, scheda) non c'è nessuna attesa. Nei primi 3 minuti dopo l'avvio di Home Assistant una nuova richiesta non parte comunque.",
     when: "Metti 0 per ripartire subito, come prima.",
     suggested: "5 minuti.",
   },

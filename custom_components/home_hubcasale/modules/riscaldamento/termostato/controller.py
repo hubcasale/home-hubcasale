@@ -69,6 +69,7 @@ class TermoController:
         self.calling = False
         self._below_since: datetime | None = None      # da quando la stanza è sotto la soglia di ripartenza (conferma)
         self._desired_seen: float | None = None         # l'ultimo obiettivo voluto visto: se cambia, la richiesta parte subito
+        self._reached = True                            # la stanza ha raggiunto l'obiettivo voluto (da allora vale l'isteresi)
         self._grace_until: datetime | None = None       # fino a quando, dopo l'avvio, non parte una nuova richiesta
         self._sent: list[tuple[datetime, float]] = []
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
@@ -114,6 +115,7 @@ class TermoController:
         self._old_gate_held = saved.get("gate_held") is True
         self.desired = valid_temp(saved.get("room_desired"))
         self.calling = saved.get("room_calling") is True
+        self._reached = saved.get("room_reached") is not False
         self._desired_seen = self.desired
         self._grace_until = now + timedelta(seconds=ROOM_STARTUP_GRACE_SECONDS)
         last_sent = valid_temp(saved.get("room_last_sent"))
@@ -148,6 +150,7 @@ class TermoController:
                 "boiler_started": self.boiler_started,
                 "room_desired": self.desired,
                 "room_calling": self.calling,
+                "room_reached": self._reached,
                 "room_last_sent": self._sent[-1][1] if self._sent else None,
             }
         )
@@ -292,11 +295,15 @@ class TermoController:
         else:
             new_target = self._desired_seen is None or abs(self._desired_seen - self.desired) > 0.01
             self._desired_seen = self.desired
+            if new_target:
+                self._reached = False       # obiettivo nuovo: finché non lo raggiunge, niente isteresi
             in_grace = self._grace_until is not None and now < self._grace_until
             confirm = 0.0 if new_target else self.settings.room_confirm_minutes * 60.0
             self.calling, self._below_since = room_call_confirmed(
                 self.calling, room, self.desired, self.settings.room_hysteresis, self._below_since, now, confirm,
-                allow_start=new_target or not in_grace)
+                allow_start=new_target or not in_grace, reached=self._reached)
+            if room >= self.desired - 0.001:
+                self._reached = True
             want = drive_setpoint(self.calling, internal, setpoint, self.settings)
         return None if want is None or (setpoint is not None and abs(want - setpoint) < 0.01) else want
 

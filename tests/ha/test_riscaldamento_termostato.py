@@ -808,3 +808,46 @@ async def test_room_sensor_no_new_call_just_after_restart(hass: HomeAssistant, f
     await _room(hass, 20.6)                                                            # il sensore si assesta
     await _tick(hass, freezer, t0 + timedelta(minutes=20))
     assert not ctl.calling
+
+
+async def test_room_sensor_target_not_reached_starts_despite_large_hysteresis(hass: HomeAssistant, freezer) -> None:
+    """Il caso del 7/12: programma a 19,0, stanza a 17,63, isteresi 1,5: deve partire subito. L'isteresi vale solo dopo
+    aver raggiunto l'obiettivo, anche dopo un riavvio."""
+    hass.states.async_set(ROOM, "17.63")
+    _set_climate(hass, "heat", 5.0, 19.0)
+    entry, ctl, calls = await _setup(hass, {"room_sensor_control": True, "room_hysteresis": 1.5}, {"temperature_sensor": ROOM}, start=5.0)
+    _set_climate(hass, "heat", 5.0, 19.0)
+    ctl.set_schedule(Schedule.from_dict({"enabled": True, "slots": [{"days": [0], "start": "05:00", "end": "08:00", "temp": 19.0}]}))
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, datetime(2030, 10, 21, 5, 0, 20, tzinfo=ROME))
+    assert ctl.desired == 19.0 and ctl.calling and _setpoint(hass) == 22.0           # parte subito, senza isteresi
+    # la stanza arriva all'obiettivo: si ferma; ora l'isteresi vale
+    await _room(hass, 19.0)
+    assert not ctl.calling
+    await _room(hass, 18.0)                                                          # 1,0 sotto: dentro l'isteresi
+    await _tick(hass, freezer, datetime(2030, 10, 21, 5, 30, tzinfo=ROME))
+    await _tick(hass, freezer, datetime(2030, 10, 21, 5, 40, tzinfo=ROME))
+    assert not ctl.calling
+    # anche dopo un riavvio (il ricordo di aver raggiunto l'obiettivo e' salvato) non riparte dentro l'isteresi
+    await hass.config_entries.async_unload(entry.hub_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.hub_id)
+    await hass.async_block_till_done()
+    ctl = controllers(hass)[entry.entry_id]
+    await _tick(hass, freezer, datetime(2030, 10, 21, 6, 0, tzinfo=ROME))
+    await _tick(hass, freezer, datetime(2030, 10, 21, 6, 20, tzinfo=ROME))
+    assert not ctl.calling
+    # sotto la soglia (19,0 - 1,5) e per piu' di 5 minuti: riparte
+    await _room(hass, 17.4)
+    await _tick(hass, freezer, datetime(2030, 10, 21, 6, 24, tzinfo=ROME))
+    assert not ctl.calling
+    await _tick(hass, freezer, datetime(2030, 10, 21, 6, 31, tzinfo=ROME))
+    assert ctl.calling
+    # obiettivo alzato a mano (nuovo): parte subito, anche con scarto piccolo
+    await _tick(hass, freezer, datetime(2030, 10, 21, 6, 40, tzinfo=ROME))
+    await _room(hass, 19.0)
+    assert not ctl.calling
+    await _tick(hass, freezer, datetime(2030, 10, 21, 6, 50, tzinfo=ROME))
+    ctl.set_target(19.4)
+    await hass.async_block_till_done()
+    assert ctl.calling

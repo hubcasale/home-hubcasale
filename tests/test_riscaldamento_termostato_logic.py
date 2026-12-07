@@ -174,3 +174,23 @@ def test_room_call_confirmed() -> None:
     # appena avviato: nessuna richiesta nuova (nemmeno con scarto grande), ma si ferma comunque
     assert rc(False, 19.4, 21.0, 0.3, None, t0, 300, allow_start=False) == (False, None)
     assert rc(True, 21.2, 21.0, 0.3, None, t0, 300, allow_start=False) == (False, None)
+
+
+def test_room_call_before_target_reached_has_no_hysteresis() -> None:
+    from datetime import datetime
+
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import room_call_confirmed as rc
+
+    t0 = datetime(2030, 10, 21, 5, 0, 0)
+    # stamattina: obiettivo 19,0, stanza 17,63, isteresi 1,5 -> con obiettivo non ancora raggiunto parte subito
+    assert rc(False, 17.63, 19.0, 1.5, None, t0, 300, reached=False) == (True, None)
+    assert rc(False, 18.8, 19.0, 1.5, None, t0, 300, reached=False) == (True, None)       # anche con 0,2 °C sotto
+    assert rc(False, 18.95, 19.0, 1.5, None, t0, 300, reached=False) == (False, None)      # 0,05 °C: non vale la pena
+    assert rc(False, 19.0, 19.0, 1.5, None, t0, 300, reached=False) == (False, None)
+    # raggiunto l'obiettivo, l'isteresi vale: 18,0 non basta (soglia 17,5), 17,4 si', dopo la conferma
+    assert rc(False, 18.0, 19.0, 1.5, None, t0, 300, reached=True) == (False, None)
+    assert rc(False, 17.4, 19.0, 1.5, None, t0, 300, reached=True) == (False, t0)
+    # con isteresi grande la conferma vale ancora: serve un grado in piu' sotto la soglia per partire subito
+    assert rc(False, 16.4, 19.0, 1.5, None, t0, 300, reached=True) == (True, None)
+    # non si parte nei primi minuti dopo l'avvio, nemmeno con obiettivo non raggiunto
+    assert rc(False, 17.0, 19.0, 1.5, None, t0, 300, allow_start=False, reached=False) == (False, None)

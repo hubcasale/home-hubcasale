@@ -72,6 +72,10 @@ class ModeSensor(TermoEntity, SensorEntity):
             "atteso": c.expected,
             "azione_termostato": action,
             "regola_col_sensore": c.room_control,
+            # perché il riscaldamento chiede o no calore col sensore: chiede ora, obiettivo già raggiunto (vale l'isteresi), da quando è sotto la soglia
+            "richiesta_calore": c.calling if c.room_control else None,
+            "obiettivo_raggiunto": c._reached if c.room_control else None,
+            "sotto_soglia_da": c._below_since.isoformat() if c.room_control and c._below_since is not None else None,
             "obiettivo_termostato": c._device()[1],
             "prossima_azione": None if nxt is None else ("riscaldamento" if nxt[0] == "set" else "antigelo"),
             "prossima_temperatura": None if nxt is None else nxt[2],
