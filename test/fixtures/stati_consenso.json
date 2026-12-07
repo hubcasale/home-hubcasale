@@ -5,11 +5,13 @@
     "%s (sonda puffer b assente)",
     "manuale: pompa bloccata",
     "manuale: pompa libera",
+    "pompa bloccata: attende la carica dopo la ripartenza (b-dx %.1f °C, c-dx %.1f °C)",
     "pompa bloccata: caldaia in sanitario",
     "pompa bloccata: caldaia in sanitario da %u min",
     "pompa bloccata: puffer b %.1f °C",
     "pompa libera",
     "pompa libera (puffer b %.1f °C)",
+    "pompa libera: attesa solo alla ripartenza (puffer b %.1f °C)",
     "pompa libera: caldaia in carica (puffer b %.1f °C)",
     "pompa libera: sanitario oltre il massimo (puffer b %.1f °C)",
     "pompa libera: sanitario quasi finito (puffer b %.1f °C)",
@@ -27,6 +29,8 @@
     "manuale_libera": "manuale: pompa libera",
     "bloccata_puffer_shelly_irraggiungibile": "pompa bloccata: puffer b 40.0 °C - Shelly non raggiungibile: la pompa segue il termostato",
     "libera_sanitario_quasi_finito": "pompa libera: sanitario quasi finito (puffer b 56.0 °C)",
-    "libera_senza_attesa": "pompa libera: senza attesa del puffer (puffer b 30.0 °C)"
+    "libera_senza_attesa": "pompa libera: senza attesa del puffer (puffer b 30.0 °C)",
+    "bloccata_ripartenza": "pompa bloccata: attende la carica dopo la ripartenza (b-dx 46.0 °C, c-dx 40.0 °C)",
+    "libera_attesa_ripartenza": "pompa libera: attesa solo alla ripartenza (puffer b 55.0 °C)"
   }
 }

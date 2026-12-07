@@ -98,6 +98,7 @@ set("sensor.casale_estrattore_fumi", 0);
 set("sensor.casale_pompa_acqua", q.get("pompa") || "OFF");
 set("input_number.boiler_solare_t_minima_zona", 47, { min: 30, max: 60, step: 1, unit_of_measurement: "°C" });
 set("input_boolean.impianto_cless_avviso_spenta", "on");
+if (!q.get("cenere")) set("input_number.caldaia_cenere_soglia_kg", 650, { min: 20, max: 3000, step: 10, unit_of_measurement: "kg" });
 set("input_number.impianto_cless_spenta_minuti", 20, { min: 5, max: 240, step: 5, unit_of_measurement: "min" });
 // gestione dall'accumulo (ha-packages/caldaia_accumulo.yaml)
 set("input_boolean.caldaia_accumulo_attivo", q.get("accumulo") === "off" ? "off" : "on");
@@ -111,6 +112,16 @@ set("number.garage_casale_delta_riaccensione_puffer", 15, { min: 5, max: 20, ste
 set("number.garage_casale_pedesoglia_puffer", 40, { min: 30, max: 55, step: 1, unit_of_measurement: "°C" });
 set("number.garage_casale_delta_acqua_sanitaria", 5, { min: 2, max: 15, step: 1, unit_of_measurement: "°C" });
 set("sensor.garage_casale_temperatura_puffer_alta", 41, { unit_of_measurement: "°C" });
+set("select.garage_casale_stagione", "winter", { options: ["summer", "winter"] });
+// impostazioni della pompa nella centralina (?attesa=on per la pompa che aspetta il puffer caldo)
+const C = "locale_caldaia_centralina_caldaia_pompa_";
+set(`switch.${C}attende_il_puffer_caldo`, q.get("attesa") === "on" ? "on" : "off");
+set(`switch.${C}soglie_dalla_caldaia`, "on");
+set(`number.${C}blocco_sotto`, 50, { min: 30, max: 70, step: 0.5, unit_of_measurement: "°C" });
+set(`number.${C}libera_sopra`, 52, { min: 30, max: 70, step: 0.5, unit_of_measurement: "°C" });
+set(`number.${C}caldaia_in_carica_da`, 50, { min: 30, max: 80, step: 1, unit_of_measurement: "°C" });
+set(`switch.${C}ferma_durante_il_sanitario`, "on");
+set(`number.${C}sanitario_libera_prima_del_set`, 2, { min: 0, max: 10, step: 1, unit_of_measurement: "°C" });
 set("sensor.garage_casale_temperatura_puffer_bassa", 28, { unit_of_measurement: "°C" });
 set("climate.casale_acqua", "heat", { temperature: 65, min_temp: 50, max_temp: 75, target_temp_step: 1 });
 set("sensor.caldaia_accensioni_oggi", 6);

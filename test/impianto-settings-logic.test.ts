@@ -1,48 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, applyPending, buildSettingsView, choiceLabel, clampValue, selectService, stepValue, valueText, writeService } from "../src/cards/impianto/settings-logic";
+import { E, SETTINGS_GROUPS, SETTINGS_SECTIONS, applyPending, buildSettingsView, choiceLabel, clampValue, selectService, stepValue, toggleService, valueText, writeService } from "../src/cards/impianto/settings-logic";
 import { seasonKey } from "../src/cards/impianto/plant-logic";
 
 const st = (state: string, attributes: Record<string, unknown> = {}) => ({ state, attributes });
-
-const MIN = (v: string) => st(v, { min: 10, max: 240, step: 5, unit_of_measurement: "min" });
-
-test("preferenze: le entità mancanti non compaiono e le sezioni vuote spariscono", () => {
-  const v = buildSettingsView({
-    "input_boolean.caldaia_assenza_attiva": st("on"),
-    "input_number.caldaia_assenza_minuti": MIN("60"),
-  });
-  assert.equal(v.length, 1);
-  assert.equal(v[0].title, "Spegnimento se nessuno è in casa");
-  assert.equal(v[0].master?.entity, "input_boolean.caldaia_assenza_attiva");
-  assert.deepEqual(v[0].rows.map((r) => r.entity), ["input_number.caldaia_assenza_minuti"]);
-});
-
-test("preferenze: interruttori e numeri", () => {
-  const v = buildSettingsView({
-    "input_boolean.caldaia_assenza_attiva": st("on"),
-    "input_boolean.caldaia_assenza_ospiti": st("off"),
-    "input_number.caldaia_assenza_minuti": st("60", { min: 10, max: 240, step: 0.5, unit_of_measurement: "min" }),
-  });
-  const rows = v[0].rows;
-  assert.equal(v[0].master?.on, true);
-  assert.equal(rows[0].on, false);
-  assert.equal(rows[1].value, 60);
-  assert.equal(rows[1].max, 240);
-  assert.equal(rows[1].step, 0.5);
-  assert.equal(rows[1].unit, "min");
-});
-
-test("preferenze: entità non disponibile", () => {
-  const v = buildSettingsView({ "input_number.caldaia_assenza_minuti": st("unavailable", { min: 10, max: 240 }) });
-  assert.equal(v[0].rows[0].unavailable, true);
-  assert.equal(v[0].rows[0].value, null);
-});
-
-test("preferenze: la misura delle pompe dell'Elios non c'è più", () => {
-  const v = buildSettingsView({ "input_number.centralina_pompe_w_ferme": st("15", { min: 0, max: 40, step: 0.5 }) });
-  assert.equal(v.some((s) => s.title === "Misura delle pompe"), false);
-});
+const T = (v: string, extra: Record<string, unknown> = {}) => st(v, { min: 0, max: 90, step: 1, unit_of_measurement: "°C", ...extra });
 
 test("passi: restano nei limiti e senza errori di arrotondamento", () => {
   assert.equal(stepValue(4, 1, 0, 15, 0.5), 4.5);
@@ -64,29 +26,6 @@ test("testo del valore", () => {
   assert.equal(valueText({ value: 4, unit: "°C", step: 0.5 }), "4.0 °C");
   assert.equal(valueText({ value: 55, unit: "°C", step: 1 }), "55 °C");
   assert.equal(valueText({ value: null, unit: "W", step: 1 }), "–");
-});
-
-test("caldaia: set puffer e set boiler", () => {
-  const v = buildSettingsView({
-    "number.garage_casale_setpoint_puffer": st("65", { min: 50, max: 75, step: 1, unit_of_measurement: "°C" }),
-    "number.casale_setpoint_boiler": st("45", { min: 45, max: 70, step: 1, unit_of_measurement: "°C" }),
-  });
-  assert.equal(v.length, 1);
-  assert.equal(v[0].title, "Caldaia a pellet (Polygon)");
-  const [puffer, setBoiler] = v[0].rows;
-  assert.equal(puffer.domain, "number");
-  assert.equal(puffer.value, 65);
-  assert.equal(puffer.min, 50);
-  assert.equal(puffer.max, 75);
-  assert.equal(puffer.unit, "°C");
-  assert.equal(setBoiler.domain, "number");
-  assert.equal(setBoiler.value, 45);
-  assert.equal(setBoiler.min, 45);
-});
-
-test("caldaia: la vecchia riga della temperatura dell'acqua non c'è più", () => {
-  const v = buildSettingsView({ "climate.casale_acqua": st("heat", { temperature: 65, min_temp: 50, max_temp: 75 }) });
-  assert.equal(v.length, 0);
 });
 
 test("servizio di scrittura per dominio", () => {
@@ -113,19 +52,12 @@ test("attesa di conferma: finita quando il valore reale coincide o scade", () =>
   assert.equal(scaduta.sections[0].rows[0].value, 47);
 });
 
-test("attesa di conferma: gli interruttori non sono toccati", () => {
-  const v = buildSettingsView({ "input_boolean.caldaia_assenza_ospiti": st("on") });
-  const r = applyPending(v, { "input_boolean.caldaia_assenza_ospiti": { value: 1, until: 1000 } }, 500);
-  assert.equal(r.sections[0].rows[0].saving, undefined);
-  assert.deepEqual(r.settled, []);
-});
-
 test("preferenze: sezione del consumo di pellet, ripiegata e con i decimali del passo", () => {
   const v = buildSettingsView({
     "input_number.caldaia_pellet_fattore": st("1.0", { min: 0.5, max: 2, step: 0.01 }),
     "input_number.caldaia_pellet_kg_h_max": st("5.5", { min: 1, max: 10, step: 0.1, unit_of_measurement: "kg/h" }),
   });
-  assert.equal(v[0].title, "Consumo di pellet (stima)");
+  assert.equal(v[0].title, "Consumo di pellet");
   assert.equal(v[0].advanced, true);
   assert.deepEqual(v[0].rows.map((r) => r.entity), ["input_number.caldaia_pellet_kg_h_max", "input_number.caldaia_pellet_fattore"]);
   assert.equal(stepValue(1, 1, 0.5, 2, 0.01), 1.01);
@@ -144,137 +76,9 @@ test("blocchi: ognuno ha identificativo, icona e spiegazione; ogni voce ha la su
   }
 });
 
-test("blocchi: la vista porta gruppo, icona, spiegazione e spiegazione delle righe", () => {
-  const v = buildSettingsView({
-    "input_boolean.caldaia_assenza_attiva": st("on"),
-    "input_number.caldaia_assenza_minuti": MIN("60"),
-  });
-  assert.equal(v[0].id, "assenza");
-  assert.equal(v[0].group, "casa");
-  assert.match(v[0].icon, /^mdi:/);
-  assert.ok(v[0].help.what.length > 0);
-  assert.ok(v[0].rows[0].help);
-});
-
 test("gruppi: ogni blocco sta in un gruppo che esiste", () => {
   const ids = SETTINGS_GROUPS.map((g) => g.id);
   for (const sec of SETTINGS_SECTIONS) assert.ok(ids.includes(sec.group), sec.id);
-});
-
-test("interruttore generale: esce dalle righe e va nell'intestazione", () => {
-  const v = buildSettingsView({
-    "input_boolean.caldaia_assenza_attiva": st("on"),
-    "input_boolean.caldaia_assenza_ospiti": st("off"),
-    "input_number.caldaia_assenza_minuti": st("60", { min: 10, max: 240, step: 5, unit_of_measurement: "min" }),
-    "input_number.caldaia_assenza_t_esterna_min": st("5", { min: -10, max: 15, step: 1, unit_of_measurement: "°C" }),
-  });
-  assert.equal(v[0].master?.entity, "input_boolean.caldaia_assenza_attiva");
-  assert.deepEqual(v[0].rows.map((r) => r.entity), ["input_boolean.caldaia_assenza_ospiti", "input_number.caldaia_assenza_minuti", "input_number.caldaia_assenza_t_esterna_min"]);
-  assert.equal(v[0].summary, "Spegne dopo 60 min di casa vuota");
-  assert.match(v[0].notes[0], /da 60 minuti/);
-  assert.match(v[0].notes[0], /meno di 5 °C/);
-});
-
-test("riepilogo: blocco spento o non disponibile", () => {
-  const spento = buildSettingsView({ "input_boolean.caldaia_assenza_attiva": st("off"), "input_number.caldaia_assenza_minuti": st("60", { min: 10, max: 240, step: 5 }) });
-  assert.equal(spento[0].summary, "Disattivato: la caldaia non si spegne da sola");
-  assert.deepEqual(spento[0].notes, []);
-  const nd = buildSettingsView({ "input_boolean.caldaia_assenza_attiva": st("unavailable") });
-  assert.equal(nd[0].summary, "Non disponibile");
-});
-
-test("riepilogo: caldaia e set boiler, modello del collettore", () => {
-  const v = buildSettingsView({
-    "number.garage_casale_setpoint_puffer": st("65", { min: 50, max: 75, step: 1, unit_of_measurement: "°C" }),
-    "number.casale_setpoint_boiler": st("50", { min: 45, max: 70, step: 1, unit_of_measurement: "°C" }),
-    "input_number.solare_termico_k": st("0.078", { min: 0.01, max: 0.3, step: 0.001, unit_of_measurement: "K·m²/W" }),
-    "input_number.solare_termico_tau": st("120", { min: 1, max: 360, step: 5, unit_of_measurement: "min" }),
-    "input_number.solare_termico_inclinazione": st("22", { min: 0, max: 90, step: 1, unit_of_measurement: "°" }),
-    "input_number.solare_termico_orientamento": st("270", { min: 0, max: 360, step: 1, unit_of_measurement: "°" }),
-  });
-  const by = (id: string) => v.find((x) => x.id === id)!;
-  assert.equal(by("caldaia").summary, "Set puffer 65 °C · set boiler 50 °C");
-  assert.equal(by("solare").summary, "k 0,078 · inerzia 120 min · 22° verso 270°");
-  assert.equal(by("solare").group, "taratura");
-  assert.equal(by("solare").advanced, true);
-});
-
-test("attesa di conferma: il riepilogo e le frasi seguono il valore appena scelto", () => {
-  const v = buildSettingsView({
-    "input_boolean.caldaia_assenza_attiva": st("on"),
-    "input_number.caldaia_assenza_minuti": MIN("60"),
-  });
-  assert.match(v[0].summary, /dopo 60 min/);
-  const r = applyPending(v, { "input_number.caldaia_assenza_minuti": { value: 90, until: 1000 } }, 0);
-  assert.match(r.sections[0].summary, /dopo 90 min/);
-  assert.match(r.sections[0].notes[0], /da 90 minuti/);
-});
-
-test("preferenze: blocco Accumulo CLESS senza interruttore generale, con le docce e l'avviso (senza correzioni delle sonde)", () => {
-  const states = {
-    "input_boolean.impianto_modo_cless": st("off"),
-    "input_number.boiler_solare_delta_alto": st("0.0", { min: -20, max: 20, step: 0.1, unit_of_measurement: "°C" }),
-    "input_number.boiler_solare_delta_basso": st("0.0", { min: -20, max: 20, step: 0.1, unit_of_measurement: "°C" }),
-    "input_number.boiler_solare_t_minima_zona": st("47", { min: 30, max: 60, step: 1, unit_of_measurement: "°C" }),
-    "input_boolean.impianto_cless_avviso_spenta": st("on"),
-    "input_number.impianto_cless_spenta_minuti": st("20", { min: 5, max: 240, step: 5, unit_of_measurement: "min" }),
-  };
-  const v = buildSettingsView(states).find((s) => s.id === "cless")!;
-  // il vecchio interruttore del modo CLESS non c'è più, né come intestazione né tra le righe
-  assert.equal(v.master, undefined);
-  assert.deepEqual(v.rows.map((r) => r.entity), [
-    "input_number.boiler_solare_t_minima_zona",
-    "input_boolean.impianto_cless_avviso_spenta",
-    "input_number.impianto_cless_spenta_minuti",
-  ]);
-  assert.equal(v.summary, "Docce sopra 47 °C · avviso dopo 20 min di caldaia spenta");
-  assert.deepEqual(v.notes, []);
-  assert.doesNotMatch(v.help.what, /boiler solare|puffer|integrazione/);
-  const off = buildSettingsView({ ...states, "input_boolean.impianto_cless_avviso_spenta": st("off") }).find((s) => s.id === "cless")!;
-  assert.equal(off.summary, "Docce sopra 47 °C · avviso spento");
-  // senza il pacchetto il blocco non compare
-  assert.equal(buildSettingsView({}).some((s) => s.id === "cless"), false);
-  assert.equal(buildSettingsView({ "input_boolean.impianto_modo_cless": st("on") }).some((s) => s.id === "cless"), false);
-});
-
-// ---------------------------------------------------------------- gestione dall'accumulo
-const NUM = (v: string, extra: Record<string, unknown> = {}) => st(v, { min: 30, max: 75, step: 1, unit_of_measurement: "°C", ...extra });
-const ACC = {
-  "input_boolean.caldaia_accumulo_attivo": st("on"),
-  "input_number.caldaia_accumulo_t_spegni": NUM("55"),
-  "input_number.caldaia_accumulo_t_accendi": NUM("53"),
-};
-test("gestione dall'accumulo: compare sempre (senza interruttore del modo CLESS), con interruttore e due soglie", () => {
-  assert.deepEqual(buildSettingsView({ ...ACC }).map((x) => x.id), ["accumulo"]);
-  const v = buildSettingsView({ ...ACC }).find((x) => x.id === "accumulo")!;
-  assert.equal(v.title, "Gestione dall'accumulo");
-  assert.equal(v.group, "riscaldamento");
-  assert.equal(v.master?.entity, "input_boolean.caldaia_accumulo_attivo");
-  assert.deepEqual(v.rows.map((r) => r.entity), ["input_number.caldaia_accumulo_t_spegni", "input_number.caldaia_accumulo_t_accendi"]);
-  assert.match(v.summary, /non riparte da 55 °C, riaccende sotto 53 °C/);
-  assert.match(v.notes[0], /si annulla/);
-  assert.equal(v.notes.length, 1);
-});
-
-test("gestione dall'accumulo: spenta dice che decide la caldaia, soglie invertite avvisano", () => {
-  const off = buildSettingsView({ ...ACC, "input_boolean.caldaia_accumulo_attivo": st("off") }).find((x) => x.id === "accumulo")!;
-  assert.match(off.summary, /Disattivata/);
-  assert.deepEqual(off.notes, []);
-  const inv = buildSettingsView({ ...ACC, "input_number.caldaia_accumulo_t_accendi": NUM("56") }).find((x) => x.id === "accumulo")!;
-  assert.equal(inv.notes.length, 2);
-  assert.match(inv.notes[1], /più bassa/);
-});
-
-test("caldaia: il set boiler è «Set boiler (sonda S. BOILER)» e il set puffer ha la sua nota", () => {
-  const v = buildSettingsView({
-    "number.garage_casale_setpoint_puffer": st("60", { min: 50, max: 75, step: 1, unit_of_measurement: "°C" }),
-    "number.casale_setpoint_boiler": st("45", { min: 45, max: 70, step: 1, unit_of_measurement: "°C" }),
-  })[0];
-  assert.equal(v.rows[1].label, "Set boiler (sonda S. BOILER)");
-  assert.match(v.summary, /Set puffer 60 °C · set boiler 45 °C/);
-  assert.match(v.rows[0].hint ?? "", /ECO STOP/);
-  assert.match(v.help.what, /S\. BOILER/);
-  assert.doesNotMatch(`${v.rows[1].label} ${v.rows[1].hint ?? ""} ${v.rows[1].help?.what ?? ""}`, /50 litri|puffer/);
 });
 
 test("stagione: voci tradotte, voce attuale e servizio di scrittura", () => {
@@ -290,7 +94,7 @@ test("stagione: voci tradotte, voce attuale e servizio di scrittura", () => {
   ]);
   assert.equal(row.choice, "summer");
   assert.equal(choiceLabel(row), "Estate");
-  assert.match(sec.summary, /· Estate$/);
+  assert.match(sec.summary, /Estate$/);
   assert.deepEqual(selectService(row, "winter"), { domain: "select", service: "select_option", data: { entity_id: "select.garage_casale_stagione", option: "winter" } });
 });
 
@@ -305,32 +109,176 @@ test("stagione: stati in inglese con la maiuscola e stato non disponibile", () =
   assert.equal(seasonKey("unknown"), null);
 });
 
-test("schema 03: set puffer, set boiler e stagione; la temperatura dell'acqua non compare", () => {
-  const v = buildSettingsView({
-    "climate.casale_acqua": { state: "heat", attributes: { temperature: null, min_temp: null, max_temp: null } },
-    "number.garage_casale_setpoint_puffer": { state: "65", attributes: { min: 30, max: 80, step: 1, unit_of_measurement: "°C" } },
-    "number.casale_setpoint_boiler": { state: "55", attributes: { min: 45, max: 70, step: 1, unit_of_measurement: "°C" } },
-    "select.garage_casale_stagione": { state: "winter", attributes: { options: ["summer", "winter"] } },
-  }).find((s) => s.id === "caldaia")!;
-  assert.deepEqual(v.rows.map((r) => r.entity), ["number.garage_casale_setpoint_puffer", "number.casale_setpoint_boiler", "select.garage_casale_stagione"]);
-  assert.equal(v.rows[0].value, 65);
-  assert.match(v.rows[0].hint ?? "", /parametri dell.installatore/);
-  assert.equal(v.summary, "Set puffer 65 °C · set boiler 55 °C · Inverno");
+test("preferenze: la misura delle pompe dell'Elios non c'è più", () => {
+  const v = buildSettingsView({ "input_number.centralina_pompe_w_ferme": st("15", { min: 0, max: 40, step: 0.5 }) });
+  assert.equal(v.some((s) => s.title === "Misura delle pompe"), false);
 });
 
-test("parametri dell'installatore: ultimo gruppo, con avviso, e riepilogo delle tre soglie", () => {
-  const last = SETTINGS_GROUPS[SETTINGS_GROUPS.length - 1];
-  assert.equal(last.id, "installatore");
-  assert.ok(last.warn);
-  assert.match(last.note ?? "", /Attenzione/);
-  const v = buildSettingsView({
-    "number.garage_casale_delta_riaccensione_puffer": st("15", { min: 5, max: 20, step: 1, unit_of_measurement: "°C" }),
-    "number.garage_casale_pedesoglia_puffer": st("40", { min: 30, max: 55, step: 1, unit_of_measurement: "°C" }),
-    "number.garage_casale_delta_acqua_sanitaria": st("5", { min: 2, max: 15, step: 1, unit_of_measurement: "°C" }),
+
+// ---------------------------------------------------------------- impianto del 7/12/2026
+const IMPIANTO = {
+  [E.setPuffer]: T("65", { min: 55, max: 75 }),
+  [E.setBoiler]: T("50", { min: 45, max: 70 }),
+  [E.stagione]: st("winter", { options: ["summer", "winter"] }),
+  [E.prt87]: T("20", { min: 5, max: 20 }),
+  [E.prt88]: T("40", { min: 30, max: 55 }),
+  [E.prt86]: T("5", { min: 2, max: 15 }),
+  [E.attende]: st("off"),
+  [E.soglieCaldaia]: st("on"),
+  [E.blocco]: T("45", { step: 0.5 }),
+  [E.libera]: T("47", { step: 0.5 }),
+  [E.carica]: T("50"),
+  [E.fermaSanit]: st("on"),
+  [E.sanitMargine]: T("2", { min: 0, max: 10 }),
+  [E.avviso]: st("on"),
+  [E.avvisoMin]: st("20", { min: 5, max: 240, step: 5, unit_of_measurement: "min" }),
+  [E.cenere]: st("650", { min: 20, max: 3000, step: 10, unit_of_measurement: "kg" }),
+  [E.zona]: T("43", { min: 30, max: 60 }),
+  // pacchetti ancora caricati in Home Assistant ma tolti dalle preferenze
+  "input_boolean.caldaia_accumulo_attivo": st("off"),
+  "input_number.caldaia_accumulo_t_spegni": T("55"),
+  "input_boolean.caldaia_assenza_attiva": st("off"),
+  "input_number.caldaia_assenza_minuti": st("60", { min: 15, max: 480, step: 5, unit_of_measurement: "min" }),
+};
+const view = (extra: Record<string, ReturnType<typeof st>> = {}) => buildSettingsView({ ...IMPIANTO, ...extra });
+const sec = (id: string, extra: Record<string, ReturnType<typeof st>> = {}) => view(extra).find((x) => x.id === id)!;
+
+test("preferenze: ordine dei blocchi e dei gruppi, superflui tolti", () => {
+  assert.deepEqual(view().map((x) => x.id), ["caldaia", "installatore", "pompa", "avvisi", "docce"]);
+  assert.deepEqual(SETTINGS_GROUPS.map((g) => g.id), ["caldaia", "ripartenze", "pompa", "avvisi", "termostato", "taratura"]);
+  assert.equal(SETTINGS_SECTIONS.some((x) => x.id === "accumulo" || x.id === "assenza" || x.id === "cless"), false);
+  const tutte = SETTINGS_SECTIONS.flatMap((x) => x.fields.map((f) => f.entity));
+  for (const e of ["input_boolean.caldaia_accumulo_attivo", "input_boolean.caldaia_assenza_attiva", "number.locale_caldaia_centralina_caldaia_pompa_sanitario_blocco_massimo"]) assert.ok(!tutte.includes(e), e);
+  assert.equal(new Set(tutte).size, tutte.length);
+});
+
+test("preferenze: entità mancanti nascoste, sezioni vuote sparite, non disponibile", () => {
+  const v = buildSettingsView({ [E.avvisoMin]: st("unavailable", { min: 5, max: 240 }) });
+  assert.deepEqual(v.map((x) => x.id), ["avvisi"]);
+  assert.equal(v[0].rows[0].unavailable, true);
+  assert.equal(v[0].rows[0].value, null);
+  assert.equal(buildSettingsView({}).length, 0);
+});
+
+test("caldaia: set puffer, set acqua calda e stagione con riepilogo", () => {
+  const v = sec("caldaia");
+  assert.deepEqual(v.rows.map((r) => r.label), ["Set puffer", "Set acqua calda (S. BOILER)", "Stagione"]);
+  assert.equal(v.rows[0].value, 65);
+  assert.equal(v.rows[0].min, 55);
+  assert.equal(v.summary, "Puffer 65 °C · acqua calda 50 °C · Inverno");
+  assert.deepEqual(v.warnings, []);
+  assert.match(v.rows[0].hint ?? "", /ECO STOP/);
+  assert.doesNotMatch(JSON.stringify(SETTINGS_SECTIONS), /[Gg]estione dall.accumulo/);
+});
+
+test("caldaia: avvisa se l'acqua calda è sopra il set puffer", () => {
+  const v = sec("caldaia", { [E.setBoiler]: T("68") });
+  assert.equal(v.warnings.length, 1);
+  assert.match(v.warnings[0], /sopra il set puffer/);
+});
+
+test("ripartenze: gruppo con avviso, soglie calcolate col set e frase completa", () => {
+  const g = SETTINGS_GROUPS.find((x) => x.id === "ripartenze")!;
+  assert.ok(g.warn);
+  assert.match(g.note ?? "", /20 scritture/);
+  const v = sec("installatore");
+  assert.equal(v.group, "ripartenze");
+  assert.deepEqual(v.rows.map((r) => r.entity), [E.prt87, E.prt88, E.prt86]);
+  assert.equal(v.summary, "Riparte a PUF.H 45 °C · PUF.L 40 °C · S. BOILER 45 °C");
+  assert.match(v.notes[0], /PUF\.H\) scende a 45 °C \(set 65 − 20\)/);
+  assert.match(v.notes[0], /basta una delle tre/);
+  assert.deepEqual(v.warnings, []);
+  // senza il set puffer il riepilogo resta per differenza
+  const senza = buildSettingsView({ [E.prt87]: T("15") })[0];
+  assert.equal(senza.summary, "Riparte a PUF.H set − 15 °C");
+});
+
+test("ripartenze: avvisa se set − delta va sotto la pedesoglia", () => {
+  const v = sec("installatore", { [E.prt88]: T("50") });
+  assert.match(v.warnings[0], /sotto la pedesoglia/);
+});
+
+test("pompa: senza attesa del puffer mostra solo le voci che contano", () => {
+  const v = sec("pompa");
+  assert.deepEqual(v.rows.map((r) => r.entity), [E.attende, E.fermaSanit, E.sanitMargine]);
+  assert.equal(v.summary, "Parte subito · ferma durante l'acqua calda");
+  assert.match(v.notes[0], /parte appena il termostato chiama/);
+  assert.match(v.notes[1], /da quando S\. BOILER scende a 45 °C/);
+  assert.match(v.notes[1], /riparte quando S\. BOILER arriva a 48 °C/);
+});
+
+test("pompa: con attesa e soglie dalla caldaia le soglie a mano restano nascoste", () => {
+  const v = sec("pompa", { [E.attende]: st("on") });
+  assert.deepEqual(v.rows.map((r) => r.entity), [E.attende, E.soglieCaldaia, E.carica, E.fermaSanit, E.sanitMargine]);
+  assert.equal(v.summary, "Ferma sotto 45 °C, riparte sopra 47 °C · ferma durante l'acqua calda");
+  assert.match(v.notes[0], /set puffer 65 − delta 20 = 45 °C/);
+  const mano = sec("pompa", { [E.attende]: st("on"), [E.soglieCaldaia]: st("off") });
+  assert.ok(mano.rows.some((r) => r.entity === E.blocco) && mano.rows.some((r) => r.entity === E.libera));
+  assert.doesNotMatch(mano.notes[0], /seguono la caldaia/);
+});
+
+test("pompa: senza fermarsi per l'acqua calda il margine sparisce", () => {
+  const v = sec("pompa", { [E.fermaSanit]: st("off") });
+  assert.ok(!v.rows.some((r) => r.entity === E.sanitMargine));
+  assert.match(v.summary, /gira anche durante l'acqua calda/);
+  assert.match(v.notes[1], /più piano/);
+});
+
+test("interruttori: helper e interruttori della centralina usano il servizio giusto", () => {
+  const v = sec("pompa");
+  const att = v.rows.find((r) => r.entity === E.attende)!;
+  assert.deepEqual(toggleService(att), { domain: "switch", service: "turn_on", data: { entity_id: E.attende } });
+  const av = sec("avvisi").rows.find((r) => r.entity === E.avviso)!;
+  assert.deepEqual(toggleService(av), { domain: "input_boolean", service: "turn_off", data: { entity_id: E.avviso } });
+});
+
+test("avvisi: caldaia spenta e cenere; i minuti spariscono con l'avviso spento", () => {
+  const v = sec("avvisi");
+  assert.deepEqual(v.rows.map((r) => r.entity), [E.avviso, E.avvisoMin, E.cenere]);
+  assert.equal(v.summary, "Caldaia spenta da 20 min · cenere ogni 650 kg");
+  const off = sec("avvisi", { [E.avviso]: st("off") });
+  assert.deepEqual(off.rows.map((r) => r.entity), [E.avviso, E.cenere]);
+  assert.match(off.summary, /nessun avviso/);
+});
+
+test("taratura: docce, pellet e collettore stanno in fondo", () => {
+  const v = view({
+    "input_number.solare_termico_k": st("0.078", { min: 0.01, max: 0.3, step: 0.001 }),
+    "input_number.solare_termico_tau": st("120", { min: 1, max: 360, step: 5, unit_of_measurement: "min" }),
+    "input_number.solare_termico_inclinazione": st("22", { min: 0, max: 90, step: 1 }),
+    "input_number.solare_termico_orientamento": st("270", { min: 0, max: 360, step: 1 }),
   });
-  assert.equal(v.length, 1);
-  assert.equal(v[0].group, "installatore");
-  assert.equal(v[0].rows.length, 3);
-  for (const r of v[0].rows) assert.ok(r.help?.what && r.help.when);
-  assert.match(v[0].summary, /PUF\.H: set − 15 °C · PUF\.L: 40 °C · S\. BOILER: set − 5 °C/);
+  const by = (id: string) => v.find((x) => x.id === id)!;
+  assert.equal(by("docce").summary, "Conta il calore sopra 43 °C");
+  assert.equal(by("solare").summary, "k 0,078 · inerzia 120 min · 22° verso 270°");
+  for (const id of ["docce", "solare"]) assert.equal(by(id).group, "taratura");
+});
+
+test("attesa di conferma: il riepilogo delle ripartenze segue il set puffer appena scelto", () => {
+  const r = applyPending(view(), { [E.setPuffer]: { value: 58, until: 1000 } }, 0);
+  const inst = r.sections.find((x) => x.id === "installatore")!;
+  assert.match(inst.summary, /PUF\.H 38 °C/);
+  assert.match(r.sections.find((x) => x.id === "caldaia")!.summary, /Puffer 58 °C/);
+  assert.match(inst.warnings[0] ?? "", /sotto la pedesoglia/);
+});
+
+test("attesa di conferma: gli interruttori non sono toccati", () => {
+  const r = applyPending(view(), { [E.avviso]: { value: 1, until: 1000 } }, 500);
+  assert.equal(r.sections.find((x) => x.id === "avvisi")!.rows[0].saving, undefined);
+  assert.deepEqual(r.settled, []);
+});
+
+test("pompa: con l'attesa dopo la ripartenza la vecchia attesa del puffer sparisce", () => {
+  const v = sec("pompa", {
+    [E.ripartenza]: st("on"),
+    [E.ripB]: T("50", { min: 35, max: 70 }),
+    [E.ripMin]: st("3", { min: 0, max: 15, step: 1, unit_of_measurement: "min" }),
+    [E.ripC]: T("5", { min: 1, max: 20 }),
+    [E.attende]: st("on"),
+  });
+  assert.deepEqual(v.rows.map((r) => r.entity), [E.ripartenza, E.ripB, E.ripMin, E.ripC, E.fermaSanit, E.sanitMargine]);
+  assert.equal(v.summary, "Alla ripartenza aspetta b-dx 50 °C · ferma durante l'acqua calda");
+  assert.match(v.notes[0], /b-dx arriva a 50 °C con il circolatore della caldaia acceso da 3 minuti o con c-dx a 60 °C \(set 65 − 5\)/);
+  const off = sec("pompa", { [E.ripartenza]: st("off") });
+  assert.ok(off.rows.some((r) => r.entity === E.attende) && !off.rows.some((r) => r.entity === E.ripB));
 });

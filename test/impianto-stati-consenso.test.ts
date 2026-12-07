@@ -26,6 +26,10 @@ const ATTESE: Record<string, { text: string; waiting: boolean }> = {
   libera_sonda_assente: { text: "sonda assente", waiting: false },
   // lo Shelly non riceve il blocco e la pompa segue il termostato: «attende 47 °C» non e' vero
   bloccata_puffer_shelly_irraggiungibile: { text: "Shelly non risponde", waiting: false },
+  // la caldaia e' appena ripartita: la pompa aspetta che carichi il puffer
+  bloccata_ripartenza: { text: "attende la carica", waiting: true },
+  // fuori dalla ripartenza la pompa segue il termostato
+  libera_attesa_ripartenza: { text: "parte subito", waiting: false },
 };
 
 test("stati del consenso: ogni esempio del firmware ha la sua attesa", () => {

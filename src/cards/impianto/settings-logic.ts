@@ -6,7 +6,7 @@ import { SEASON_LABEL, seasonKey } from "./plant-logic";
 /** number: input_number o number; climate: temperatura obiettivo di un termostato (climate.set_temperature); select: scelta tra poche voci (select.select_option) */
 export type FieldKind = "toggle" | "number" | "climate" | "select";
 
-/** Spiegazione che si apre toccando la "i": cosa fa, quando serve, valore consigliato (se c'è). */
+/** Spiegazione che si apre toccando «Quando serve?»: cosa fa, quando serve, valore consigliato (se c'è). */
 export interface HelpDef {
   what: string;
   when: string;
@@ -19,19 +19,55 @@ export interface FieldDef {
   label: string;
   hint?: string;
   help?: HelpDef;
+  /**
+   * La riga compare solo se questi interruttori sono come indicato (entità → acceso). Serve a nascondere le voci che
+   * con la scelta fatta sopra non contano (le soglie scritte a mano quando le calcola la centralina, per esempio).
+   */
+  showWhen?: Record<string, boolean>;
 }
+
+/** Entità usate da più blocchi (i riepiloghi e le frasi le leggono anche quando la riga è nascosta o sta altrove). */
+export const E = {
+  setPuffer: "number.garage_casale_setpoint_puffer",
+  setBoiler: "number.casale_setpoint_boiler",
+  stagione: "select.garage_casale_stagione",
+  prt87: "number.garage_casale_delta_riaccensione_puffer",
+  prt88: "number.garage_casale_pedesoglia_puffer",
+  prt86: "number.garage_casale_delta_acqua_sanitaria",
+  ripartenza: "switch.locale_caldaia_centralina_caldaia_pompa_attende_la_carica_dopo_la_ripartenza",
+  ripB: "number.locale_caldaia_centralina_caldaia_pompa_dopo_la_ripartenza_libera_con_b_dx_da",
+  ripMin: "number.locale_caldaia_centralina_caldaia_pompa_dopo_la_ripartenza_circolatore_acceso_da",
+  ripC: "number.locale_caldaia_centralina_caldaia_pompa_dopo_la_ripartenza_c_dx_prima_del_set",
+  attende: "switch.locale_caldaia_centralina_caldaia_pompa_attende_il_puffer_caldo",
+  soglieCaldaia: "switch.locale_caldaia_centralina_caldaia_pompa_soglie_dalla_caldaia",
+  blocco: "number.locale_caldaia_centralina_caldaia_pompa_blocco_sotto",
+  libera: "number.locale_caldaia_centralina_caldaia_pompa_libera_sopra",
+  carica: "number.locale_caldaia_centralina_caldaia_pompa_caldaia_in_carica_da",
+  fermaSanit: "switch.locale_caldaia_centralina_caldaia_pompa_ferma_durante_il_sanitario",
+  sanitMargine: "number.locale_caldaia_centralina_caldaia_pompa_sanitario_libera_prima_del_set",
+  avviso: "input_boolean.impianto_cless_avviso_spenta",
+  avvisoMin: "input_number.impianto_cless_spenta_minuti",
+  cenere: "input_number.caldaia_cenere_soglia_kg",
+  zona: "input_number.boiler_solare_t_minima_zona",
+} as const;
 
 /** Gruppi in cui la finestra raccoglie i blocchi, nell'ordine in cui compaiono. */
 export const SETTINGS_GROUPS: { id: string; title: string; note?: string; warn?: boolean }[] = [
-  { id: "riscaldamento", title: "Caldaia e acqua calda" },
-  { id: "casa", title: "Quando esci di casa" },
-  { id: "taratura", title: "Taratura", note: "Valori che si cambiano di rado: con quelli giusti non serve toccarli." },
+  { id: "caldaia", title: "Caldaia" },
   {
-    id: "installatore",
-    title: "Parametri dell'installatore",
+    id: "ripartenze",
+    title: "Quando riparte la caldaia",
     warn: true,
-    note: "Attenzione: sono parametri del menu tecnico della caldaia. Cambiali solo se sai cosa fai: decidono quando la caldaia riparte e ogni modifica scrive nella sua memoria (massimo 20 scritture al giorno).",
+    note: "Parametri del menu installatore della caldaia: ogni modifica si scrive nella sua memoria (al massimo 20 scritture al giorno). Cambiali solo per regolare quanto spesso riparte.",
   },
+  {
+    id: "pompa",
+    title: "Pompa dei termosifoni",
+    note: "Impostazioni della centralina del locale caldaia: valgono subito e restano anche senza rete e senza Home Assistant.",
+  },
+  { id: "avvisi", title: "Avvisi" },
+  { id: "termostato", title: "Termostato" },
+  { id: "taratura", title: "Taratura delle stime", note: "Valori che si ritarano di rado: con quelli giusti non serve toccarli." },
 ];
 
 export interface SectionDef {
@@ -44,7 +80,7 @@ export interface SectionDef {
   /** icona mdi del blocco */
   icon: string;
   title: string;
-  /** blocco avanzato: sta sotto l'intestazione "Avanzate" */
+  /** blocco avanzato (taratura) */
   advanced?: boolean;
   /** spiegazione del blocco intero */
   help: HelpDef;
@@ -56,156 +92,290 @@ const H = (what: string, when: string, suggested?: string): HelpDef => ({ what, 
 export const SETTINGS_SECTIONS: SectionDef[] = [
   {
     id: "caldaia",
-    group: "riscaldamento",
+    group: "caldaia",
     icon: "mdi:fire",
-    title: "Caldaia a pellet (Polygon)",
+    title: "Temperature e stagione",
     help: H(
-      "Le temperature che la Polygon deve raggiungere: il set del puffer (schema 03) o il target dell'acqua della caldaia, e la soglia della sonda S. BOILER dell'accumulo.",
-      "Cambiale solo se vuoi più calore a ogni accensione o più acqua calda; i programmi della scheda di programmazione hanno i loro valori.",
+      "Le temperature a cui la caldaia a pellet porta il puffer (lato termosifoni) e l'acqua calda sanitaria in cima al CLESS, e la stagione. Sono gli stessi valori del display della caldaia.",
+      "Più alti: più calore accumulato a ogni accensione e pause più lunghe, ma più pellet. Si cambiano di rado.",
     ),
     fields: [
       {
         kind: "number",
-        entity: "number.garage_casale_setpoint_puffer",
-        label: "Set puffer (lato riscaldamento del CLESS)",
-        hint: "Con lo schema 03 la caldaia scalda il CLESS finché la sonda bassa PUF.L arriva a questa temperatura, poi va in ECO STOP; quando riparte lo decidono i parametri dell'installatore in fondo.",
+        entity: E.setPuffer,
+        label: "Set puffer",
+        hint: "La caldaia scalda il puffer finché la sonda bassa (PUF.L) arriva qui, poi va in ECO STOP.",
         help: H(
-          "Il «setpoint puffer» della Polygon con lo schema 03: la temperatura a cui la caldaia porta il CLESS, letta dalle sue sonde PUF.H (b) e PUF.L (c). Va in ECO STOP quando PUF.L arriva al set; riparte quando PUF.H scende al set meno il delta del puffer (PRT 87) o PUF.L scende alla pedesoglia (PRT 88), regolabili in «Parametri dell'installatore».",
-          "Più alto: più calore accumulato a ogni accensione e pause più lunghe, ma acqua più calda di quanto servano i termosifoni. Più basso: la caldaia si ferma e riparte prima.",
+          "Il «setpoint puffer» della caldaia con lo schema 03: la caldaia scalda il puffer finché la sonda bassa PUF.L arriva a questa temperatura e poi va in ECO STOP. Riparte secondo le soglie di «Quando riparte la caldaia». Con «Soglie calcolate dalla caldaia» acceso, anche la centralina usa questo valore: ferma la pompa dei termosifoni sotto set puffer meno il delta del puffer.",
+          "Più alto: più calore a ogni accensione e pause più lunghe. Più basso: la caldaia si ferma e riparte prima. Deve restare almeno pari al set dell'acqua calda, che si scalda col calore del puffer.",
           "60–65 °C.",
         ),
       },
       {
         kind: "number",
-        entity: "number.casale_setpoint_boiler",
-        label: "Set boiler (sonda S. BOILER)",
-        hint: "Soglia della sonda S. BOILER sull'accumulo, impostata sulla caldaia. La gestione dall'accumulo ha le sue soglie.",
+        entity: E.setBoiler,
+        label: "Set acqua calda (S. BOILER)",
+        hint: "Temperatura dell'acqua sanitaria in cima al CLESS: la caldaia la riporta fin qui.",
         help: H(
-          "Il «setpoint boiler» della Polygon: la soglia della sonda S. BOILER, quella dell'acqua calda sanitaria nell'accumulo. Non è la soglia con cui la gestione dall'accumulo ferma o riaccende la caldaia.",
-          "Come rete di sicurezza: sotto questa temperatura (meno un margine) la caldaia chiede calore da sola.",
-          "45–50 °C.",
+          "Il «setpoint boiler» della caldaia, letto dalla sonda S. BOILER in cima al CLESS. Quando la sonda scende al set meno il delta dell'acqua sanitaria (PRT 86) la caldaia scalda l'acqua sanitaria, che ha la precedenza sul riscaldamento, finché torna al set.",
+          "Più alto: più docce disponibili ma più pellet, e acqua più calda del necessario (al rubinetto c'è il miscelatore).",
+          "50 °C.",
         ),
       },
       {
         kind: "select",
-        entity: "select.garage_casale_stagione",
-        label: "Stagione della caldaia",
-        hint: "Come sul display della caldaia: in Estate la valvola a tre vie resta sull'acqua calda sanitaria, in Inverno serve anche il riscaldamento.",
+        entity: E.stagione,
+        label: "Stagione",
+        hint: "Inverno: acqua calda e riscaldamento. Estate: solo acqua calda.",
         help: H(
-          "La stagione impostata sulla Polygon, la stessa del display. In Estate la valvola a tre vie resta sull'accumulo dell'acqua calda e la caldaia si ferma in ECO STOP quando la sonda S. BOILER raggiunge il Set boiler; in Inverno alterna acqua calda e riscaldamento.",
-          "A inizio e a fine stagione di riscaldamento. Ogni cambio scrive nella memoria della caldaia (EEPROM), che ha un limite di scritture: non serve cambiarla spesso.",
+          "La stagione impostata sulla caldaia, la stessa del suo display. In Inverno la caldaia scalda il puffer per i termosifoni e l'acqua calda sanitaria; in Estate solo l'acqua calda, e si ferma in ECO STOP quando S. BOILER arriva al set.",
+          "A inizio e a fine stagione di riscaldamento. Ogni cambio si scrive nella memoria della caldaia: chiede conferma.",
         ),
       },
     ],
   },
   {
-    id: "cless",
-    group: "riscaldamento",
-    icon: "mdi:water-boiler",
-    title: "Accumulo CLESS",
+    id: "installatore",
+    group: "ripartenze",
+    icon: "mdi:restart-alert",
+    title: "Soglie di ripartenza (schema 03)",
     help: H(
-      "L'accumulo REQ.A CLESS produce l'acqua calda sanitaria con la sua serpentina: la caldaia resta accesa per tenerlo caldo. Qui si regola come la scheda conta le docce disponibili e l'avviso quando la caldaia resta spenta.",
-      "Di rado: quando le docce stimate non tornano con quelle vere, o per cambiare l'avviso.",
+      "I tre parametri del menu installatore della caldaia (Parametri › Gestione accumuli h2o) che decidono quando esce dall'ECO STOP: basta che una delle tre sonde scenda alla sua soglia. Sono gli stessi del display della caldaia.",
+      "Solo per regolare quanto spesso riparte la caldaia. Valori troppo bassi lasciano il puffer freddo e i termosifoni tiepidi; troppo alti la fanno ripartire spesso. Se la caldaia rifiuta un valore, la riga torna a quello di prima.",
     ),
     fields: [
       {
         kind: "number",
-        entity: "input_number.boiler_solare_t_minima_zona",
-        label: "Temperatura minima di una zona per contare le docce",
-        help: H("Le docce si contano su quattro zone dell'accumulo (una per sonda): di ogni zona conta il calore sopra questa temperatura, perché sotto la serpentina sanitaria non riesce più a prelevarlo.", "Alzala se le docce stimate sono più di quelle vere, abbassala nel caso opposto.", "43 °C"),
-      },
-      {
-        kind: "toggle",
-        entity: "input_boolean.impianto_cless_avviso_spenta",
-        label: "Avvisa se la caldaia si spegne",
-        hint: "Avviso sul telefono se resta spenta senza programma settimanale e con qualcuno in casa. Non la riaccende.",
-        help: H("Manda un avviso sul telefono se la caldaia resta spenta più dei minuti indicati, senza programma settimanale e con qualcuno in casa.", "Con la caldaia sempre accesa per l'acqua calda: segnala un allarme o una mancanza di corrente.", "Acceso."),
-      },
-      {
-        kind: "number",
-        entity: "input_number.impianto_cless_spenta_minuti",
-        label: "Minuti di caldaia spenta prima dell'avviso",
-        help: H("Quanto deve restare spenta la caldaia prima di avvisarti.", "Allungalo se la caldaia si ferma spesso per brevi pulizie.", "20 minuti."),
-      },
-    ],
-  },
-  {
-    id: "accumulo",
-    group: "riscaldamento",
-    master: "input_boolean.caldaia_accumulo_attivo",
-    icon: "mdi:water-boiler-auto",
-    title: "Gestione dall'accumulo",
-    help: H(
-      "Decide le ripartenze della caldaia dalla sonda S. BOILER dell'accumulo e non dall'acqua della caldaia: se la caldaia riparte da sola con l'accumulo ancora caldo la partenza si annulla; spenta così, si riaccende quando l'accumulo si raffredda.",
-      "Per far accendere la caldaia meno spesso, solo quando l'accumulo ha davvero bisogno di calore. Disattivalo per lasciare le ripartenze alla caldaia.",
-      "Non lasciar ripartire da 55 °C, riaccendi sotto 53 °C.",
-    ),
-    fields: [
-      {
-        kind: "toggle",
-        entity: "input_boolean.caldaia_accumulo_attivo",
-        label: "Gestione dall'accumulo",
-        hint: "Acceso: la caldaia riparte solo quando S. BOILER lo chiede. Spento: decide la caldaia.",
-        help: H("Interruttore generale della gestione delle ripartenze dall'accumulo.", "Spegnilo se vuoi che la caldaia riparta da sola come prima."),
-      },
-      {
-        kind: "number",
-        entity: "input_number.caldaia_accumulo_t_spegni",
-        label: "Non farla ripartire se S. BOILER è almeno",
+        entity: E.prt87,
+        label: "Delta del puffer (PRT 87)",
+        hint: "Riparte quando la sonda alta PUF.H scende a set puffer meno questo valore.",
         help: H(
-          "Se la caldaia prova a ripartire da sola e la sonda S. BOILER è già a questa temperatura o più, la partenza si annulla.",
-          "Alzala se vuoi che l'accumulo si scaldi di più prima di una ripartenza, abbassala per accendere più spesso. Deve restare sopra la soglia di riaccensione.",
-          "55 °C.",
+          "PRT 87 «Delta acc. h2o tecnica»: la caldaia riparte quando la sonda alta del puffer (PUF.H) scende di tanti gradi sotto il set puffer. È la ripartenza tipica a casa ferma, quando il puffer si raffredda piano. Con «Soglie calcolate dalla caldaia» la centralina ferma la pompa dei termosifoni proprio a set puffer meno questo valore.",
+          "Più alto: pause più lunghe e accensioni più rare, ma il puffer scende più freddo prima di ripartire. Set puffer meno delta deve restare almeno pari alla pedesoglia.",
+          "10–20 °C (fabbrica 10; la caldaia accetta al massimo 20).",
         ),
       },
       {
         kind: "number",
-        entity: "input_number.caldaia_accumulo_t_accendi",
-        label: "Riaccendila se S. BOILER scende sotto",
+        entity: E.prt88,
+        label: "Pedesoglia del puffer (PRT 88)",
+        hint: "Riparte quando la sonda bassa PUF.L scende a questa temperatura.",
         help: H(
-          "Con la caldaia spenta dalla gestione, si riaccende quando S. BOILER scende sotto questa temperatura.",
-          "Alzala se l'acqua calda finisce presto, abbassala per accendere meno. L'acqua calda sanitaria vuole almeno 50–55 °C in cima (S3, circa 6 K sopra S. BOILER).",
-          "53 °C.",
+          "PRT 88 «Pedesoglia h2o tecnica»: soglia fissa sul fondo del puffer. La caldaia riparte quando la sonda bassa (PUF.L) scende a questa temperatura, anche se la parte alta è ancora calda: succede quando la pompa dei termosifoni manda nel puffer il ritorno freddo.",
+          "Più bassa: le chiamate brevi dei termosifoni non fanno ripartire la caldaia. Troppo bassa: riparte con l'acqua molto fredda (condensa).",
+          "40 °C (fabbrica 45).",
+        ),
+      },
+      {
+        kind: "number",
+        entity: E.prt86,
+        label: "Delta dell'acqua calda (PRT 86)",
+        hint: "Riparte per l'acqua calda quando S. BOILER scende a set acqua calda meno questo valore.",
+        help: H(
+          "PRT 86 «Delta acc. h2o sani»: la caldaia passa a scaldare l'acqua sanitaria quando S. BOILER scende di tanti gradi sotto il set dell'acqua calda. La centralina usa lo stesso valore per sapere quando la caldaia sta davvero scaldando l'acqua calda (e fermare la pompa dei termosifoni).",
+          "In inverno meglio basso, per avere sempre acqua calda. In estate (solo acqua calda) 8–10 la fa ripartire meno spesso e lascia più spazio al solare.",
+          "5 °C in inverno (fabbrica 5).",
         ),
       },
     ],
   },
   {
-    id: "assenza",
-    group: "casa",
-    master: "input_boolean.caldaia_assenza_attiva",
-    icon: "mdi:home-off",
-    title: "Spegnimento se nessuno è in casa",
+    id: "pompa",
+    group: "pompa",
+    icon: "mdi:pump",
+    title: "Quando può girare la pompa",
     help: H(
-      "Spegne la caldaia quando tutti sono fuori casa (iPhone e Wi-Fi) e la riaccende al rientro solo se un programma è attivo.",
-      "Per non scaldare una casa vuota quando ti dimentichi di spegnere.",
+      "La pompa dei termosifoni parte quando il termostato chiama (lo Shelly segue il termostato). La centralina del locale caldaia può solo fermarla, per due motivi: il puffer è troppo freddo, oppure la caldaia sta scaldando l'acqua calda sanitaria, che ha la precedenza. Se la centralina non risponde per un minuto, la pompa segue il solo termostato.",
+      "Per decidere se i termosifoni devono aspettare il puffer caldo e se fermarsi mentre la caldaia fa l'acqua calda.",
     ),
     fields: [
       {
         kind: "toggle",
-        entity: "input_boolean.caldaia_assenza_attiva",
-        label: "Spegni la caldaia con la casa vuota",
-        hint: "Usa gli iPhone (iCloud3) e il Wi-Fi CASALE2G. Al rientro riaccende solo se un programma è attivo.",
-        help: H("Spegne la caldaia dopo il tempo indicato di casa vuota, controllando gli iPhone (iCloud3) e il Wi-Fi CASALE2G.", "Se parti e ti dimentichi di spegnere o di premere Vacanza."),
+        entity: E.ripartenza,
+        label: "Aspetta la carica quando la caldaia riparte",
+        hint: "Alla ripartenza la pompa resta ferma finché la caldaia non ha caricato la parte alta del puffer.",
+        help: H(
+          "Quando la caldaia esce dall'ECO STOP e la sonda alta del puffer (b-dx) è sotto la soglia, la pompa dei termosifoni si ferma: durante l'accensione (circa 13 minuti) non svuota il puffer e ai termosifoni non arriva acqua tiepida. Torna libera quando b-dx arriva alla soglia e il circolatore della caldaia gira senza pause, oppure quando c-dx si avvicina al set (perché la caldaia non vada in ECO STOP a pompa ferma), oppure dopo 30 minuti. Liberata, resta libera fino al prossimo ECO STOP. In ECO STOP non la ferma mai. Esclude «Aspetta il puffer caldo».",
+          "Il 7/12 sera, senza attesa, la pompa ha portato il puffer da 43 a 24 °C durante l'accensione e il circolatore della caldaia ha fatto tre strappi.",
+          "Acceso.",
+        ),
+      },
+      {
+        kind: "number",
+        entity: E.ripB,
+        label: "Libera la pompa con b-dx da",
+        hint: "Temperatura della sonda alta del puffer della caldaia (PUF.H) per far ripartire la pompa.",
+        showWhen: { [E.ripartenza]: true },
+        help: H("Sotto questa temperatura di b-dx, alla ripartenza della caldaia la pompa aspetta.", "Più alta: termosifoni più caldi alla partenza ma attesa più lunga.", "50 °C."),
+      },
+      {
+        kind: "number",
+        entity: E.ripMin,
+        label: "…con il circolatore della caldaia acceso da",
+        hint: "Minuti senza pause del circolatore della caldaia, cioè finiti gli strappi dell'anticondensa (parte a circa 56 °C, si ferma a circa 53).",
+        showWhen: { [E.ripartenza]: true },
+        help: H(
+          "La pompa riparte solo quando il circolatore della caldaia gira da questi minuti senza fermarsi: prima l'acqua fredda dei termosifoni lo farebbe fermare di nuovo.",
+          "Il 7/12 sera uno strappo è arrivato dopo 4 minuti di circolatore acceso: se lo vedi ancora, porta a 5.",
+          "3–5 minuti.",
+        ),
+      },
+      {
+        kind: "number",
+        entity: E.ripC,
+        label: "Parte comunque con c-dx a set meno",
+        hint: "Gradi prima del set puffer a cui la pompa parte in ogni caso, perché la caldaia non vada in ECO STOP a pompa ferma.",
+        showWhen: { [E.ripartenza]: true },
+        help: H(
+          "La caldaia va in ECO STOP quando c-dx (PUF.L) arriva al set puffer: qualche grado prima la pompa parte comunque, così la caldaia continua a lavorare invece di fermarsi e ripartire.",
+          "Di rado.",
+          "5 °C.",
+        ),
       },
       {
         kind: "toggle",
-        entity: "input_boolean.caldaia_assenza_ospiti",
-        label: "Ospiti in casa (non spegnere)",
-        hint: "Per chi non ha un telefono tracciato.",
-        help: H("Con gli ospiti la casa non è considerata vuota e la caldaia non si spegne.", "Quando ci sono persone che non hanno un telefono tracciato."),
+        entity: E.attende,
+        label: "Aspetta il puffer caldo",
+        hint: "Acceso: con il puffer freddo la pompa resta ferma anche se il termostato chiama. Spento: parte subito.",
+        showWhen: { [E.ripartenza]: false },
+        help: H(
+          "Acceso: la pompa resta ferma finché il puffer (sonda b) è sotto la soglia di blocco e riparte sopra quella di ripresa, così ai termosifoni arriva solo acqua calda. Spento: la pompa parte appena il termostato chiama, a qualunque temperatura del puffer.",
+          "Spento dal 5/12/2026 per prova: si guarda se, partendo subito, la temperatura di ritorno oscilla meno e la caldaia si accende meno.",
+        ),
+      },
+      {
+        kind: "toggle",
+        entity: E.soglieCaldaia,
+        label: "Soglie calcolate dalla caldaia",
+        hint: "Ferma sotto set puffer meno delta del puffer (PRT 87) e riparte 2 °C sopra. Spento: le scegli qui sotto.",
+        showWhen: { [E.ripartenza]: false, [E.attende]: true },
+        help: H(
+          "Acceso: la centralina legge dalla caldaia il set puffer e il delta del puffer e scrive da sola le due soglie: blocco = set − delta (il punto in cui la caldaia riparte), ripresa = 2 °C sopra. Spento: le soglie si scelgono a mano, ma il blocco non può superare set − delta, altrimenti il puffer non scenderebbe mai abbastanza da far ripartire la caldaia.",
+          "Lascialo acceso: le soglie seguono da sole ogni cambio del set o del delta.",
+          "Acceso.",
+        ),
       },
       {
         kind: "number",
-        entity: "input_number.caldaia_assenza_minuti",
-        label: "Spegni dopo questi minuti di assenza",
-        help: H("Quanto deve restare vuota la casa prima di spegnere.", "Allungalo se esci spesso per brevi commissioni."),
+        entity: E.blocco,
+        label: "Ferma la pompa sotto",
+        hint: "Temperatura del puffer (sonda b) sotto cui la pompa resta ferma.",
+        showWhen: { [E.ripartenza]: false, [E.attende]: true, [E.soglieCaldaia]: false },
+        help: H(
+          "Sotto questa temperatura del puffer (sonda b) la pompa dei termosifoni resta ferma anche se il termostato chiama. La centralina non la lascia salire oltre set puffer meno delta del puffer.",
+          "Con le soglie scelte a mano: più alta, i termosifoni partono più caldi ma aspettano di più.",
+        ),
       },
       {
         kind: "number",
-        entity: "input_number.caldaia_assenza_t_esterna_min",
-        label: "Non spegnere se fuori fa meno di",
-        help: H("Con più freddo di questa temperatura esterna la caldaia non viene spenta.", "Per non far raffreddare troppo la casa nelle giornate più fredde."),
+        entity: E.libera,
+        label: "Fa ripartire la pompa sopra",
+        hint: "Temperatura del puffer (sonda b) sopra cui la pompa torna libera.",
+        showWhen: { [E.ripartenza]: false, [E.attende]: true, [E.soglieCaldaia]: false },
+        help: H(
+          "Una pompa ferma per il puffer freddo riparte quando la sonda b supera questa temperatura. Sta tra la soglia di blocco + 0,5 °C e set puffer − 5 °C.",
+          "Tienila un paio di gradi sopra il blocco, così la pompa non si accende e si spegne di continuo.",
+        ),
+      },
+      {
+        kind: "number",
+        entity: E.carica,
+        label: "Non fermarla se la caldaia carica da",
+        hint: "Con la caldaia in LAVORO e l'acqua almeno a questa temperatura non nasce un blocco nuovo.",
+        showWhen: { [E.ripartenza]: false, [E.attende]: true },
+        help: H(
+          "Mentre la caldaia carica il puffer (stato LAVORO e acqua della caldaia almeno a questa temperatura) la sonda b oscilla attorno alla soglia ma il calore sta arrivando: la centralina non ferma la pompa. Un blocco già in corso aspetta comunque la soglia di ripresa.",
+          "Di rado: alzala se la pompa parte troppo presto durante le accensioni.",
+          "50 °C.",
+        ),
+      },
+      {
+        kind: "toggle",
+        entity: E.fermaSanit,
+        label: "Ferma mentre la caldaia fa l'acqua calda",
+        hint: "L'acqua calda ha la precedenza: mentre la caldaia la scalda, il calore va tutto al CLESS.",
+        help: H(
+          "Quando la caldaia scalda davvero l'acqua sanitaria (S. BOILER sceso a set acqua calda meno PRT 86, caldaia in LAVORO con il suo circolatore acceso) la centralina ferma la pompa dei termosifoni, così il calore sale in cima al CLESS. Non c'è un tempo massimo: l'acqua calda ha la precedenza.",
+          "Lascialo acceso.",
+          "Acceso.",
+        ),
+      },
+      {
+        kind: "number",
+        entity: E.sanitMargine,
+        label: "Riparte quando all'acqua calda mancano",
+        hint: "Gradi al set dell'acqua calda: la pompa riparte poco prima della fine. 0 = solo a fine sanitario.",
+        showWhen: { [E.fermaSanit]: true },
+        help: H(
+          "Verso la fine del sanitario, quando a S. BOILER mancano questi gradi al set, la pompa torna libera fino alla fine. Così i termosifoni cominciano a togliere calore al puffer e la caldaia non va in ECO STOP per ripartire pochi minuti dopo.",
+          "Di rado.",
+          "2 °C.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "avvisi",
+    group: "avvisi",
+    icon: "mdi:bell-ring-outline",
+    title: "Avvisi sul telefono",
+    help: H(
+      "Gli avvisi che arrivano sul telefono per la caldaia: quando resta spenta e quando va svuotato il vano della cenere.",
+      "Per cambiare dopo quanto arrivano.",
+    ),
+    fields: [
+      {
+        kind: "toggle",
+        entity: E.avviso,
+        label: "Avvisa se la caldaia resta spenta",
+        hint: "Senza programma settimanale e con qualcuno in casa. Non la riaccende.",
+        help: H(
+          "Manda un avviso sul telefono se la caldaia resta spenta più dei minuti indicati, senza programma settimanale e con qualcuno in casa. La caldaia deve restare accesa per l'acqua calda: di solito vuol dire un allarme o una mancanza di corrente.",
+          "Lascialo acceso.",
+          "Acceso.",
+        ),
+      },
+      {
+        kind: "number",
+        entity: E.avvisoMin,
+        label: "Dopo quanti minuti di caldaia spenta",
+        showWhen: { [E.avviso]: true },
+        help: H("Quanto deve restare spenta la caldaia prima dell'avviso.", "Allungalo se la caldaia si ferma spesso per brevi pulizie.", "20 minuti."),
+      },
+      {
+        kind: "number",
+        entity: E.cenere,
+        label: "Svuotare la cenere ogni",
+        hint: "Chili di pellet bruciati tra una pulizia e l'altra del vano dei compattatori.",
+        help: H(
+          "Quando il pellet bruciato dall'ultima pulizia arriva a questi chili, la scheda della caldaia e il display della centralina chiedono di svuotare il vano dei compattatori, e arriva un avviso.",
+          "Si ritara alla pulizia, guardando quanto è pieno il vano. Il 7/12/2026, con circa 680 kg, era pieno al 20 %.",
+          "650 kg.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "docce",
+    group: "taratura",
+    icon: "mdi:shower-head",
+    title: "Stima delle docce",
+    advanced: true,
+    help: H(
+      "Come la scheda conta le docce disponibili nel CLESS: di ogni zona dell'accumulo conta solo il calore sopra una temperatura minima.",
+      "Quando le docce stimate non tornano con quelle vere.",
+    ),
+    fields: [
+      {
+        kind: "number",
+        entity: E.zona,
+        label: "Temperatura minima di una zona",
+        hint: "Sotto questa temperatura il calore di una zona non conta per le docce.",
+        help: H(
+          "Le docce si contano su quattro zone dell'accumulo (una per sonda): di ogni zona conta il calore sopra questa temperatura, perché sotto la serpentina sanitaria non riesce più a prelevarlo.",
+          "Alzala se le docce stimate sono più di quelle vere, abbassala nel caso opposto.",
+          "43 °C.",
+        ),
       },
     ],
   },
@@ -213,7 +383,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
     id: "pellet",
     group: "taratura",
     icon: "mdi:grain",
-    title: "Consumo di pellet (stima)",
+    title: "Consumo di pellet",
     advanced: true,
     help: H(
       "I valori con cui la scheda stima quanto pellet consuma la caldaia (non c'è un sensore del pellet).",
@@ -238,12 +408,14 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         kind: "number",
         entity: "input_number.caldaia_pellet_kg_h_mantenimento",
         label: "Consumo in stand-by e spegnimento",
+        hint: "Chili all'ora durante lo stand-by e lo spegnimento.",
         help: H("I chili all'ora consumati durante lo stand-by e lo spegnimento.", "Per la stima del consumo."),
       },
       {
         kind: "number",
         entity: "input_number.caldaia_pellet_g_accensione",
         label: "Consumo per accensione",
+        hint: "Grammi di pellet usati a ogni accensione.",
         help: H("I grammi di pellet usati a ogni accensione.", "Per la stima del consumo."),
       },
       {
@@ -259,7 +431,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
     id: "solare",
     group: "taratura",
     icon: "mdi:solar-power-variant",
-    title: "Modello del collettore solare",
+    title: "Collettore solare",
     advanced: true,
     help: H(
       "I valori con cui la scheda stima la temperatura del collettore e la resa del sole: posizione dei pannelli, quanto si scaldano e quanto ci mettono.",
@@ -270,7 +442,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
         kind: "number",
         entity: "input_number.solare_termico_k",
         label: "Riscaldamento al sole",
-        hint: "Di quanti gradi il collettore ferma supera l'aria per ogni W/m² di sole sul piano.",
+        hint: "Di quanti gradi il collettore fermo supera l'aria per ogni W/m² di sole sul piano.",
         help: H("Quanto si scalda il collettore a pompa ferma per ogni W/m² di sole: più è alto, più la stima è calda.", "Alzalo se la stima è più fredda del display del regolatore a sole pieno, abbassalo nel caso opposto.", "0,078 (ritarato il 15/10/2026)."),
       },
       {
@@ -317,51 +489,6 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
       },
     ],
   },
-  {
-    id: "installatore",
-    group: "installatore",
-    icon: "mdi:alert-outline",
-    title: "Ripartenza della caldaia (schema 03)",
-    help: H(
-      "I tre parametri del menu installatore della Polygon (Parametri › Gestione accumuli h2o) che decidono quando la caldaia esce dall'ECO STOP: basta che una delle tre sonde scenda alla sua soglia. Sono gli stessi del display: cambiarli qui o là è uguale.",
-      "Solo per regolare quanto spesso riparte la caldaia. Valori troppo bassi lasciano il puffer freddo (termosifoni tiepidi, pompa bloccata dal consenso sotto 40 °C); troppo alti la fanno ripartire spesso. Se la caldaia rifiuta un valore, lo ignora e la riga torna a quello di prima.",
-    ),
-    fields: [
-      {
-        kind: "number",
-        entity: "number.garage_casale_delta_riaccensione_puffer",
-        label: "Delta del puffer (PRT 87)",
-        hint: "Riparte quando la sonda alta PUF.H scende al set puffer meno questo valore.",
-        help: H(
-          "PRT 87 «Delta acc. h2o tecnica»: la caldaia riparte quando la sonda alta del puffer (PUF.H, pozzetto b) scende di tanti gradi sotto il set puffer. È la ripartenza tipica a casa ferma, quando il puffer si raffredda piano.",
-          "Più alto: pause più lunghe e accensioni più rare, ma il puffer scende più freddo. Oltre 15 con set 60 la parte alta va sotto 45 °C e il consenso della pompa (40/42 °C su b-sx) può fermare i termosifoni.",
-          "10–15 °C (fabbrica 10).",
-        ),
-      },
-      {
-        kind: "number",
-        entity: "number.garage_casale_pedesoglia_puffer",
-        label: "Pedesoglia del puffer (PRT 88)",
-        hint: "Riparte quando la sonda bassa PUF.L scende a questa temperatura, qualunque sia il set.",
-        help: H(
-          "PRT 88 «Pedesoglia h2o tecnica»: soglia fissa sul fondo del puffer. La caldaia riparte quando la sonda bassa (PUF.L, pozzetto c) scende a questa temperatura, anche se la parte alta è ancora calda. È quella che scatta quando parte la pompa dei termosifoni e il ritorno freddo raffredda il fondo.",
-          "Più bassa: il ritorno freddo delle chiamate brevi non fa più ripartire la caldaia. Troppo bassa: la caldaia riparte con l'acqua molto fredda (cicli lunghi, condensa).",
-          "40 °C (fabbrica 45).",
-        ),
-      },
-      {
-        kind: "number",
-        entity: "number.garage_casale_delta_acqua_sanitaria",
-        label: "Delta dell'acqua sanitaria (PRT 86)",
-        hint: "Riparte quando la sonda S. BOILER scende al set boiler meno questo valore.",
-        help: H(
-          "PRT 86 «Delta acc. h2o sani»: la caldaia riparte quando la sonda dell'acqua calda (S. BOILER, in cima al CLESS) scende di tanti gradi sotto il set boiler. Interviene dopo prelievi grossi.",
-          "In inverno meglio basso, per avere sempre acqua calda. In estate (solo sanitario) 8–10 fa ripartire meno spesso e lascia più spazio al solare.",
-          "5 °C in inverno (fabbrica 5).",
-        ),
-      },
-    ],
-  },
 ];
 
 export interface StateLike {
@@ -372,7 +499,7 @@ export interface StateLike {
 export interface RowView {
   kind: FieldKind;
   entity: string;
-  /** dominio dell'entità (input_number, number, climate, input_boolean) */
+  /** dominio dell'entità (input_number, number, climate, input_boolean, switch, select) */
   domain: string;
   label: string;
   hint?: string;
@@ -387,12 +514,15 @@ export interface RowView {
   step: number;
   /** l'entità c'è ma non risponde */
   unavailable: boolean;
-  /** il valore mostrato è quello appena scelto, la caldaia non l'ha ancora confermato */
+  /** il valore mostrato è quello appena scelto, l'impianto non l'ha ancora confermato */
   saving?: boolean;
   /** select: le voci (value = testo da inviare a select.select_option) e quella attuale */
   choices?: { value: string; label: string }[];
   choice?: string | null;
 }
+
+/** Valori di altre entità che un blocco usa nei riepiloghi e nelle frasi (anche se non sono tra le sue righe). */
+export type ContextMap = Record<string, { on: boolean; value: number | null } | undefined>;
 
 export interface SectionView {
   id: string;
@@ -405,15 +535,46 @@ export interface SectionView {
   master?: RowView;
   /** le altre impostazioni del blocco */
   rows: RowView[];
+  /** valori di tutte le entità di E, per le frasi che legano un blocco all'altro */
+  ctx: ContextMap;
   /** riga sotto il titolo: i valori scelti, a parole */
   summary: string;
   /** frasi che spiegano che cosa succede con i valori scelti */
   notes: string[];
+  /** frasi di attenzione: valori che non vanno d'accordo tra loro */
+  warnings: string[];
 }
 
 function num(v: unknown, fallback: number): number {
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : fallback;
+}
+
+function isOff(st: StateLike | undefined): boolean {
+  return !st || st.state === "unavailable" || st.state === "unknown";
+}
+
+/** Valori delle entità di E (acceso, numero) presi dagli stati. */
+export function buildContext(states: Record<string, StateLike | undefined>): ContextMap {
+  const ctx: ContextMap = {};
+  for (const id of Object.values(E)) {
+    const st = states[id];
+    if (isOff(st)) continue;
+    const n = Number(st!.state);
+    ctx[id] = { on: st!.state === "on", value: Number.isFinite(n) ? n : null };
+  }
+  return ctx;
+}
+
+/** La riga va mostrata? (condizioni «showWhen» sugli interruttori; un interruttore che non c'è non nasconde niente) */
+function visible(f: FieldDef, states: Record<string, StateLike | undefined>): boolean {
+  if (!f.showWhen) return true;
+  for (const [entity, want] of Object.entries(f.showWhen)) {
+    const st = states[entity];
+    if (isOff(st)) continue;
+    if ((st!.state === "on") !== want) return false;
+  }
+  return true;
 }
 
 /**
@@ -422,11 +583,12 @@ function num(v: unknown, fallback: number): number {
  */
 export function buildSettingsView(states: Record<string, StateLike | undefined>, sections: SectionDef[] = SETTINGS_SECTIONS): SectionView[] {
   const out: SectionView[] = [];
+  const ctx = buildContext(states);
   for (const sec of sections) {
     const all: RowView[] = [];
     for (const f of sec.fields) {
       const st = states[f.entity];
-      if (!st) continue;
+      if (!st || !visible(f, states)) continue;
       const unavailable = st.state === "unavailable" || st.state === "unknown";
       const isClimate = f.kind === "climate";
       let value: number | null = null;
@@ -465,8 +627,10 @@ export function buildSettingsView(states: Record<string, StateLike | undefined>,
       help: sec.help,
       master,
       rows,
+      ctx,
       summary: "",
       notes: [],
+      warnings: [],
     };
     out.push(describeSection(view));
   }
@@ -506,6 +670,12 @@ export function writeService(row: Pick<RowView, "domain" | "entity">, value: num
   return { domain: "input_number", service: "set_value", data: { entity_id: row.entity, value } };
 }
 
+/** Servizio che accende o spegne l'interruttore della riga (helper input_boolean o interruttore della centralina). */
+export function toggleService(row: Pick<RowView, "domain" | "entity" | "on">): { domain: string; service: string; data: Record<string, unknown> } {
+  const domain = row.domain === "switch" ? "switch" : "input_boolean";
+  return { domain, service: row.on ? "turn_off" : "turn_on", data: { entity_id: row.entity } };
+}
+
 /** Servizio che sceglie una voce di un select (la stagione della caldaia). */
 export function selectService(row: Pick<RowView, "entity">, option: string): { domain: string; service: string; data: Record<string, unknown> } {
   return { domain: "select", service: "select_option", data: { entity_id: row.entity, option } };
@@ -525,27 +695,34 @@ export const PENDING_MS = 30000;
 /**
  * Sovrappone alle righe i valori in attesa di conferma, così l'interfaccia risponde subito e premendo
  * più volte + si parte dal valore già scelto. `settled` elenca le entità da togliere dall'attesa
- * (confermate o scadute).
+ * (confermate o scadute). Anche le frasi degli altri blocchi seguono il valore appena scelto.
  */
 export function applyPending(sections: SectionView[], pending: PendingMap, now: number): { sections: SectionView[]; settled: string[] } {
   const settled: string[] = [];
+  const live: PendingMap = {};
   const out = sections.map((sec) => {
-    let touched = false;
     const rows = sec.rows.map((row) => {
       const p = pending[row.entity];
       if (!p || row.kind === "toggle" || row.kind === "select") return row;
       if (now >= p.until || row.value === p.value) {
-        settled.push(row.entity);
+        if (!settled.includes(row.entity)) settled.push(row.entity);
         return row;
       }
-      touched = true;
+      live[row.entity] = p;
       return { ...row, value: p.value, saving: true };
     });
-    return touched ? describeSection({ ...sec, rows }) : { ...sec, rows };
+    return { ...sec, rows };
   });
-  return { sections: out, settled };
+  if (!Object.keys(live).length) return { sections: out, settled };
+  return {
+    sections: out.map((sec) => {
+      const ctx: ContextMap = { ...sec.ctx };
+      for (const [id, p] of Object.entries(live)) if (ctx[id]) ctx[id] = { ...ctx[id]!, value: p.value };
+      return describeSection({ ...sec, ctx });
+    }),
+    settled,
+  };
 }
-
 
 // ---------------------------------------------------------------------------------------------------------------
 // Riepiloghi e spiegazioni a parole
@@ -563,69 +740,118 @@ function bare(row: RowView | undefined): string {
   return row && row.value !== null ? valueText({ value: row.value, unit: "", step: row.step }).replace(".", ",") : "–";
 }
 
+/** Numero all'italiana senza decimali inutili (45, 45,5). */
+function n(v: number): string {
+  return (Math.round(v * 10) / 10).toString().replace(".", ",");
+}
+
+const val = (ctx: ContextMap, id: string): number | null => ctx[id]?.value ?? null;
+const on = (ctx: ContextMap, id: string): boolean | null => (ctx[id] ? ctx[id]!.on : null);
+
 /** Riga di riepilogo sotto il titolo di un blocco: i valori scelti, a parole. */
-export function sectionSummaryText(sec: Pick<SectionView, "id" | "master">, rows: RowView[]): string {
+export function sectionSummaryText(sec: Pick<SectionView, "id" | "master" | "ctx">, rows: RowView[]): string {
   const g = (e: string) => byEntity(rows, e);
+  const ctx = sec.ctx;
   if (sec.master?.unavailable) return "Non disponibile";
   switch (sec.id) {
-    case "caldaia":
-      return `Set puffer ${italianValue(g("number.garage_casale_setpoint_puffer"))} · set boiler ${italianValue(g("number.casale_setpoint_boiler"))}${g("select.garage_casale_stagione")?.choice ? ` · ${choiceLabel(g("select.garage_casale_stagione"))}` : ""}`;
-    case "accumulo":
-      return sec.master?.on
-        ? `Attiva: non riparte da ${italianValue(g("input_number.caldaia_accumulo_t_spegni"))}, riaccende sotto ${italianValue(g("input_number.caldaia_accumulo_t_accendi"))}`
-        : "Disattivata: la caldaia riparte quando decide lei";
-    case "cless": {
-      const avviso = g("input_boolean.impianto_cless_avviso_spenta");
-      const zona = g("input_number.boiler_solare_t_minima_zona");
+    case "caldaia": {
       const parts = [
-        ...(zona ? [`Docce sopra ${italianValue(zona)}`] : []),
-        ...(avviso ? [avviso.on ? `avviso dopo ${italianValue(g("input_number.impianto_cless_spenta_minuti"))} di caldaia spenta` : "avviso spento"] : []),
+        ...(g(E.setPuffer) ? [`Puffer ${italianValue(g(E.setPuffer))}`] : []),
+        ...(g(E.setBoiler) ? [`acqua calda ${italianValue(g(E.setBoiler))}`] : []),
+        ...(g(E.stagione)?.choice ? [choiceLabel(g(E.stagione))] : []),
       ];
-      return parts.length ? parts.join(" · ") : `${rows.length} ${rows.length === 1 ? "impostazione" : "impostazioni"}`;
+      return parts.join(" · ");
     }
-    case "assenza": {
-      if (!sec.master?.on) return "Disattivato: la caldaia non si spegne da sola";
-      const ospiti = g("input_boolean.caldaia_assenza_ospiti");
-      return `Spegne dopo ${italianValue(g("input_number.caldaia_assenza_minuti"))} di casa vuota${ospiti?.on ? " · ospiti in casa" : ""}`;
-    }
-    case "pellet":
-      return `${bare(g("input_number.caldaia_pellet_kg_h_min"))}–${italianValue(g("input_number.caldaia_pellet_kg_h_max"))} · fattore ${bare(g("input_number.caldaia_pellet_fattore"))}`;
     case "installatore": {
+      const sp = val(ctx, E.setPuffer), d87 = g(E.prt87)?.value ?? null, p88 = g(E.prt88)?.value ?? null;
+      const sb = val(ctx, E.setBoiler), d86 = g(E.prt86)?.value ?? null;
       const parts = [
-        ...(g("number.garage_casale_delta_riaccensione_puffer") ? [`PUF.H: set − ${italianValue(g("number.garage_casale_delta_riaccensione_puffer"))}`] : []),
-        ...(g("number.garage_casale_pedesoglia_puffer") ? [`PUF.L: ${italianValue(g("number.garage_casale_pedesoglia_puffer"))}`] : []),
-        ...(g("number.garage_casale_delta_acqua_sanitaria") ? [`S. BOILER: set − ${italianValue(g("number.garage_casale_delta_acqua_sanitaria"))}`] : []),
+        ...(d87 !== null ? [sp !== null ? `PUF.H ${n(sp - d87)} °C` : `PUF.H set − ${n(d87)} °C`] : []),
+        ...(p88 !== null ? [`PUF.L ${n(p88)} °C`] : []),
+        ...(d86 !== null ? [sb !== null ? `S. BOILER ${n(sb - d86)} °C` : `S. BOILER set − ${n(d86)} °C`] : []),
       ];
       return parts.length ? `Riparte a ${parts.join(" · ")}` : `${rows.length} ${rows.length === 1 ? "impostazione" : "impostazioni"}`;
     }
+    case "pompa": {
+      const parts: string[] = [];
+      const att = on(ctx, E.attende);
+      if (on(ctx, E.ripartenza)) parts.push(`Alla ripartenza aspetta b-dx ${val(ctx, E.ripB) !== null ? `${n(val(ctx, E.ripB)!)} °C` : "caldo"}`);
+      else if (att === false) parts.push("Parte subito");
+      else if (att === true) {
+        const b = val(ctx, E.blocco), l = val(ctx, E.libera);
+        parts.push(b !== null && l !== null ? `Ferma sotto ${n(b)} °C, riparte sopra ${n(l)} °C` : "Aspetta il puffer caldo");
+      }
+      const fs = on(ctx, E.fermaSanit);
+      if (fs !== null) parts.push(fs ? "ferma durante l'acqua calda" : "gira anche durante l'acqua calda");
+      return parts.join(" · ") || `${rows.length} impostazioni`;
+    }
+    case "avvisi": {
+      const parts: string[] = [];
+      const a = on(ctx, E.avviso);
+      if (a !== null) parts.push(a ? `Caldaia spenta da ${val(ctx, E.avvisoMin) !== null ? `${n(val(ctx, E.avvisoMin)!)} min` : "–"}` : "Caldaia spenta: nessun avviso");
+      if (val(ctx, E.cenere) !== null) parts.push(`cenere ogni ${n(val(ctx, E.cenere)!)} kg`);
+      return parts.join(" · ");
+    }
+    case "docce":
+      return `Conta il calore sopra ${italianValue(g(E.zona))}`;
+    case "pellet":
+      return `${bare(g("input_number.caldaia_pellet_kg_h_min"))}–${italianValue(g("input_number.caldaia_pellet_kg_h_max"))} · fattore ${bare(g("input_number.caldaia_pellet_fattore"))}`;
     case "solare":
       return `k ${bare(g("input_number.solare_termico_k"))} · inerzia ${italianValue(g("input_number.solare_termico_tau"))} · ${bare(g("input_number.solare_termico_inclinazione"))}° verso ${bare(g("input_number.solare_termico_orientamento"))}°`;
     default: {
-      const n = rows.length;
-      return `${n} ${n === 1 ? "impostazione" : "impostazioni"}`;
+      const c = rows.length;
+      return `${c} ${c === 1 ? "impostazione" : "impostazioni"}`;
     }
   }
 }
 
 /** Frasi che dicono che cosa succede con i valori scelti (sotto la spiegazione del blocco). */
-export function sectionNotes(sec: Pick<SectionView, "id" | "master">, rows: RowView[]): string[] {
-  const g = (e: string) => byEntity(rows, e);
-  if (sec.id === "accumulo") {
-    const spegni = g("input_number.caldaia_accumulo_t_spegni");
-    const accendi = g("input_number.caldaia_accumulo_t_accendi");
-    if (!sec.master?.on || spegni?.value == null || accendi?.value == null) return [];
-    const out = [
-      `Se la caldaia riparte da sola con S. BOILER a ${bare(spegni)} °C o più la partenza si annulla; spenta così, si riaccende sotto ${bare(accendi)} °C, o se serve riscaldamento con S. BOILER sotto ${bare(spegni)} °C.`,
-    ];
-    if (accendi.value >= spegni.value) out.push("Attenzione: la soglia di riaccensione dovrebbe essere più bassa di quella di non-ripartenza.");
+export function sectionNotes(sec: Pick<SectionView, "id" | "master" | "ctx">, rows: RowView[]): string[] {
+  const ctx = sec.ctx;
+  const g = (e: string) => byEntity(rows, e)?.value ?? val(ctx, e);
+  if (sec.id === "installatore") {
+    const sp = val(ctx, E.setPuffer), d87 = g(E.prt87), p88 = g(E.prt88), sb = val(ctx, E.setBoiler), d86 = g(E.prt86);
+    const parts: string[] = [];
+    if (sp !== null && d87 !== null) parts.push(`la sonda alta del puffer (PUF.H) scende a ${n(sp - d87)} °C (set ${n(sp)} − ${n(d87)})`);
+    if (p88 !== null) parts.push(`la sonda bassa (PUF.L) scende a ${n(p88)} °C`);
+    if (sb !== null && d86 !== null) parts.push(`l'acqua calda (S. BOILER) scende a ${n(sb - d86)} °C (set ${n(sb)} − ${n(d86)})`);
+    return parts.length ? [`Con i valori di adesso la caldaia riparte quando ${parts.join(", oppure ")}: basta una delle ${parts.length === 3 ? "tre" : "due"}.`] : [];
+  }
+  if (sec.id === "pompa") {
+    const out: string[] = [];
+    const att = on(ctx, E.attende), sc = on(ctx, E.soglieCaldaia);
+    const b = val(ctx, E.blocco), l = val(ctx, E.libera), sp = val(ctx, E.setPuffer), d87 = val(ctx, E.prt87);
+    if (on(ctx, E.ripartenza)) {
+      const rb = val(ctx, E.ripB), rm = val(ctx, E.ripMin), rc = val(ctx, E.ripC);
+      const cdx = sp !== null && rc !== null ? ` o con c-dx a ${n(sp - rc)} °C (set ${n(sp)} − ${n(rc)})` : "";
+      out.push(`Quando la caldaia riparte la pompa resta ferma finché b-dx arriva a ${rb !== null ? n(rb) : "–"} °C con il circolatore della caldaia acceso da ${rm !== null ? n(rm) : "–"} minuti${cdx}, o al massimo per 30 minuti. Poi resta libera fino al prossimo ECO STOP; in ECO STOP parte appena il termostato chiama.`);
+    } else if (att === false) out.push("La pompa parte appena il termostato chiama, a qualunque temperatura del puffer.");
+    else if (att === true && b !== null && l !== null) {
+      const origine = sc && sp !== null && d87 !== null ? ` Le soglie seguono la caldaia: set puffer ${n(sp)} − delta ${n(d87)} = ${n(sp - d87)} °C, il punto in cui la caldaia riparte.` : "";
+      out.push(`Con il termostato che chiama, la pompa resta ferma finché il puffer (sonda b) è sotto ${n(b)} °C e riparte sopra ${n(l)} °C.${origine}`);
+    }
+    const fs = on(ctx, E.fermaSanit);
+    if (fs) {
+      const sb = val(ctx, E.setBoiler), d86 = val(ctx, E.prt86), m = val(ctx, E.sanitMargine);
+      const inizio = sb !== null && d86 !== null ? ` (da quando S. BOILER scende a ${n(sb - d86)} °C)` : "";
+      const fine = m !== null && m > 0 && sb !== null ? `riparte quando S. BOILER arriva a ${n(sb - Math.min(m, d86 !== null ? d86 - 1 : m))} °C` : "riparte a fine sanitario";
+      out.push(`Mentre la caldaia scalda l'acqua calda${inizio} la pompa resta ferma e ${fine}.`);
+    } else if (fs === false) out.push("La pompa gira anche mentre la caldaia scalda l'acqua calda: l'acqua sanitaria si scalda più piano.");
     return out;
   }
-  if (sec.id === "assenza") {
-    const min = g("input_number.caldaia_assenza_minuti");
-    const t = g("input_number.caldaia_assenza_t_esterna_min");
-    if (!sec.master?.on || min?.value == null) return [];
-    const freddo = t?.value != null ? ` Con meno di ${bare(t)} °C fuori non la spegne, per non far raffreddare la casa.` : "";
-    return [`Se nessuno è in casa da ${bare(min)} minuti (iPhone e Wi-Fi) la caldaia si spegne; al rientro riparte solo se c'è un programma attivo.${freddo}`];
+  return [];
+}
+
+/** Valori che non vanno d'accordo tra loro (stesse regole che controlla la centralina prima di scrivere nella caldaia). */
+export function sectionWarnings(sec: Pick<SectionView, "id" | "ctx">, rows: RowView[]): string[] {
+  const ctx = sec.ctx;
+  const g = (e: string) => byEntity(rows, e)?.value ?? val(ctx, e);
+  const sp = g(E.setPuffer), sb = g(E.setBoiler), d87 = g(E.prt87), p88 = g(E.prt88);
+  if (sec.id === "caldaia" && sp !== null && sb !== null && sb > sp) {
+    return [`Il set dell'acqua calda (${n(sb)} °C) è sopra il set puffer (${n(sp)} °C): l'acqua sanitaria si scalda col calore del puffer e non ci arriverebbe.`];
+  }
+  if (sec.id === "installatore" && sp !== null && d87 !== null && p88 !== null && sp - d87 < p88) {
+    return [`Set puffer meno delta (${n(sp - d87)} °C) è sotto la pedesoglia (${n(p88)} °C): dovrebbe restare almeno pari, altrimenti conta solo la pedesoglia.`];
   }
   return [];
 }
@@ -640,5 +866,6 @@ export function describeSection(view: SectionView): SectionView {
     ...view,
     summary: sectionSummaryText(view, all),
     notes: sectionNotes(view, all),
+    warnings: sectionWarnings(view, all),
   };
 }

@@ -119,9 +119,9 @@ export const HELP: Record<string, HelpText> = {
     suggested: "Acceso.",
   },
   block_puffer: {
-    title: "Riscaldamento e puffer",
-    what: "Il blocco della pompa dei radiatori col puffer freddo lo fa la centralina del locale caldaia, non questa integrazione. Qui si vedono le sue soglie, si può accendere o spegnere la sua attesa del puffer caldo e si indica l'interruttore con cui segnala che la pompa è ferma.",
-    when: "Serve per vedere «Attende il puffer» sulla scheda quando il termostato chiede calore ma la pompa è bloccata.",
+    title: "Pompa dei termosifoni",
+    what: "Quando il termostato chiama, la pompa dei termosifoni parte. Può fermarla solo la centralina del locale caldaia: col puffer freddo (se «Aspetta il puffer caldo» è acceso) e mentre la caldaia scalda l'acqua calda sanitaria. Qui si vede che cosa fa adesso; le sue impostazioni stanno in Preferenze impianto › Pompa dei termosifoni.",
+    when: "Indicando l'interruttore «Pompa bloccata» della centralina, la scheda mostra «Attende il puffer» invece di «Sta scaldando» quando il termostato chiama ma la pompa è ferma.",
   },
   central_wait: {
     title: "La centralina attende il puffer caldo",

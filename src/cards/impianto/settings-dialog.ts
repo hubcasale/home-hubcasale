@@ -3,7 +3,7 @@ import { property, state } from "lit/decorators.js";
 import type { HomeAssistant } from "./types";
 import type { ImpiantoConfirmDialog } from "./confirm-dialog";
 import "./confirm-dialog";
-import { PENDING_MS, SETTINGS_GROUPS, applyPending, buildSettingsView, clampValue, selectService, stepValue, writeService, type HelpDef, type PendingMap, type RowView, type SectionView } from "./settings-logic";
+import { PENDING_MS, SETTINGS_GROUPS, applyPending, buildSettingsView, clampValue, selectService, stepValue, toggleService, writeService, type HelpDef, type PendingMap, type RowView, type SectionView } from "./settings-logic";
 
 const TAG = "impianto-settings-dialog";
 
@@ -87,7 +87,8 @@ export class ImpiantoSettingsDialog extends LitElement {
   }
 
   private _toggle(row: RowView): void {
-    void this._call("input_boolean", row.on ? "turn_off" : "turn_on", { entity_id: row.entity });
+    const w = toggleService(row);
+    void this._call(w.domain, w.service, w.data);
   }
 
   /**
@@ -226,6 +227,7 @@ export class ImpiantoSettingsDialog extends LitElement {
         ${open
           ? html`<div class="bb">
               <p class="intro">${m?.hint ?? sec.help.what} ${this._helpBtn(sec.title, sec.help)}</p>
+              ${sec.warnings.map((w) => html`<p class="note warn">${w}</p>`)}
               ${sec.notes.map((n) => html`<p class="note">${n}</p>`)}
               ${sec.rows.map((r) => this._renderRow(r))}
             </div>`
@@ -259,14 +261,14 @@ export class ImpiantoSettingsDialog extends LitElement {
     const id = "termostato";
     const open = this._open === id;
     const help: HelpDef = {
-      what: "Antigelo, limiti dell'obiettivo, durata del timer, comportamento a casa vuota, annunci vocali e collegamenti del termostato ambiente.",
-      when: "Per cambiare come il termostato scalda quando non c'è il programma o quando la casa è vuota.",
+      what: "Antigelo, limiti dell'obiettivo, durata del timer, casa vuota, annunci vocali, sensore delle stanze e collegamenti del termostato ambiente. Stanno in una finestra a parte.",
+      when: "Per cambiare come il termostato scalda quando non c'è il programma, quando la casa è vuota o quanto deve scendere la casa prima di ripartire.",
     };
     return html`
       <section class="block ${open ? "open" : ""}">
         <div class="bh" role="button" tabindex="0" aria-expanded=${open ? "true" : "false"} @click=${() => this._toggleBlock(id)} @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") this._toggleBlock(id); }}>
           <ha-icon icon="mdi:thermostat"></ha-icon>
-          <div class="bt"><div class="bn">Termostato ambiente</div><div class="bs">Antigelo, timer, casa vuota, annunci</div></div>
+          <div class="bt"><div class="bn">Termostato ambiente</div><div class="bs">Antigelo, timer, casa vuota, sensore delle stanze</div></div>
           <span class="chev">${open ? "▾" : "▸"}</span>
         </div>
         ${open
@@ -304,7 +306,7 @@ export class ImpiantoSettingsDialog extends LitElement {
     const built = applyPending(buildSettingsView(this.hass.states), this._pending, Date.now());
     for (const e of built.settled) delete this._pending[e];
     const thermo = this._renderThermostatBlock();
-    const groups = SETTINGS_GROUPS.map((g) => ({ g, secs: built.sections.filter((x) => x.group === g.id), extra: g.id === "casa" ? thermo : nothing })).filter(
+    const groups = SETTINGS_GROUPS.map((g) => ({ g, secs: built.sections.filter((x) => x.group === g.id), extra: g.id === "termostato" ? thermo : nothing })).filter(
       (x) => x.secs.length || x.extra !== nothing,
     );
     return html`
@@ -318,7 +320,7 @@ export class ImpiantoSettingsDialog extends LitElement {
             ${groups.length === 0
               ? html`<div class="empty">Nessuna impostazione trovata: installa i pacchetti Home Assistant del progetto (cartella ha-packages).</div>`
               : html`
-                  <p class="lead">Tocca un blocco per aprirlo e cambiare i valori: ogni modifica vale subito. Gli interruttori accendono e spengono la funzione senza aprire il blocco.</p>
+                  <p class="lead">Tocca un blocco per aprirlo. Ogni modifica vale subito: quelle della caldaia arrivano dopo qualche secondo, intanto il valore resta in corsivo.</p>
                   ${groups.map(
                     ({ g, secs, extra }) => html`
                       <h3 class="grp">${g.title}</h3>
@@ -465,6 +467,10 @@ export class ImpiantoSettingsDialog extends LitElement {
       background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
       font-size: 13px;
       line-height: 1.4;
+    }
+    .note.warn {
+      border-left: 4px solid var(--warning-color, #ff9800);
+      background: rgba(255, 152, 0, 0.12);
     }
     .sw {
       flex: none;
