@@ -1,7 +1,8 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
-import { MODE_LABEL, canAdjustTarget, clampStep, fmtTemp, gaugeModel, modeLine, statusPill, toNumber } from "./card-logic";
+import { MODE_LABEL, canAdjustTarget, clampStep, fmtTemp, gaugeModel, modeLine, roomRate, roomRateText, statusPill, toNumber } from "./card-logic";
+import { parseNumeric, type Pt, type RawState } from "../impianto/charts-logic";
 import { gaugeSvg } from "./gauge";
 import "./schedule-dialog";
 import "./timer-dialog";
@@ -29,6 +30,10 @@ export class TermostatoCard extends LitElement {
   @state() private _error = "";
   @state() private _now = Date.now();
   @state() private _pending: { value: number; until: number } | null = null;
+  /** ultimi 40 minuti del sensore delle stanze, per la freccia e i gradi all'ora (ricaricati ogni 3 minuti) */
+  @state() private _ratePts: Pt[] = [];
+  private _rateAt = 0;
+  private _rateBusy = false;
   private _loadedAt = 0;
   private _loading = false;
   private _tick?: number;
@@ -66,6 +71,34 @@ export class TermostatoCard extends LitElement {
 
   protected updated(): void {
     if (this.hass && !this._loading && (!this._info || Date.now() - this._loadedAt > 5 * 60000)) void this._loadInfo();
+    if (this.hass && this._info?.sources.temperature_sensor && !this._rateBusy && Date.now() - this._rateAt > 3 * 60000) void this._loadRate();
+  }
+
+  /** Storia recente del sensore delle stanze: senza storia niente freccia, la scheda funziona lo stesso. */
+  private async _loadRate(): Promise<void> {
+    const id = this._info?.sources.temperature_sensor;
+    if (!id) return;
+    this._rateBusy = true;
+    this._rateAt = Date.now();
+    try {
+      const now = Date.now();
+      const cw = this.hass.callWS as unknown as (m: Record<string, unknown>) => Promise<Record<string, RawState[]>>;
+      const raw = await cw.call(this.hass, {
+        type: "history/history_during_period",
+        start_time: new Date(now - 40 * 60000).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: [id],
+        include_start_time_state: true,
+        significant_changes_only: false,
+        minimal_response: true,
+        no_attributes: true,
+      });
+      this._ratePts = parseNumeric(raw[id]);
+    } catch {
+      this._ratePts = [];
+    } finally {
+      this._rateBusy = false;
+    }
   }
 
   private async _loadInfo(): Promise<void> {
@@ -194,6 +227,10 @@ export class TermostatoCard extends LitElement {
     const g = gaugeModel(lv.current, shownTarget, s);
     const line = modeLine(lv.mode, { target: shownTarget, expected: info.expected, timerUntil: lv.timerUntil, timerTemp: lv.timerTemp, next: lv.next, awayApplied: lv.away, antigelo: s.antigelo }, this._now);
     const heating = lv.action === "heating";
+    // gradi all'ora: dall'ultimo passaggio fra «scalda» e «fermo» (o dagli ultimi 30 minuti)
+    const sw = info.entities.sta_scaldando ? this.hass.states[info.entities.sta_scaldando] : undefined;
+    const since = sw?.last_changed ? Date.parse(sw.last_changed) : null;
+    const rate = info.sources.temperature_sensor ? roomRate(this._ratePts, this._now, lv.current, Number.isFinite(since) ? since : null) : null;
     const pill = statusPill({ available: lv.available, waitPuffer: lv.waitPuffer, heating, mode: lv.mode, target: lv.target }, s.antigelo);
     const isProgram = lv.mode === "programma" || lv.mode === "fuori_programma";
     const canAdjust = canAdjustTarget(lv.mode, lv.available);
@@ -209,7 +246,10 @@ export class TermostatoCard extends LitElement {
           <div class="left">
             <div class="gauge">
               ${unsafeSVG(gaugeSvg(g))}
-              <div class="read"><div class="big">${fmtTemp(lv.current)}<span> °C</span></div></div>
+              <div class="read">
+                <div class="big">${fmtTemp(lv.current)}<span> °C</span>${rate ? html`<b class="arr ${rate.trend}" aria-hidden="true">${rate.trend === "up" ? "▲" : rate.trend === "down" ? "▼" : "="}</b>` : nothing}</div>
+                ${rate ? html`<div class="rate ${rate.trend}">${roomRateText(rate)}</div>` : nothing}
+              </div>
             </div>
           </div>
           <div class="right">
@@ -261,6 +301,9 @@ export class TermostatoCard extends LitElement {
     .gauge svg { display: block; width: 100%; height: auto; }
     .read { text-align: center; line-height: 1.1; margin-top: 2px; }
     .big { font-size: 2.1rem; font-weight: 700; }
+    .arr { margin-left: 6px; font-size: 1.1rem; vertical-align: 0.35em; }
+    .arr.up, .rate.up { color: #ef4444; } .arr.down, .rate.down { color: #3b82f6; } .arr.flat, .rate.flat { color: var(--secondary-text-color, #727272); }
+    .rate { font-size: 0.85rem; font-weight: 600; margin-top: 1px; font-variant-numeric: tabular-nums; }
     .big span, .tv span { font-size: 0.95rem; font-weight: 500; color: var(--secondary-text-color, #727272); }
     .stepper { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 6px 0 10px; }
     .tv { min-width: 96px; text-align: center; font-size: 1.5rem; font-weight: 600; }

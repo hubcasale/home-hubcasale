@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canAdjustTarget, clampStep, externalPumpBlock, externalPumpBlockText, crossesMidnight, dayIntervals, defaultSlot, describeDays, fmtTemp, formatDuration, gaugeModel, modeLine, scheduleErrors, slotError, statusPill, tempColor, toNumber, validateSettings, whenText } from "../src/cards/termostato/card-logic";
+import { canAdjustTarget, clampStep, externalPumpBlock, externalPumpBlockText, crossesMidnight, dayIntervals, defaultSlot, describeDays, fmtTemp, formatDuration, gaugeModel, modeLine, scheduleErrors, slotError, statusPill, roomRate, roomRateText, tempColor, toNumber, validateSettings, whenText } from "../src/cards/termostato/card-logic";
 import { gaugeSvg } from "../src/cards/termostato/gauge";
 import { HELP } from "../src/cards/termostato/help";
 import type { SlotData, TermoSettings } from "../src/cards/termostato/types";
@@ -197,4 +197,26 @@ test("statusPill: con l'obiettivo all'antigelo il termostato è spento, non «a 
   assert.deepEqual(statusPill({ ...base, target: 5, heating: true }, 5), ["Sta scaldando", "warn"]); // l'antigelo che scalda si vede
   assert.deepEqual(statusPill({ ...base, waitPuffer: true }, 5), ["Attende il puffer", "warn"]);
   assert.deepEqual(statusPill({ ...base, available: false }, 5), ["Non disponibile", "bad"]);
+});
+
+test("roomRate: retta sugli ultimi 30 minuti, ripartendo dal cambio fra scalda e fermo", () => {
+  const now = 10 * 3600000;
+  const min = (m: number) => now - m * 60000;
+  // scende di 0,3 °C/h da un'ora: un punto ogni 10 minuti
+  const giu = [60, 50, 40, 30, 20, 10].map((m) => ({ t: min(m), v: 20 - (60 - m) * 0.005 }));
+  const r1 = roomRate(giu, now, 19.7)!;
+  assert.equal(r1.trend, "down");
+  assert.ok(Math.abs(r1.rate + 0.3) < 0.08, String(r1.rate));
+  assert.equal(roomRateText(r1), `perde ${Math.abs(r1.rate).toFixed(1).replace(".", ",")} °C/h`);
+  // il termostato e' partito 15 minuti fa: conta solo da li', e adesso sale
+  const misto = [...giu.filter((p) => p.t <= min(15)), { t: min(10), v: 19.78 }, { t: min(5), v: 19.85 }];
+  const r2 = roomRate(misto, now, 19.93, min(15))!;
+  assert.equal(r2.trend, "up");
+  assert.match(roomRateText(r2), /^sale di \d,\d °C\/h$/);
+  // stabile, troppo pochi dati, storia troppo corta
+  assert.equal(roomRate([{ t: min(40), v: 20 }, { t: min(20), v: 20.02 }], now, 20.01)!.trend, "flat");
+  assert.equal(roomRateText(roomRate([{ t: min(40), v: 20 }], now, 20)), "stabile");
+  assert.equal(roomRate([], now, null), null);
+  assert.equal(roomRate([{ t: min(5), v: 20 }], now, 20.1), null);
+  assert.equal(roomRateText(null), "");
 });

@@ -29,19 +29,24 @@ function mk(mode, i) {
   const settings = { antigelo:5, min_target:10, max_target:23, default_target:20.5, timer_max_hours:6, frost_keep_heat:true, away_setback:true, away_minutes:30, notify_enabled:true, notify_service:"notify.alexa_media", notify_targets:["media_player.cucina"], boiler_program_pause:true, boiler_program_switch:"switch.casale_cronotermostato_settimanale", boiler_climate:"climate.casale_acqua", boiler_stop_after_timer:true, };
   const away = params.get("away") === "1";
   const info = { entry_id:"e"+i, title:"Termostato ambiente", mode, available:true, hvac_mode:"heat", hvac_action: idle ? "idle" : "heating", target, current:19.4, expected: mode==="programma"?20.5:null,
-    sources:{ climate:"climate.termostato", temperature_sensor:null, away_entity:"binary_sensor.nessuno_in_casa", guests_entity:null }, settings,
+    sources:{ climate:"climate.termostato", temperature_sensor:"sensor.temperatura_casa", away_entity:"binary_sensor.nessuno_in_casa", guests_entity:null }, settings,
     schedule: mode==="manuale"||mode==="spento" ? { ...SCHEDULE, enabled:false } : SCHEDULE,
     timer_until: mode==="timer" ? iso(72) : null, timer_temp: mode==="timer" ? 21.5 : null,
     next_event: mode==="programma"||mode==="fuori_programma" ? { kind:"set", time: iso(95), temp:20.5 } : null, away_applied: away, last_action:null,
-    entities:{ modo:"sensor.termostato_modo" } };
+    entities:{ modo:"sensor.termostato_modo", sta_scaldando:"binary_sensor.sta_scaldando" } };
   const states = {
     "climate.termostato": { entity_id:"climate.termostato", state:"heat", attributes:{ temperature:target, current_temperature:19.4, hvac_action:info.hvac_action } },
     "sensor.termostato_modo": { entity_id:"sensor.termostato_modo", state:mode, attributes:{ programmazione_attiva: info.schedule.enabled, timer_fino:info.timer_until, temperatura_timer:info.timer_temp, prossima_azione: info.next_event?"riscaldamento":null, prossimo_evento: info.next_event?.time ?? null, prossima_temperatura: info.next_event?.temp ?? null, assenza_attiva: away } },
     "media_player.soggiorno": { entity_id:"media_player.soggiorno", state:"idle", attributes:{ friendly_name:"Soggiorno" } },
     "media_player.cucina": { entity_id:"media_player.cucina", state:"idle", attributes:{ friendly_name:"Cucina" } },
-    "binary_sensor.nessuno_in_casa": { entity_id:"binary_sensor.nessuno_in_casa", state:"off", attributes:{} } };
+    "binary_sensor.nessuno_in_casa": { entity_id:"binary_sensor.nessuno_in_casa", state:"off", attributes:{} },
+    // stanze: scaldando sale di 0,6 °C/h da 20 minuti, spento scende di 0,3 °C/h
+    "sensor.temperatura_casa": { entity_id:"sensor.temperatura_casa", state:"19.4", attributes:{ unit_of_measurement:"°C" } },
+    "binary_sensor.sta_scaldando": { entity_id:"binary_sensor.sta_scaldando", state: idle ? "off" : "on", last_changed: new Date(Date.now() - 20 * 60000).toISOString(), attributes:{} } };
+  const storia = Array.from({ length: 9 }, (_, k) => { const min = 40 - k * 5; const v = idle ? 19.4 + min * 0.005 : (min > 20 ? 19.2 - (min - 20) * 0.005 : 19.4 - min * 0.01); return { s: v.toFixed(2), lu: (Date.now() - min * 60000) / 1000 }; });
   return { states, callService: async () => {}, callWS: async (m) => {
     if (m.type === "termostato_riscaldamento/info") return info;
+    if (m.type === "history/history_during_period") return { "sensor.temperatura_casa": storia };
     return { ok: true, settings: m.settings, schedule: m.schedule, timer_until: null, target: m.temperature };
   } };
 }

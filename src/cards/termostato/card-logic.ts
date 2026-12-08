@@ -322,3 +322,64 @@ export function statusPill(
   if (lv.mode === "spento" || lv.target === null || lv.target <= antigelo + 0.01) return ["Termostato spento", "idle"];
   return ["A temperatura", "ok"];
 }
+
+/**
+ * Quanto cambia la temperatura della casa, in gradi all'ora (8/12/2026): retta dei minimi quadrati sui valori di un
+ * minuto in un minuto (il valore resta quello dell'ultimo cambio) dalla più recente fra `windowMin` minuti fa e
+ * l'ultimo passaggio fra «scalda» e «fermo» (`since`), ma su almeno `minMin` minuti. Il valore di adesso chiude la
+ * serie. Sotto `flatRate` °C/h è stabile. Senza almeno due cambi o con meno di `minMin` minuti di storia: niente.
+ */
+export interface RoomRate {
+  /** °C all'ora, positivo se sale */
+  rate: number;
+  trend: "up" | "down" | "flat";
+}
+
+export function roomRate(
+  points: { t: number; v: number }[],
+  now: number,
+  current: number | null,
+  since: number | null = null,
+  windowMin = 30,
+  minMin = 10,
+  flatRate = 0.1,
+): RoomRate | null {
+  const pts = points.filter((p) => Number.isFinite(p.v) && p.t <= now).sort((a, b) => a.t - b.t);
+  if (current !== null && Number.isFinite(current)) pts.push({ t: now, v: current });
+  if (pts.length < 2) return null;
+  let start = now - windowMin * 60000;
+  if (since !== null && since > start) start = Math.min(since, now - minMin * 60000);
+  if (pts[0].t > now - minMin * 60000) return null; // storia troppo corta
+  start = Math.max(start, pts[0].t);
+  // campioni di un minuto in un minuto: vale l'ultimo valore non più recente del campione
+  const xs: number[] = [];
+  const ys: number[] = [];
+  let i = 0;
+  let v = pts[0].v;
+  for (let t = start; t <= now; t += 60000) {
+    while (i < pts.length && pts[i].t <= t) v = pts[i++].v;
+    xs.push((t - start) / 3600000);
+    ys.push(v);
+  }
+  if (xs.length < 3) return null;
+  const n = xs.length;
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0;
+  let sxx = 0;
+  for (let k = 0; k < n; k++) {
+    sxy += (xs[k] - mx) * (ys[k] - my);
+    sxx += (xs[k] - mx) ** 2;
+  }
+  if (sxx === 0) return null;
+  const rate = sxy / sxx;
+  return { rate, trend: rate >= flatRate ? "up" : rate <= -flatRate ? "down" : "flat" };
+}
+
+/** Riga sotto la temperatura: «sale di 0,6 °C/h», «perde 0,3 °C/h», «stabile». */
+export function roomRateText(r: RoomRate | null): string {
+  if (!r) return "";
+  if (r.trend === "flat") return "stabile";
+  const v = Math.abs(r.rate).toFixed(1).replace(".", ",");
+  return r.trend === "up" ? `sale di ${v} °C/h` : `perde ${v} °C/h`;
+}
