@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
-import { MODE_LABEL, canAdjustTarget, clampStep, fmtTemp, gaugeModel, modeLine, toNumber } from "./card-logic";
+import { MODE_LABEL, canAdjustTarget, clampStep, fmtTemp, gaugeModel, modeLine, statusPill, toNumber } from "./card-logic";
 import { gaugeSvg } from "./gauge";
 import "./schedule-dialog";
 import "./timer-dialog";
@@ -194,7 +194,7 @@ export class TermostatoCard extends LitElement {
     const g = gaugeModel(lv.current, shownTarget, s);
     const line = modeLine(lv.mode, { target: shownTarget, expected: info.expected, timerUntil: lv.timerUntil, timerTemp: lv.timerTemp, next: lv.next, awayApplied: lv.away, antigelo: s.antigelo }, this._now);
     const heating = lv.action === "heating";
-    const pill = !lv.available ? ["Non disponibile", "bad"] : lv.waitPuffer ? ["Attende il puffer", "warn"] : heating ? ["Sta scaldando", "warn"] : lv.mode === "spento" ? ["Antigelo", "idle"] : ["A temperatura", "ok"];
+    const pill = statusPill({ available: lv.available, waitPuffer: lv.waitPuffer, heating, mode: lv.mode, target: lv.target }, s.antigelo);
     const isProgram = lv.mode === "programma" || lv.mode === "fuori_programma";
     const canAdjust = canAdjustTarget(lv.mode, lv.available);
 

@@ -307,3 +307,18 @@ export function externalPumpBlockText(b: ExternalPumpBlock): string {
   const above = b.above === null ? "" : `, libera sopra ${fmtTemp(b.above)} °C`;
   return `Il blocco del puffer lo fa la centralina: pompa ferma sotto ${fmtTemp(b.below)} °C${above}.`;
 }
+
+/**
+ * La scritta in alto a destra della scheda. Con l'obiettivo all'antigelo (programma finito, fuori programma, spento,
+ * casa vuota) il termostato di fatto è spento: «A temperatura» sarebbe vero ma fuorviante (8/12/2026).
+ */
+export function statusPill(
+  lv: { available: boolean; waitPuffer: boolean; heating: boolean; mode: string; target: number | null },
+  antigelo: number,
+): [string, "bad" | "warn" | "idle" | "ok"] {
+  if (!lv.available) return ["Non disponibile", "bad"];
+  if (lv.waitPuffer) return ["Attende il puffer", "warn"];
+  if (lv.heating) return ["Sta scaldando", "warn"];
+  if (lv.mode === "spento" || lv.target === null || lv.target <= antigelo + 0.01) return ["Termostato spento", "idle"];
+  return ["A temperatura", "ok"];
+}

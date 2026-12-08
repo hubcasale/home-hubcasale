@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canAdjustTarget, clampStep, externalPumpBlock, externalPumpBlockText, crossesMidnight, dayIntervals, defaultSlot, describeDays, fmtTemp, formatDuration, gaugeModel, modeLine, scheduleErrors, slotError, tempColor, toNumber, validateSettings, whenText } from "../src/cards/termostato/card-logic";
+import { canAdjustTarget, clampStep, externalPumpBlock, externalPumpBlockText, crossesMidnight, dayIntervals, defaultSlot, describeDays, fmtTemp, formatDuration, gaugeModel, modeLine, scheduleErrors, slotError, statusPill, tempColor, toNumber, validateSettings, whenText } from "../src/cards/termostato/card-logic";
 import { gaugeSvg } from "../src/cards/termostato/gauge";
 import { HELP } from "../src/cards/termostato/help";
 import type { SlotData, TermoSettings } from "../src/cards/termostato/types";
@@ -187,4 +187,14 @@ test("externalPumpBlock: con l'attesa dopo la ripartenza la frase la spiega e le
   assert.deepEqual(b.restartWait, { bdx: 50, cdxMargin: 5 });
   assert.match(externalPumpBlockText(b), /solo quando la caldaia riparte, finché la sonda alta del puffer arriva a 50 °C/);
   assert.doesNotMatch(externalPumpBlockText(b), /resta ferma solo durante il sanitario/);
+});
+
+test("statusPill: con l'obiettivo all'antigelo il termostato è spento, non «a temperatura»", () => {
+  const base = { available: true, waitPuffer: false, heating: false, mode: "programma", target: 20.5 };
+  assert.deepEqual(statusPill(base, 5), ["A temperatura", "ok"]);
+  assert.deepEqual(statusPill({ ...base, target: 5 }, 5), ["Termostato spento", "idle"]);          // programma finito: antigelo
+  assert.deepEqual(statusPill({ ...base, mode: "spento", target: 5 }, 5), ["Termostato spento", "idle"]);
+  assert.deepEqual(statusPill({ ...base, target: 5, heating: true }, 5), ["Sta scaldando", "warn"]); // l'antigelo che scalda si vede
+  assert.deepEqual(statusPill({ ...base, waitPuffer: true }, 5), ["Attende il puffer", "warn"]);
+  assert.deepEqual(statusPill({ ...base, available: false }, 5), ["Non disponibile", "bad"]);
 });
