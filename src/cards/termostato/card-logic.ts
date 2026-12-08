@@ -263,6 +263,8 @@ export interface ExternalPumpBlock {
   waitEntity: string | null;
   /** Falso solo se quell'interruttore c'è ed è spento: la pompa parte appena il termostato chiama. */
   waitOn: boolean;
+  /** Attesa della carica dopo la ripartenza della caldaia accesa sulla centralina: le soglie del puffer non contano. */
+  restartWait?: { bdx: number | null; cdxMargin: number | null };
 }
 
 /**
@@ -282,17 +284,24 @@ export function externalPumpBlock(states: Record<string, { state: string } | und
   };
   const origin = states[`sensor.${m[1]}_pompa_soglie`]?.state ?? "";
   const wait = `switch.${m[1]}_pompa_attende_il_puffer_caldo`;
+  const restart = states[`switch.${m[1]}_pompa_attende_la_carica_dopo_la_ripartenza`]?.state === "on";
   return {
     below: num(`number.${m[1]}_pompa_blocco_sotto`),
     above: num(`number.${m[1]}_pompa_libera_sopra`),
     origin: ["unknown", "unavailable"].includes(origin) ? "" : origin,
     waitEntity: states[wait] ? wait : null,
     waitOn: states[wait]?.state !== "off",
+    ...(restart ? { restartWait: { bdx: num(`number.${m[1]}_pompa_dopo_la_ripartenza_libera_con_b_dx_da`), cdxMargin: num(`number.${m[1]}_pompa_dopo_la_ripartenza_c_dx_prima_del_set`) } } : {}),
   };
 }
 
 /** Riga di sola lettura delle preferenze quando il blocco del puffer lo fa un altro dispositivo. */
 export function externalPumpBlockText(b: ExternalPumpBlock): string {
+  if (b.restartWait) {
+    const t = b.restartWait.bdx === null ? "" : ` finché la sonda alta del puffer arriva a ${fmtTemp(b.restartWait.bdx)} °C`;
+    const c = b.restartWait.cdxMargin === null ? "" : ` (parte comunque ${fmtTemp(b.restartWait.cdxMargin)} °C prima del set puffer sulla sonda bassa)`;
+    return `La centralina ferma la pompa solo quando la caldaia riparte,${t}${c}, e mentre la caldaia scalda l'acqua calda. Il resto del tempo la pompa parte appena il termostato chiama.`;
+  }
   if (!b.waitOn) return "Attesa del puffer spenta sulla centralina: la pompa parte appena il termostato chiama (resta ferma solo durante il sanitario).";
   if (b.below === null) return "Il blocco del puffer lo fa un altro dispositivo.";
   const above = b.above === null ? "" : `, libera sopra ${fmtTemp(b.above)} °C`;

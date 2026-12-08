@@ -186,6 +186,7 @@ export class TermostatoSettingsDialog extends LitElement {
         const real = externalPumpBlock(this.hass.states, s.pump_block_entity);
         if (!real) return "Non gestito";
         const ext = real;
+        if (ext.restartWait) return "Dalla centralina: aspetta solo alla ripartenza della caldaia";
         if (!ext.waitOn) return "Dalla centralina: parte subito";
         return ext.below === null ? "Gestito da un altro dispositivo" : `Dalla centralina: sotto ${fmtTemp(ext.below)} °C`;
       }
@@ -224,7 +225,7 @@ export class TermostatoSettingsDialog extends LitElement {
         const real = externalPumpBlock(this.hass.states, this._s.pump_block_entity);
         const ext = real;
         return html`${ext
-            ? html`<div class="note">${externalPumpBlockText(ext)}${ext.origin && ext.waitOn ? html`<div class="orig">${ext.origin}</div>` : nothing}<div class="orig">Si cambia in Preferenze impianto › Pompa dei termosifoni.</div></div>`
+            ? html`<div class="note">${externalPumpBlockText(ext)}${ext.origin && ext.waitOn && !ext.restartWait ? html`<div class="orig">${ext.origin}</div>` : nothing}<div class="orig">Si cambia in Preferenze impianto › Pompa dei termosifoni.</div></div>`
             : html`<div class="note">Nessun blocco: la pompa dei radiatori segue il termostato.</div>`}
           ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}`;
       }

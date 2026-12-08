@@ -174,3 +174,17 @@ test("externalPumpBlock: l'interruttore dell'attesa del puffer della centralina"
   // non raggiungibile: non si sa, si mostra come acceso (le soglie restano visibili)
   assert.equal(externalPumpBlock({ ...CENTRALINA, [id]: { state: "unavailable" } }, "switch.locale_centralina_pompa_bloccata")!.waitOn, true);
 });
+
+test("externalPumpBlock: con l'attesa dopo la ripartenza la frase la spiega e le soglie del puffer non contano", () => {
+  const st = {
+    ...CENTRALINA,
+    "switch.locale_centralina_pompa_attende_il_puffer_caldo": { state: "off" },
+    "switch.locale_centralina_pompa_attende_la_carica_dopo_la_ripartenza": { state: "on" },
+    "number.locale_centralina_pompa_dopo_la_ripartenza_libera_con_b_dx_da": { state: "50" },
+    "number.locale_centralina_pompa_dopo_la_ripartenza_c_dx_prima_del_set": { state: "5" },
+  };
+  const b = externalPumpBlock(st, "switch.locale_centralina_pompa_bloccata")!;
+  assert.deepEqual(b.restartWait, { bdx: 50, cdxMargin: 5 });
+  assert.match(externalPumpBlockText(b), /solo quando la caldaia riparte, finché la sonda alta del puffer arriva a 50 °C/);
+  assert.doesNotMatch(externalPumpBlockText(b), /resta ferma solo durante il sanitario/);
+});
