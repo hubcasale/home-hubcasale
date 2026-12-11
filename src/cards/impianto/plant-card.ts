@@ -542,6 +542,9 @@ export class ImpiantoOverviewCard extends LitElement {
     const minTxt = o.minProbe === null ? "–" : `${fmt(o.minProbe, 1)} °C`;
     const tooCold = o.minima.waiting;
     const tag = tooCold ? "#f59e0b" : "#22c55e";
+    // se la sonda del consenso e' in un pozzetto di sinistra, il riquadro «Minima» prende il posto del suo richiamo:
+    // la riga parte dal riquadro e arriva al puntino del pozzetto
+    const leftDotY = o.minPocket === "b-sx" ? 400 : o.minPocket === "c-sx" ? 429 : null;
     return svg`
       <g transform="translate(190.3 100) scale(0.387)">
         <defs>
@@ -630,8 +633,12 @@ export class ImpiantoOverviewCard extends LitElement {
       </g>
       <text x="43" y="370" class="t1 b" font-size="14" text-anchor="middle">Impianto</text>
       <!-- consenso del riscaldamento: la sonda del consenso (consent_probe) deve superare la soglia perche' la pompa parta -->
+      ${leftDotY === null
+        ? nothing
+        : svg`<polyline points="150,472 232,472 275,${leftDotY}" class="lead" fill="none" stroke="#cbd5e1" />
+              <circle cx="275" cy=${leftDotY} r="6" class="probe" />`}
       <rect x="14" y="456" width="136" height="84" rx="14" class="card eta" />
-      <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">${o.minPocket ? `Minima (${o.minPocket})` : "Minima"}</text>
+      <text x="82" y="476" class="t2" font-size="13" text-anchor="middle">${o.minPocket ? `Minima (${o.minPocket})` : "Minima"}${this._trendMark(this._e.consent_probe)}</text>
       <text x="82" y="506" class="t1 b" font-size="24" text-anchor="middle">${minTxt}</text>
       <text x="82" y="529" class="b" font-size="13" text-anchor="middle" fill=${tag}>${o.minima.text}</text>
     `;
@@ -648,9 +655,8 @@ export class ImpiantoOverviewCard extends LitElement {
   /** Le sonde che hanno la freccia della tendenza: quelle del CLESS e il collettore solare. */
   private _trendIds(): string[] {
     const e = this._e;
-    return [e.boiler_top, e.boiler_bottom, e.puffer, e.puffer_left_b, e.puffer_left_c, e.coil_integ_out, e.coil_integ_in, e.puffer_energy, e.collector_temp].filter(
-      (id): id is string => !!id && this.hass?.states[id] !== undefined,
-    );
+    const ids = [e.boiler_top, e.boiler_bottom, e.puffer, e.puffer_left_b, e.puffer_left_c, e.coil_integ_out, e.coil_integ_in, e.consent_probe, e.puffer_energy, e.collector_temp];
+    return [...new Set(ids)].filter((id): id is string => !!id && this.hass?.states[id] !== undefined);
   }
 
   /** Carica gli ultimi minuti di storia delle sonde, per la tendenza. */
@@ -753,6 +759,8 @@ export class ImpiantoOverviewCard extends LitElement {
 
   private _clessProbeLeft(name: string, value: number | null, y: number, boxY: number, bendX: number, id?: string) {
     if (!id || this.hass?.states[id] === undefined) return nothing;
+    // la sonda del consenso ha gia' il riquadro «Minima», collegato allo stesso puntino: niente doppione
+    if (id === this._e.consent_probe) return nothing;
     return svg`
       <polyline points="150,${boxY} ${bendX},${boxY} 275,${y}" class="lead" fill="none" stroke="#cbd5e1" />
       <circle cx="275" cy=${y} r="6" class="probe" />
