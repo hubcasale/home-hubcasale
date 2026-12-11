@@ -23,10 +23,14 @@ const iso = (min) => new Date(now + min * 60000).toISOString();
 const SCHEDULE = { enabled: true, slots: [
   { days:[0,1,2,3,4], start:"06:30", end:"08:30", temp:21 }, { days:[0,1,2,3,4], start:"17:00", end:"22:00", temp:20.5 },
   { days:[5,6], start:"08:00", end:"23:00", temp:20.5 } ] };
+// minima=1: temperature minime accese (17 di giorno, 16 di notte); minima=scalda: la minima sta scaldando (casa a 16,4)
+const minima = params.get("minima");
 function mk(mode, i) {
-  const idle = mode === "spento";
-  const target = idle ? 5 : mode === "fuori_programma" ? 22.5 : mode === "timer" ? 21.5 : 20.5;
-  const settings = { antigelo:5, min_target:10, max_target:23, default_target:20.5, timer_max_hours:6, frost_keep_heat:true, away_setback:true, away_minutes:30, notify_enabled:true, notify_service:"notify.alexa_media", notify_targets:["media_player.cucina"], boiler_program_pause:true, boiler_program_switch:"switch.casale_cronotermostato_settimanale", boiler_climate:"climate.casale_acqua", boiler_stop_after_timer:true, };
+  const fScalda = minima === "scalda";
+  const idle = mode === "spento" && !fScalda;
+  const target = mode === "spento" ? (fScalda ? 18 : 5) : mode === "fuori_programma" ? 22.5 : mode === "timer" ? 21.5 : 20.5;
+  const settings = { antigelo:5, min_target:10, max_target:23, default_target:20.5, timer_max_hours:6, frost_keep_heat:true, away_setback:true, away_minutes:30, notify_enabled:true, notify_service:"notify.alexa_media", notify_targets:["media_player.cucina"], boiler_program_pause:true, boiler_program_switch:"switch.casale_cronotermostato_settimanale", boiler_climate:"climate.casale_acqua", boiler_stop_after_timer:true, pump_block_entity:"", room_sensor_control:true, room_hysteresis:0.5, room_confirm_minutes:5, floor_enabled: !!minima, floor_day:17, floor_night:16, floor_night_start:"22:00", floor_night_end:"05:00", floor_hysteresis:1 };
+  const floor = minima ? { temp:17, kind:"giorno", until:18, calling: fScalda } : null;
   const away = params.get("away") === "1";
   const info = { entry_id:"e"+i, title:"Termostato ambiente", mode, available:true, hvac_mode:"heat", hvac_action: idle ? "idle" : "heating", target, current:19.4, expected: mode==="programma"?20.5:null,
     sources:{ climate:"climate.termostato", temperature_sensor:"sensor.temperatura_casa", away_entity:"binary_sensor.nessuno_in_casa", guests_entity:null }, settings,
@@ -36,12 +40,14 @@ function mk(mode, i) {
     entities:{ modo:"sensor.termostato_modo", sta_scaldando:"binary_sensor.sta_scaldando" } };
   const states = {
     "climate.termostato": { entity_id:"climate.termostato", state:"heat", attributes:{ temperature:target, current_temperature:19.4, hvac_action:info.hvac_action } },
-    "sensor.termostato_modo": { entity_id:"sensor.termostato_modo", state:mode, attributes:{ programmazione_attiva: info.schedule.enabled, timer_fino:info.timer_until, temperatura_timer:info.timer_temp, prossima_azione: info.next_event?"riscaldamento":null, prossimo_evento: info.next_event?.time ?? null, prossima_temperatura: info.next_event?.temp ?? null, assenza_attiva: away } },
+    "sensor.termostato_modo": { entity_id:"sensor.termostato_modo", state:mode, attributes:{ programmazione_attiva: info.schedule.enabled, timer_fino:info.timer_until, temperatura_timer:info.timer_temp, prossima_azione: info.next_event?"riscaldamento":null, prossimo_evento: info.next_event?.time ?? null, prossima_temperatura: info.next_event?.temp ?? null, assenza_attiva: away,
+      regola_col_sensore: true, obiettivo: target, azione_termostato: idle ? "idle" : "heating",
+      minima: floor?.temp ?? null, minima_tipo: floor?.kind ?? null, minima_fino_a: floor?.until ?? null, minima_scalda: !!floor?.calling } },
     "media_player.soggiorno": { entity_id:"media_player.soggiorno", state:"idle", attributes:{ friendly_name:"Soggiorno" } },
     "media_player.cucina": { entity_id:"media_player.cucina", state:"idle", attributes:{ friendly_name:"Cucina" } },
     "binary_sensor.nessuno_in_casa": { entity_id:"binary_sensor.nessuno_in_casa", state:"off", attributes:{} },
     // stanze: scaldando sale di 0,6 °C/h da 20 minuti, spento scende di 0,3 °C/h
-    "sensor.temperatura_casa": { entity_id:"sensor.temperatura_casa", state:"19.4", attributes:{ unit_of_measurement:"°C" } },
+    "sensor.temperatura_casa": { entity_id:"sensor.temperatura_casa", state: fScalda ? "16.4" : "19.4", attributes:{ unit_of_measurement:"°C" } },
     "binary_sensor.sta_scaldando": { entity_id:"binary_sensor.sta_scaldando", state: idle ? "off" : "on", last_changed: new Date(Date.now() - 20 * 60000).toISOString(), attributes:{} } };
   const storia = Array.from({ length: 9 }, (_, k) => { const min = 40 - k * 5; const v = idle ? 19.4 + min * 0.005 : (min > 20 ? 19.2 - (min - 20) * 0.005 : 19.4 - min * 0.01); return { s: v.toFixed(2), lu: (Date.now() - min * 60000) / 1000 }; });
   return { states, callService: async () => {}, callWS: async (m) => {
@@ -54,5 +60,7 @@ const root = document.getElementById("root");
 const embedded = params.get("embedded") === "1";
 modes.forEach((m, i) => { const el = document.createElement("termostato-card"); el.setConfig({type:"custom:termostato-card", embedded}); el.hass = mk(m, i); root.appendChild(el); });
 const hp = params.get("help"); if (hp) setTimeout(()=>{ const d=document.querySelector('termostato-settings-dialog'); if (d) { d._help = hp; } }, 1200);
+// blocco=<id>: appena si aprono le preferenze, apre quel blocco (per le schermate)
+const bl = params.get("blocco"); if (bl) { const t = setInterval(()=>{ const d=document.querySelector('termostato-settings-dialog') ?? root.children[0]?.shadowRoot?.querySelector('termostato-settings-dialog'); if (d && d._s) { d._open = bl; clearInterval(t); } }, 200); }
 const op = params.get("open"); if (op) setTimeout(()=>root.children[0]._open(op), 600);
 </script></body></html>

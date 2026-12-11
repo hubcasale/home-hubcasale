@@ -5,7 +5,7 @@ import { gaugeSvg } from "../src/cards/termostato/gauge";
 import { HELP } from "../src/cards/termostato/help";
 import type { SlotData, TermoSettings } from "../src/cards/termostato/types";
 
-const S: TermoSettings = { antigelo: 5, min_target: 10, max_target: 23, default_target: 20.5, timer_max_hours: 6, frost_keep_heat: true, away_setback: true, away_minutes: 30, notify_enabled: true, notify_service: "", notify_targets: [], boiler_program_pause: false, boiler_program_switch: "", boiler_climate: "", boiler_stop_after_timer: true, pump_block_entity: "", room_sensor_control: false, room_hysteresis: 0.3, room_confirm_minutes: 5 };
+const S: TermoSettings = { antigelo: 5, min_target: 10, max_target: 23, default_target: 20.5, timer_max_hours: 6, frost_keep_heat: true, away_setback: true, away_minutes: 30, notify_enabled: true, notify_service: "", notify_targets: [], boiler_program_pause: false, boiler_program_switch: "", boiler_climate: "", boiler_stop_after_timer: true, pump_block_entity: "", room_sensor_control: false, room_hysteresis: 0.3, room_confirm_minutes: 5, floor_enabled: false, floor_day: 17, floor_night: 16, floor_night_start: "22:00", floor_night_end: "05:00", floor_hysteresis: 1 };
 
 test("fmtTemp e toNumber", () => {
   assert.equal(fmtTemp(20.5), "20,5");
@@ -219,4 +219,29 @@ test("roomRate: retta sugli ultimi 30 minuti, ripartendo dal cambio fra scalda e
   assert.equal(roomRate([], now, null), null);
   assert.equal(roomRate([{ t: min(5), v: 20 }], now, 20.1), null);
   assert.equal(roomRateText(null), "");
+});
+
+test("temperature minime: riga della modalità, scritta in alto e controlli (12/12/2026)", () => {
+  const now = Date.parse("2030-10-21T12:00:00");
+  const base = { target: 5, expected: null, timerUntil: null, timerTemp: null, next: null, awayApplied: false, antigelo: 5 };
+  const fl = { temp: 17, kind: "giorno" as const, until: 18, calling: false };
+  assert.match(modeLine("spento", { ...base, floor: fl }, now).text, /tiene almeno 17 °C \(minima di giorno\)/);
+  assert.match(modeLine("programma", { ...base, floor: fl }, now).text, /minima 17 °C/);
+  assert.doesNotMatch(modeLine("programma", { ...base, target: 20, floor: fl }, now).text, /minima/);      // in fascia: niente nota
+  assert.match(modeLine("programma", { ...base, floor: fl, next: { kind: "idle", time: now + 3600000, temp: null } }, now).text, /a riposo \(resta la minima\)/);
+  const hot = modeLine("spento", { ...base, floor: { ...fl, kind: "notte", temp: 16, until: 17, calling: true } }, now);
+  assert.equal(hot.tone, "accent");
+  assert.match(hot.text, /Minima di notte: la casa è sotto 16 °C, scalda fino a 17 °C/);
+  assert.match(modeLine("spento", { ...base, awayApplied: true, floor: { ...fl, calling: true } }, now).text, /Casa vuota/);
+  const lv = { available: true, waitPuffer: false, heating: false, mode: "spento", target: 5 };
+  assert.deepEqual(statusPill(lv, 5, fl), ["Minima 17 °C", "idle"]);
+  assert.deepEqual(statusPill(lv, 5), ["Termostato spento", "idle"]);
+  assert.deepEqual(statusPill({ ...lv, heating: true }, 5, { ...fl, calling: true }), ["Sta scaldando", "warn"]);
+  const on = { ...S, floor_enabled: true };
+  assert.deepEqual(validateSettings(on), []);
+  assert.match(validateSettings({ ...on, floor_night: 4 })[0], /antigelo/);
+  assert.match(validateSettings({ ...on, floor_day: 22.5 })[0], /obiettivo massimo/);
+  assert.match(validateSettings({ ...on, floor_night_start: "25:00" })[0], /22:00/);
+  assert.deepEqual(validateSettings({ ...S, floor_night: 4 }), []);                                      // spente: non si controlla
+  for (const k of ["block_floor", "floor_enabled", "floor_day", "floor_night", "floor_night_window", "floor_hysteresis"]) assert.ok(HELP[k]?.what, k);
 });

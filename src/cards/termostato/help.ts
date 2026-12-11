@@ -166,6 +166,41 @@ export const HELP: Record<string, HelpText> = {
     when: "Metti 0 per ripartire subito, come prima.",
     suggested: "5 minuti.",
   },
+  block_floor: {
+    title: "Temperature minime",
+    what: "Fuori dalle fasce del programma il termostato è a riposo e la casa si raffredda da sola. Con le minime accese, se il sensore delle stanze scende sotto la minima (di giorno o di notte) il riscaldamento parte e scalda fino a minima più isteresi, poi torna a riposo. Non cambia il programma: la scheda resta «spento» o «programma». Non vale a casa vuota (lì resta l'antigelo) né col timer.",
+    when: "In una casa con muri spessi, che si raffredda piano: tiene un limite in basso senza tenere acceso il riscaldamento tutto il giorno. Serve il sensore di temperatura nei collegamenti, con «Il riscaldamento segue questo sensore» acceso.",
+    suggested: "Giorno 17 °C, notte 16 °C, isteresi 1 °C.",
+  },
+  floor_enabled: {
+    title: "Non scendere sotto una minima",
+    what: "Accende le temperature minime: fuori fascia, la casa sotto la minima fa partire il riscaldamento fino a minima più isteresi.",
+    when: "Spegnilo in mezza stagione o in estate, se non vuoi che il riscaldamento parta da solo nelle notti fresche.",
+  },
+  floor_day: {
+    title: "Minima di giorno",
+    what: "Sotto questa temperatura del sensore delle stanze, fuori dalle fasce e fuori dalle ore di notte, il riscaldamento parte.",
+    when: "Mettila un po' sotto dove la casa arriva da sola nelle giornate fredde: così scatta di rado e solo quando serve davvero.",
+    suggested: "17 °C (16,5 °C se di giorno è accesa anche la stufa).",
+  },
+  floor_night: {
+    title: "Minima di notte",
+    what: "Come la minima di giorno, ma nelle ore di notte scelte qui sotto.",
+    when: "Di notte la casa può stare più fresca; una minima bassa evita che di mattina si parta da troppo lontano nelle notti di gelo.",
+    suggested: "16 °C.",
+  },
+  floor_night_window: {
+    title: "Ore di notte",
+    what: "Dall'ora di inizio all'ora di fine vale la minima di notte, nel resto della giornata quella di giorno. La notte può passare la mezzanotte (per esempio dalle 22:00 alle 05:00). Con inizio e fine uguali vale sempre la minima di giorno.",
+    when: "Falle finire quando parte la prima fascia del mattino.",
+    suggested: "Dalle 22:00 alle 05:00.",
+  },
+  floor_hysteresis: {
+    title: "Quando scatta, scalda fino a minima +",
+    what: "Quando la minima fa partire il riscaldamento, lo ferma solo quando la casa è salita di questi gradi sopra la minima. Prima di partire la casa deve restare sotto la minima per i minuti di conferma (Collegamenti); se è un grado sotto parte subito.",
+    when: "Con la caldaia a pellet un'accensione lunga rende di più di tanti ritocchi brevi: non scendere sotto 1 °C.",
+    suggested: "1 °C.",
+  },
   away_entity: {
     title: "Casa vuota",
     what: "Un'entità accesa quando nessuno è in casa (per esempio il sensore della caldaia «nessuno in casa»).",

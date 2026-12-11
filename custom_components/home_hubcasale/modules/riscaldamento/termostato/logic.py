@@ -67,6 +67,14 @@ class Settings:
     room_sensor_control: bool = False     # il riscaldamento segue il sensore di temperatura collegato, non la sonda del termostato
     room_hysteresis: float = 0.3          # col sensore collegato: riparte quando la stanza scende di tanto sotto l'obiettivo
     room_confirm_minutes: int = 5         # ... e solo se ci resta per tanti minuti (0 = subito): scarta i picchi del sensore
+    # temperature minime (12/12/2026): fuori dalle fasce, a termostato a riposo, il sensore collegato non scende sotto
+    # la minima di giorno o di notte; se ci scende si scalda fino a minima + isteresi (accensione lunga, non brevi ritocchi)
+    floor_enabled: bool = False
+    floor_day: float = 17.0
+    floor_night: float = 16.0
+    floor_night_start: str = "22:00"
+    floor_night_end: str = "05:00"
+    floor_hysteresis: float = 1.0
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "Settings":
@@ -110,12 +118,44 @@ class Settings:
             away_minutes=min(max(self.away_minutes, 0), 1440),
             room_hysteresis=min(max(round(self.room_hysteresis, 1), 0.1), 3.0),
             room_confirm_minutes=min(max(self.room_confirm_minutes, 0), 30),
+            floor_day=min(max(round_step(self.floor_day), anti), 25.0),
+            floor_night=min(max(round_step(self.floor_night), anti), 25.0),
+            floor_night_start=_hhmm_or(self.floor_night_start, "22:00"),
+            floor_night_end=_hhmm_or(self.floor_night_end, "05:00"),
+            floor_hysteresis=min(max(round(self.floor_hysteresis, 1), 0.3), 3.0),
         )
 
     def to_dict(self) -> dict[str, Any]:
         d = {f.name: getattr(self, f.name) for f in fields(self)}
         d["notify_targets"] = list(self.notify_targets)
         return d
+
+
+def _minutes(value: Any) -> int | None:
+    """"22:00" -> minuti dalla mezzanotte; None se non valido."""
+    parts = str(value).strip().split(":")
+    if len(parts) != 2 or not all(p.isdigit() for p in parts):
+        return None
+    h, m = int(parts[0]), int(parts[1])
+    return h * 60 + m if 0 <= h <= 23 and 0 <= m <= 59 else None
+
+
+def _hhmm_or(value: Any, default: str) -> str:
+    m = _minutes(value)
+    return default if m is None else f"{m // 60:02d}:{m % 60:02d}"
+
+
+def floor_at(s: Settings, when: datetime) -> tuple[float, str] | None:
+    """La temperatura minima che vale adesso e se è quella di «giorno» o di «notte»; None se le minime sono spente.
+
+    La notte va da `floor_night_start` a `floor_night_end` (anche a cavallo della mezzanotte); inizio uguale alla fine
+    = niente notte."""
+    if not s.floor_enabled:
+        return None
+    start, end, now = _minutes(s.floor_night_start), _minutes(s.floor_night_end), when.hour * 60 + when.minute
+    night = start is not None and end is not None and start != end and (
+        start <= now < end if start < end else now >= start or now < end)
+    return (s.floor_night, "notte") if night else (s.floor_day, "giorno")
 
 
 def clamp_target(value: float, s: Settings) -> float:

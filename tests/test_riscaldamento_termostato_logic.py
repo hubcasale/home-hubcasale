@@ -194,3 +194,26 @@ def test_room_call_before_target_reached_has_no_hysteresis() -> None:
     assert rc(False, 16.4, 19.0, 1.5, None, t0, 300, reached=True) == (True, None)
     # non si parte nei primi minuti dopo l'avvio, nemmeno con obiettivo non raggiunto
     assert rc(False, 17.0, 19.0, 1.5, None, t0, 300, allow_start=False, reached=False) == (False, None)
+
+
+def test_floor_settings_and_night_window() -> None:
+    """Temperature minime (12/12/2026): spente di serie, notte anche a cavallo della mezzanotte, valori corretti."""
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import floor_at
+
+    assert Settings().floor_enabled is False and floor_at(Settings(), datetime(2030, 1, 1, 3, 0)) is None
+    s = Settings.from_dict({"floor_enabled": True, "floor_day": 17, "floor_night": 16, "floor_night_start": "22:00", "floor_night_end": "05:00"})
+    assert floor_at(s, datetime(2030, 1, 1, 21, 59)) == (17.0, "giorno")
+    assert floor_at(s, datetime(2030, 1, 1, 22, 0)) == (16.0, "notte")
+    assert floor_at(s, datetime(2030, 1, 1, 2, 0)) == (16.0, "notte")
+    assert floor_at(s, datetime(2030, 1, 1, 5, 0)) == (17.0, "giorno")
+    # notte nello stesso giorno, e inizio uguale alla fine = niente notte
+    s2 = Settings.from_dict({"floor_enabled": True, "floor_night_start": "01:00", "floor_night_end": "06:00"})
+    assert floor_at(s2, datetime(2030, 1, 1, 0, 30))[1] == "giorno" and floor_at(s2, datetime(2030, 1, 1, 1, 0))[1] == "notte"
+    s3 = Settings.from_dict({"floor_enabled": True, "floor_night_start": "23:00", "floor_night_end": "23:00"})
+    assert floor_at(s3, datetime(2030, 1, 1, 23, 30))[1] == "giorno"
+    # valori fuori misura: sul passo di 0,5, mai sotto l'antigelo né sopra 25; orari non validi tornano ai predefiniti
+    bad = Settings.from_dict({"antigelo": 7, "floor_day": 3, "floor_night": 40, "floor_night_start": "25:00", "floor_night_end": "x",
+                              "floor_hysteresis": 9})
+    assert (bad.floor_day, bad.floor_night, bad.floor_night_start, bad.floor_night_end, bad.floor_hysteresis) == (7.0, 25.0, "22:00", "05:00", 3.0)
+    assert Settings.from_dict({"floor_day": 16.8, "floor_night_start": "6:5"}).floor_day == 17.0
+    assert Settings.from_dict({"floor_night_start": "6:05"}).floor_night_start == "06:05"

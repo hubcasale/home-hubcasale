@@ -1,5 +1,5 @@
 // Logica pura della scheda del termostato: nessuna dipendenza da Lit o da Home Assistant, si prova con node:test.
-import type { ScheduleData, SlotData, TermoMode, TermoSettings } from "./types";
+import type { FloorInfo, ScheduleData, SlotData, TermoMode, TermoSettings } from "./types";
 
 export const MODE_LABEL: Record<TermoMode, string> = {
   programma: "Programma",
@@ -104,16 +104,23 @@ export interface ModeLine {
 
 export function modeLine(
   mode: TermoMode,
-  info: { target: number | null; expected: number | null; timerUntil: number | null; timerTemp: number | null; next: { kind: "set" | "idle"; time: number; temp: number | null } | null; awayApplied: boolean; antigelo: number },
+  info: { target: number | null; expected: number | null; timerUntil: number | null; timerTemp: number | null; next: { kind: "set" | "idle"; time: number; temp: number | null } | null; awayApplied: boolean; antigelo: number; floor?: FloorInfo | null },
   now: number,
 ): ModeLine {
+  const floor = info.floor ?? null;
   const nextText = info.next
     ? info.next.kind === "set"
       ? `${whenText(info.next.time, now)} a ${fmtTemp(info.next.temp)} °C`
-      : `${whenText(info.next.time, now)} antigelo ${fmtTemp(info.antigelo)} °C`
+      : floor
+        ? `${whenText(info.next.time, now)} a riposo (resta la minima)`
+        : `${whenText(info.next.time, now)} antigelo ${fmtTemp(info.antigelo)} °C`
     : "";
   if (info.awayApplied && mode !== "timer")
     return { icon: "mdi:home-off", text: `Casa vuota: antigelo ${fmtTemp(info.antigelo)} °C. Puoi comunque scaldare a mano.`, tone: "accent" };
+  if (floor?.calling && mode !== "timer")
+    return { icon: "mdi:thermometer-chevron-up", text: `Minima di ${floor.kind}: la casa è sotto ${fmtTemp(floor.temp)} °C, scalda fino a ${fmtTemp(floor.until)} °C`, tone: "accent" };
+  const resting = info.target === null || info.target <= info.antigelo + 0.01;
+  const floorNote = floor && resting ? ` · minima ${fmtTemp(floor.temp)} °C` : "";
   switch (mode) {
     case "timer":
       return {
@@ -122,13 +129,15 @@ export function modeLine(
         tone: "accent",
       };
     case "programma":
-      return { icon: "mdi:calendar-check", text: nextText ? `Prossimo cambio: ${nextText}` : "Programma attivo, senza altri cambi nella settimana", tone: "success" };
+      return { icon: "mdi:calendar-check", text: `${nextText ? `Prossimo cambio: ${nextText}` : "Programma attivo, senza altri cambi nella settimana"}${floorNote}`, tone: "success" };
     case "fuori_programma":
       return { icon: "mdi:hand-back-right", text: `Cambiato a mano${nextText ? `: il programma riprende ${nextText}` : ""}`, tone: "warning" };
     case "manuale":
       return { icon: "mdi:hand-back-right-outline", text: `Manuale: mantiene ${fmtTemp(info.target)} °C finché non lo cambi`, tone: "neutral" };
     default:
-      return { icon: "mdi:snowflake-thermometer", text: `Spento: resta l'antigelo a ${fmtTemp(info.antigelo)} °C`, tone: "neutral" };
+      return floor
+        ? { icon: "mdi:thermometer-low", text: `Spento: tiene almeno ${fmtTemp(floor.temp)} °C (minima di ${floor.kind})`, tone: "neutral" }
+        : { icon: "mdi:snowflake-thermometer", text: `Spento: resta l'antigelo a ${fmtTemp(info.antigelo)} °C`, tone: "neutral" };
   }
 }
 
@@ -250,6 +259,11 @@ export function validateSettings(s: TermoSettings): string[] {
   if (s.boiler_program_pause && !/^switch\.[a-z0-9_]+$/.test(s.boiler_program_switch.trim())) errs.push("Per sospendere il programma della caldaia indica il suo interruttore (switch.nome).");
   if (s.pump_block_entity.trim() !== "" && !/^(switch|binary_sensor|input_boolean)\.[a-z0-9_]+$/.test(s.pump_block_entity.trim())) errs.push("Il blocco della pompa va scritto come switch.nome (o binary_sensor.nome).");
   if (s.boiler_climate.trim() !== "" && !/^climate\.[a-z0-9_]+$/.test(s.boiler_climate.trim())) errs.push("La caldaia da accendere va scritta come climate.nome.");
+  if (s.floor_enabled) {
+    if (s.floor_day < s.antigelo || s.floor_night < s.antigelo) errs.push("Le temperature minime non possono stare sotto l'antigelo.");
+    if (s.floor_day + s.floor_hysteresis > s.max_target || s.floor_night + s.floor_hysteresis > s.max_target) errs.push("Minima più isteresi deve restare sotto l'obiettivo massimo.");
+    if (parseHm(s.floor_night_start) === null || parseHm(s.floor_night_end) === null) errs.push("Gli orari della notte vanno scritti come 22:00.");
+  }
   return errs;
 }
 
@@ -315,11 +329,13 @@ export function externalPumpBlockText(b: ExternalPumpBlock): string {
 export function statusPill(
   lv: { available: boolean; waitPuffer: boolean; heating: boolean; mode: string; target: number | null },
   antigelo: number,
+  floor: FloorInfo | null = null,
 ): [string, "bad" | "warn" | "idle" | "ok"] {
   if (!lv.available) return ["Non disponibile", "bad"];
   if (lv.waitPuffer) return ["Attende il puffer", "warn"];
   if (lv.heating) return ["Sta scaldando", "warn"];
-  if (lv.mode === "spento" || lv.target === null || lv.target <= antigelo + 0.01) return ["Termostato spento", "idle"];
+  if (lv.mode === "spento" || lv.target === null || lv.target <= antigelo + 0.01)
+    return floor ? [`Minima ${fmtTemp(floor.temp)} °C`, "idle"] : ["Termostato spento", "idle"];
   return ["A temperatura", "ok"];
 }
 

@@ -5,8 +5,9 @@ import { clampStep, externalPumpBlock, externalPumpBlockText, fmtTemp, validateS
 import { HELP } from "./help";
 import type { HomeAssistant, TermoInfo, TermoSettings } from "./types";
 
-type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes";
-type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control";
+type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes" | "floor_day" | "floor_night" | "floor_hysteresis";
+type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled";
+type TimeKey = "floor_night_start" | "floor_night_end";
 type BoilerKey = "boiler_program_switch" | "boiler_climate" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
 
@@ -21,6 +22,9 @@ const NUMS: Record<NumKey, NumField> = {
   away_minutes: { key: "away_minutes", label: "Minuti di casa vuota prima di abbassare", unit: "min", min: 0, max: 1440, step: 5 },
   room_hysteresis: { key: "room_hysteresis", label: "Riparte quando la stanza scende di", unit: "°C", min: 0.1, max: 3, step: 0.1 },
   room_confirm_minutes: { key: "room_confirm_minutes", label: "Conferma prima di ripartire", unit: "min", min: 0, max: 30, step: 1 },
+  floor_day: { key: "floor_day", label: "Minima di giorno", unit: "°C", min: 5, max: 25, step: 0.5 },
+  floor_night: { key: "floor_night", label: "Minima di notte", unit: "°C", min: 5, max: 25, step: 0.5 },
+  floor_hysteresis: { key: "floor_hysteresis", label: "Quando scatta, scalda fino a minima +", unit: "°C", min: 0.3, max: 3, step: 0.1 },
 };
 
 interface Block {
@@ -32,6 +36,7 @@ interface Block {
 
 const BLOCKS: Block[] = [
   { id: "temperature", icon: "mdi:thermometer", title: "Temperature", helpId: "block_temperature" },
+  { id: "floor", icon: "mdi:thermometer-low", title: "Temperature minime", helpId: "block_floor" },
   { id: "timer", icon: "mdi:timer-outline", title: "Timer", helpId: "block_timer" },
   { id: "away", icon: "mdi:home-off", title: "Casa vuota", helpId: "block_away" },
   { id: "notify", icon: "mdi:bullhorn-outline", title: "Annunci vocali", helpId: "block_notify" },
@@ -150,6 +155,14 @@ export class TermostatoSettingsDialog extends LitElement {
       </div>`;
   }
 
+  private _timeRow(key: TimeKey, label: string) {
+    return html`
+      <div class="row">
+        <div class="t"><span class="lab">${label}</span>${this._helpBtn("floor_night_window")}</div>
+        <input class="tm" type="time" .value=${this._s[key]} aria-label=${label} @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value; if (v) this._set(key, v); }} />
+      </div>`;
+  }
+
   /** Interruttore della centralina: vale subito, non aspetta «Salva» (non è un'impostazione di questa integrazione). */
   private _entityRow(key: SrcKey, label: string, domains: string[], required: boolean) {
     const options = Object.keys(this.hass.states).filter((id) => domains.includes(id.split(".")[0]));
@@ -178,6 +191,7 @@ export class TermostatoSettingsDialog extends LitElement {
     const s = this._s;
     switch (id) {
       case "temperature": return `Antigelo ${fmtTemp(s.antigelo)} °C · da ${fmtTemp(s.min_target)} a ${fmtTemp(s.max_target)} °C`;
+      case "floor": return s.floor_enabled ? `Giorno ${fmtTemp(s.floor_day)} °C · notte ${fmtTemp(s.floor_night)} °C (${s.floor_night_start}–${s.floor_night_end})` : "Spente: fuori fascia resta l'antigelo";
       case "timer": return `Al massimo ${s.timer_max_hours} h`;
       case "away": return s.away_setback ? `Abbassa dopo ${s.away_minutes} min` : "Disattivato";
       case "notify": return !s.notify_enabled || !s.notify_service ? "Nessun annuncio" : s.notify_targets.length ? `${s.notify_targets.length} altoparlanti` : s.notify_service;
@@ -198,6 +212,14 @@ export class TermostatoSettingsDialog extends LitElement {
     switch (id) {
       case "temperature":
         return html`${this._numRow("antigelo")}${this._numRow("min_target")}${this._numRow("max_target")}${this._numRow("default_target")}${this._boolRow("frost_keep_heat", "Fuori programma resta acceso all'antigelo")}`;
+      case "floor": {
+        const ready = !!this._src.temperature_sensor && this._s.room_sensor_control;
+        return html`${this._boolRow("floor_enabled", "Non scendere sotto una minima")}${this._s.floor_enabled
+          ? html`${this._numRow("floor_day")}${this._numRow("floor_night")}${this._timeRow("floor_night_start", "La notte comincia alle")}${this._timeRow("floor_night_end", "La notte finisce alle")}${this._numRow("floor_hysteresis")}
+            <div class="note">Se la casa scende sotto ${fmtTemp(this._s.floor_day)} °C di giorno o ${fmtTemp(this._s.floor_night)} °C di notte, scalda fino a ${fmtTemp(this._s.floor_day + this._s.floor_hysteresis)} °C di giorno o ${fmtTemp(this._s.floor_night + this._s.floor_hysteresis)} °C di notte, poi torna a riposo. Vale solo fuori dalle fasce, mai a casa vuota né col timer.</div>
+            ${ready ? nothing : html`<div class="warn">Serve il sensore di temperatura nei collegamenti, con «Il riscaldamento segue questo sensore» acceso.</div>`}`
+          : nothing}`;
+      }
       case "timer":
         return html`${this._numRow("timer_max_hours")}`;
       case "away":
@@ -312,6 +334,7 @@ export class TermostatoSettingsDialog extends LitElement {
       .txt { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; font-size: 0.95rem; }
       .num { display: flex; align-items: center; gap: 4px; flex: none; }
       .num input { width: 66px; min-height: 44px; box-sizing: border-box; text-align: center; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; font-size: 1rem; }
+      .tm { min-height: 44px; box-sizing: border-box; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: inherit; font-size: 1rem; }
       .unit { width: 28px; font-size: 0.8rem; color: var(--secondary-text-color, #727272); }
       .st { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--divider-color, #ccc); background: var(--secondary-background-color, #f4f4f4); color: inherit; font-size: 1.3rem; cursor: pointer; }
       .sw { flex: none; width: 52px; height: 30px; border-radius: 15px; border: 0; background: var(--disabled-color, #bdbdbd); position: relative; cursor: pointer; transition: background 0.2s; }

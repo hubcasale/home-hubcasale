@@ -19,8 +19,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN, ROOM_STARTUP_GRACE_SECONDS, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
 from .logic import (
-    HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, drive_setpoint, format_minutes,
-    format_temp, is_idle, pump_wait, room_call_confirmed, timer_target, valid_temp,
+    HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, drive_setpoint, floor_at,
+    format_minutes, format_temp, is_idle, pump_wait, room_call_confirmed, timer_target, valid_temp,
 )
 from .schedule import Schedule
 
@@ -72,6 +72,9 @@ class TermoController:
         self._reached = True                            # la stanza ha raggiunto l'obiettivo voluto (da allora vale l'isteresi)
         self._grace_until: datetime | None = None       # fino a quando, dopo l'avvio, non parte una nuova richiesta
         self._sent: list[tuple[datetime, float]] = []
+        # temperature minime: a riposo, la stanza sotto la minima fa scaldare fino a minima + isteresi
+        self.floor_calling = False
+        self._floor_below_since: datetime | None = None
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list = []
         self.sources = sources_of(entry.data)
@@ -117,6 +120,7 @@ class TermoController:
         self.calling = saved.get("room_calling") is True
         self._reached = saved.get("room_reached") is not False
         self._desired_seen = self.desired
+        self.floor_calling = saved.get("floor_calling") is True and self.desired is None
         self._grace_until = now + timedelta(seconds=ROOM_STARTUP_GRACE_SECONDS)
         last_sent = valid_temp(saved.get("room_last_sent"))
         if last_sent is not None:
@@ -152,6 +156,7 @@ class TermoController:
                 "room_calling": self.calling,
                 "room_reached": self._reached,
                 "room_last_sent": self._sent[-1][1] if self._sent else None,
+                "floor_calling": self.floor_calling,
             }
         )
 
@@ -218,7 +223,18 @@ class TermoController:
             target = self.desired
             if room is not None:
                 action = "heating" if self.calling else "idle"
+        elif self.room_control and self.desired is None and self.floor_calling and mode in HVAC_ACTIVE:
+            # la minima sta scaldando: l'obiettivo è dove si ferma (minima + isteresi), non quello scritto sul termostato
+            fl = self.floor_now(dt_util.now())
+            if fl is not None:
+                target, action = round(fl[0] + self.settings.floor_hysteresis, 1), "heating"
         return mode, target, current, action
+
+    def floor_now(self, now: datetime) -> tuple[float, str] | None:
+        """La minima che vale adesso, se può agire: preferenza accesa, regolazione col sensore, casa non vuota, nessun timer."""
+        if not self.room_control or self.away_applied or self.timer_until is not None:
+            return None
+        return floor_at(self.settings, now)
 
     @property
     def available(self) -> bool:
@@ -315,12 +331,19 @@ class TermoController:
         if self.desired is None:
             self._desired_seen, self._below_since = None, None
         if not self.room_control:
+            if self.floor_calling:
+                # regolazione spenta mentre la minima scaldava: il termostato torna a riposo
+                self.floor_calling, self._floor_below_since = False, None
+                self._call_many(self._idle_calls(mode))
+                self._save_soon()
             if self.desired is not None:
                 # regolazione appena spenta: al termostato torna l'obiettivo voluto e regola con la sua sonda
                 desired, self.desired, self.calling = self.desired, None, False
                 if mode in HVAC_ACTIVE and setpoint is not None and abs(setpoint - desired) > 0.01:
                     self._call_many([("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": desired})])
                 self._save_soon()
+            return
+        if self.desired is None and self._run_floor(now, mode, setpoint, internal):
             return
         if mode not in HVAC_ACTIVE or setpoint is None:
             return
@@ -346,6 +369,55 @@ class TermoController:
             self._call_many([("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": want})])
         if want is not None or before != self.calling:
             self._save_soon()
+
+    def _run_floor(self, now: datetime, mode: str | None, setpoint: float | None, internal: float | None) -> bool:
+        """Temperature minime, col termostato a riposo: se la stanza scende sotto la minima (e ci resta per la conferma)
+        scalda fino a minima + isteresi, poi torna a riposo. Ritorna True se ha gestito lei il giro (anche solo stando
+        ferma); False se non c'entra (minime spente o non applicabili, oppure il termostato cambiato a mano)."""
+        s = self.settings
+        fl = self.floor_now(now)
+        room = self._room()
+        if fl is None or room is None or internal is None or mode is None:
+            self._floor_below_since = None
+            if self.floor_calling:
+                self.floor_calling = False
+                self._call_many(self._idle_calls(mode))
+                self._remember("antigelo", "minima finita", now, s.antigelo)
+            return False
+        active = mode in HVAC_ACTIVE
+        idle = not active or setpoint is None or setpoint <= s.antigelo + 0.01
+        if not idle and not self._is_ours(setpoint, now) and not self._own_change(now):
+            # obiettivo messo a mano sul termostato: lo prende la regolazione normale
+            if self.floor_calling:
+                self.floor_calling, self._floor_below_since = False, None
+                self._save_soon()
+            return False
+        if self._sent and (now - self._sent[-1][0]).total_seconds() < OWN_CHANGE_SECONDS and setpoint is not None \
+                and abs(self._sent[-1][1] - setpoint) > 0.01:
+            return True                 # l'ultimo comando non è ancora arrivato al termostato
+        floor, kind = fl
+        before = self.floor_calling
+        in_grace = self._grace_until is not None and now < self._grace_until
+        self.floor_calling, self._floor_below_since = room_call_confirmed(
+            self.floor_calling, room, floor + s.floor_hysteresis, s.floor_hysteresis, self._floor_below_since, now,
+            s.room_confirm_minutes * 60.0, allow_start=not in_grace, reached=True)
+        calls: list[tuple[str, str, dict[str, Any]]] = []
+        if self.floor_calling:
+            if not active:
+                calls.append(("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": "heat"}))
+            want = drive_setpoint(True, internal, setpoint if active else None, s)
+            if want is not None and (not active or setpoint is None or abs(want - setpoint) > 0.01):
+                calls.append(("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": want}))
+        elif not idle or (before and not s.frost_keep_heat and active):
+            calls = self._idle_calls(mode)
+        if calls:
+            self._call_many(calls)
+        if before != self.floor_calling:
+            if self.floor_calling:
+                self._remember("riscaldamento", f"minima di {kind}", now, round(floor + s.floor_hysteresis, 1))
+            else:
+                self._remember("antigelo", f"minima di {kind} raggiunta", now, s.antigelo)
+        return True
 
     # ------------------------------------------------------------------ programma settimanale della caldaia
     def _run_boiler_program(self, now: datetime) -> None:
@@ -488,6 +560,7 @@ class TermoController:
         self.hass.async_create_task(_run())
 
     def _apply_heat(self, temp: float, reason: str, now: datetime) -> None:
+        self.floor_calling, self._floor_below_since = False, None
         mode, setpoint, internal, _act = self._device()
         calls: list[tuple[str, str, dict[str, Any]]] = []
         if mode not in ("heat",):
@@ -504,19 +577,24 @@ class TermoController:
             self._call_many(calls)
         self._remember("riscaldamento", reason, now, temp)
 
-    def _apply_idle(self, reason: str, now: datetime) -> None:
+    def _idle_calls(self, mode: str | None) -> list[tuple[str, str, dict[str, Any]]]:
+        """I comandi che mettono il termostato a riposo: all'antigelo, oppure spento (preferenza «resta acceso»)."""
         s = self.settings
-        mode, _target, _cur, _act = self._climate()
-        self.desired, self.calling = None, False
         calls: list[tuple[str, str, dict[str, Any]]] = []
         if s.frost_keep_heat:
             if mode != "heat":
                 calls.append(("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": "heat"}))
-            calls.append(("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": s.antigelo}))
         else:
             calls.append(("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": "off"}))
-            calls.append(("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": s.antigelo}))
-        self._call_many(calls)
+        calls.append(("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": s.antigelo}))
+        return calls
+
+    def _apply_idle(self, reason: str, now: datetime) -> None:
+        s = self.settings
+        mode, _target, _cur, _act = self._device()
+        self.desired, self.calling = None, False
+        self.floor_calling, self._floor_below_since = False, None
+        self._call_many(self._idle_calls(mode))
         self._remember("antigelo", reason, now, s.antigelo)
 
     def _apply_expected(self, expected: float | None, reason: str, now: datetime) -> None:
@@ -562,7 +640,7 @@ class TermoController:
         elif mode == MODE_MANUAL:
             self.schedule = Schedule(False, self.schedule.slots)
             current_mode, target, _, _ = self._climate()
-            if is_idle(current_mode, target, self.settings):
+            if self.floor_calling or is_idle(current_mode, target, self.settings):
                 self._apply_heat(self.settings.default_target, "manuale", now)
             if self.away_applied:
                 self._start_override(now)
@@ -655,6 +733,8 @@ class TermoController:
     def mode(self) -> str:
         now = dt_util.now()
         hvac, target, _cur, _act = self._climate()
+        if self.floor_calling and self.desired is None:
+            target = self.settings.antigelo      # la minima che scalda non è un cambio a mano: il termostato resta «a riposo»
         recent = False
         if self.last_action:
             at = _parse_dt(self.last_action.get("quando"))
@@ -670,6 +750,15 @@ class TermoController:
         if self.timer_until is not None:
             return ("idle", self.timer_until, None)
         return self.schedule.next_event(now) if self.schedule.enabled else None
+
+    def floor_info(self) -> dict[str, Any] | None:
+        """La minima di adesso per la scheda: temperatura, «giorno»/«notte», fin dove scalda e se sta scaldando.
+        None se le minime sono spente o non possono agire (senza regolazione col sensore, casa vuota, timer)."""
+        fl = self.floor_now(dt_util.now())
+        if fl is None:
+            return None
+        return {"temp": fl[0], "kind": fl[1], "until": round(fl[0] + self.settings.floor_hysteresis, 1),
+                "calling": self.floor_calling and self.desired is None}
 
     def info(self) -> dict[str, Any]:
         hvac, target, current, action = self._climate()
@@ -699,5 +788,6 @@ class TermoController:
             "boiler_program_paused": self.boiler_paused is not None,
             "puffer": {"waiting": self.gate_waiting},
             "room_control": {"active": self.room_control, "calling": self.calling, "setpoint": self._device()[1]},
+            "floor": self.floor_info(),
             "last_action": self.last_action,
         }

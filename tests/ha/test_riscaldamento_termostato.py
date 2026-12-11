@@ -851,3 +851,101 @@ async def test_room_sensor_target_not_reached_starts_despite_large_hysteresis(ha
     ctl.set_target(19.4)
     await hass.async_block_till_done()
     assert ctl.calling
+
+
+# ---------------------------------------------------------------------- temperature minime (12/12/2026)
+FLOOR = {"room_sensor_control": True, "floor_enabled": True, "floor_day": 17.0, "floor_night": 16.0,
+         "floor_night_start": "22:00", "floor_night_end": "05:00", "floor_hysteresis": 1.0}
+
+
+async def test_floor_heats_up_to_floor_plus_hysteresis_and_stays_idle(hass: HomeAssistant, freezer) -> None:
+    """A riposo la stanza sotto la minima di giorno fa scaldare fino a minima + isteresi; il termostato resta «spento»."""
+    hass.states.async_set(ROOM, "18.0")
+    entry, ctl, calls = await _setup(hass, FLOOR, {"temperature_sensor": ROOM}, start=5.0)
+    modo = _entity(hass, entry, "sensor", "modo")
+    t0 = datetime(2030, 10, 21, 5, 0, tzinfo=ROME)
+    assert calls == [] and not ctl.floor_calling and ctl.mode == "spento"
+    assert hass.states.get(modo).attributes["minima"] == 17.0 and hass.states.get(modo).attributes["minima_tipo"] == "giorno"
+    await _tick(hass, freezer, t0 + timedelta(minutes=5))
+    await _room(hass, 16.9)                                                           # sotto la minima: aspetta la conferma
+    assert not ctl.floor_calling and calls == []
+    await _tick(hass, freezer, t0 + timedelta(minutes=11))
+    assert ctl.floor_calling and _setpoint(hass) == 22.0 and ctl.mode == "spento"     # 19,0 + 3
+    st = hass.states.get(modo)
+    assert st.attributes["minima_scalda"] is True and st.attributes["obiettivo"] == 18.0 and st.attributes["azione_termostato"] == "heating"
+    assert ctl.info()["floor"] == {"temp": 17.0, "kind": "giorno", "until": 18.0, "calling": True}
+    # resta acceso anche dopo il tempo dei «nostri» comandi: l'obiettivo scritto non è preso per un cambio a mano
+    await _tick(hass, freezer, t0 + timedelta(minutes=13))
+    await _room(hass, 17.9)
+    assert ctl.floor_calling and ctl.desired is None
+    await _room(hass, 18.0)                                                           # minima + isteresi: si ferma
+    assert not ctl.floor_calling and _setpoint(hass) == 5.0 and ctl.mode == "spento"
+    assert ctl.last_action["motivo"] == "minima di giorno raggiunta"
+    # di notte vale 16: 16,5 non fa partire niente
+    n = len(calls)
+    await _tick(hass, freezer, datetime(2030, 10, 21, 22, 30, tzinfo=ROME))
+    await _room(hass, 16.5)
+    await _tick(hass, freezer, datetime(2030, 10, 21, 22, 45, tzinfo=ROME))
+    assert not ctl.floor_calling and len(calls) == n and hass.states.get(modo).attributes["minima"] == 16.0
+
+
+async def test_floor_gives_way_to_program_manual_and_away(hass: HomeAssistant, freezer) -> None:
+    hass.states.async_set(ROOM, "16.0")
+    hass.states.async_set(AWAY, "off")
+    entry, ctl, calls = await _setup(hass, FLOOR, {"temperature_sensor": ROOM, "away_entity": AWAY}, start=5.0)
+    t0 = datetime(2030, 10, 21, 5, 0, tzinfo=ROME)
+    await _tick(hass, freezer, t0 + timedelta(minutes=4))                             # fuori dall'attesa dopo l'avvio, 1 °C sotto: subito
+    assert ctl.floor_calling and _setpoint(hass) == 22.0
+    # una fascia del programma prende il posto della minima
+    ctl.set_schedule(Schedule.from_dict({"enabled": True, "slots": [{"days": [0], "start": "06:00", "end": "07:00", "temp": 20.0}]}))
+    await hass.async_block_till_done()
+    assert ctl.floor_calling and ctl.mode == "programma"                              # fuori fascia: la minima continua
+    await _tick(hass, freezer, datetime(2030, 10, 21, 6, 0, 30, tzinfo=ROME))
+    assert ctl.desired == 20.0 and not ctl.floor_calling and ctl.calling
+    await _tick(hass, freezer, datetime(2030, 10, 21, 7, 0, 30, tzinfo=ROME))         # fine fascia, stanza ancora a 16 (1 °C sotto): subito
+    assert ctl.desired is None and ctl.floor_calling and _setpoint(hass) == 22.0 and ctl.mode == "programma"
+    # un obiettivo messo a mano sul termostato diventa quello voluto: la minima si fa da parte
+    await _tick(hass, freezer, datetime(2030, 10, 21, 7, 5, tzinfo=ROME))
+    _set_climate(hass, "heat", 21.0, 19.0)
+    await hass.async_block_till_done()
+    assert ctl.desired == 21.0 and not ctl.floor_calling and ctl.mode == "fuori_programma"
+    # casa vuota: niente minima, si va all'antigelo
+    hass.states.async_set(AWAY, "on")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 7, 40, tzinfo=ROME))
+    assert ctl.away_applied and not ctl.floor_calling and _setpoint(hass) == 5.0 and ctl.info()["floor"] is None
+    await _tick(hass, freezer, datetime(2030, 10, 21, 7, 50, tzinfo=ROME))
+    assert not ctl.floor_calling and _setpoint(hass) == 5.0
+
+
+async def test_floor_with_thermostat_switched_off_at_rest(hass: HomeAssistant, freezer) -> None:
+    """Con «fuori programma resta acceso all'antigelo» spento il termostato a riposo è spento: la minima lo accende e poi lo rispegne."""
+    hass.states.async_set(ROOM, "18.0")
+    entry, ctl, calls = await _setup(hass, {**FLOOR, "frost_keep_heat": False}, {"temperature_sensor": ROOM}, start=5.0, mode="off")
+    t0 = datetime(2030, 10, 21, 5, 0, tzinfo=ROME)
+    await _tick(hass, freezer, t0 + timedelta(minutes=4))
+    await _room(hass, 15.5)                                                           # 1,5 sotto la minima: subito
+    assert ctl.floor_calling and hass.states.get(CLIMATE).state == "heat" and _setpoint(hass) == 22.0
+    await _room(hass, 18.2)
+    assert not ctl.floor_calling and hass.states.get(CLIMATE).state == "off" and _setpoint(hass) == 5.0
+    # minime spente dalle preferenze mentre scalda: torna a riposo
+    await _room(hass, 15.5)
+    assert ctl.floor_calling
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import Settings
+
+    ctl.update_settings(Settings.from_dict({**FLOOR, "frost_keep_heat": False, "floor_enabled": False}))
+    await hass.async_block_till_done()
+    assert not ctl.floor_calling and hass.states.get(CLIMATE).state == "off" and _setpoint(hass) == 5.0
+
+
+async def test_floor_survives_restart_without_looking_like_a_manual_change(hass: HomeAssistant, freezer) -> None:
+    hass.states.async_set(ROOM, "15.8")
+    entry, ctl, calls = await _setup(hass, FLOOR, {"temperature_sensor": ROOM}, start=5.0)
+    await _tick(hass, freezer, datetime(2030, 10, 21, 5, 4, tzinfo=ROME))
+    assert ctl.floor_calling and _setpoint(hass) == 22.0
+    await hass.config_entries.async_unload(entry.hub_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.hub_id)
+    await hass.async_block_till_done()
+    ctl = controllers(hass)[entry.entry_id]
+    await _tick(hass, freezer, datetime(2030, 10, 21, 5, 10, tzinfo=ROME))
+    assert ctl.floor_calling and ctl.desired is None and _setpoint(hass) == 22.0

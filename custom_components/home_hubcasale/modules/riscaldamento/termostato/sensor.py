@@ -81,6 +81,11 @@ class ModeSensor(TermoEntity, SensorEntity):
             "prossima_temperatura": None if nxt is None else nxt[2],
             "prossimo_evento": None if nxt is None else nxt[1].isoformat(),
             "assenza_attiva": c.away_applied,
+            # temperatura minima di adesso (None = minime spente o non applicabili) e se sta scaldando per lei
+            "minima": None if (fl := c.floor_info()) is None else fl["temp"],
+            "minima_tipo": None if fl is None else fl["kind"],
+            "minima_fino_a": None if fl is None else fl["until"],
+            "minima_scalda": fl is not None and fl["calling"],
             "puffer_in_attesa": c.gate_waiting,
             "pompa_bloccata": c.pump_blocked() if c.settings.pump_block_entity else None,
             "ultima_azione": c.last_action,

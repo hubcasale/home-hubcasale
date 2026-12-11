@@ -34,6 +34,22 @@ export interface TermoSettings {
   room_sensor_control: boolean;
   room_hysteresis: number;
   room_confirm_minutes: number;
+  /** temperature minime (12/12/2026): a riposo il sensore collegato non scende sotto la minima di giorno o di notte */
+  floor_enabled: boolean;
+  floor_day: number;
+  floor_night: number;
+  floor_night_start: string;
+  floor_night_end: string;
+  floor_hysteresis: number;
+}
+
+/** La minima che vale adesso (null = spente o non applicabili: senza sensore che regola, casa vuota, timer). */
+export interface FloorInfo {
+  temp: number;
+  kind: "giorno" | "notte";
+  /** fin dove scalda: minima + isteresi */
+  until: number;
+  calling: boolean;
 }
 
 /** Una fascia: giorni (0 = lunedì), "HH:MM" di inizio e fine e temperatura; se la fine non segue l'inizio finisce il giorno dopo. */
@@ -69,6 +85,7 @@ export interface TermoInfo {
   boiler_program_paused?: boolean;
   puffer?: { waiting: boolean };
   room_control?: { active: boolean; calling: boolean; setpoint: number | null };
+  floor?: FloorInfo | null;
   last_action: { azione: string; motivo: string; quando: string; temperatura: number | null } | null;
   entities: Record<string, string>;
 }

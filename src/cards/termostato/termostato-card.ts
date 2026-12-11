@@ -183,6 +183,12 @@ export class TermostatoCard extends LitElement {
       timerTemp: toNumber(ma.temperatura_timer) ?? info.timer_temp,
       away: ma.assenza_attiva === true || (mo === undefined && info.away_applied),
       waitPuffer: ma.puffer_in_attesa === true || (mo === undefined && info.puffer?.waiting === true),
+      // la temperatura minima di adesso (dal sensore «modo», che si aggiorna da solo; altrimenti da `info`)
+      floor: mo !== undefined
+        ? toNumber(ma.minima) === null
+          ? null
+          : { temp: toNumber(ma.minima)!, kind: (ma.minima_tipo === "notte" ? "notte" : "giorno") as "giorno" | "notte", until: toNumber(ma.minima_fino_a) ?? toNumber(ma.minima)!, calling: ma.minima_scalda === true }
+        : info.floor ?? null,
     };
   }
 
@@ -225,13 +231,13 @@ export class TermostatoCard extends LitElement {
     const pend = this._pending && this._pending.until > this._now ? this._pending.value : null;
     const shownTarget = pend ?? lv.target;
     const g = gaugeModel(lv.current, shownTarget, s);
-    const line = modeLine(lv.mode, { target: shownTarget, expected: info.expected, timerUntil: lv.timerUntil, timerTemp: lv.timerTemp, next: lv.next, awayApplied: lv.away, antigelo: s.antigelo }, this._now);
+    const line = modeLine(lv.mode, { target: shownTarget, expected: info.expected, timerUntil: lv.timerUntil, timerTemp: lv.timerTemp, next: lv.next, awayApplied: lv.away, antigelo: s.antigelo, floor: lv.floor }, this._now);
     const heating = lv.action === "heating";
     // gradi all'ora: dall'ultimo passaggio fra «scalda» e «fermo» (o dagli ultimi 30 minuti)
     const sw = info.entities.sta_scaldando ? this.hass.states[info.entities.sta_scaldando] : undefined;
     const since = sw?.last_changed ? Date.parse(sw.last_changed) : null;
     const rate = info.sources.temperature_sensor ? roomRate(this._ratePts, this._now, lv.current, Number.isFinite(since) ? since : null) : null;
-    const pill = statusPill({ available: lv.available, waitPuffer: lv.waitPuffer, heating, mode: lv.mode, target: lv.target }, s.antigelo);
+    const pill = statusPill({ available: lv.available, waitPuffer: lv.waitPuffer, heating, mode: lv.mode, target: lv.target }, s.antigelo, lv.floor);
     const isProgram = lv.mode === "programma" || lv.mode === "fuori_programma";
     const canAdjust = canAdjustTarget(lv.mode, lv.available);
 
