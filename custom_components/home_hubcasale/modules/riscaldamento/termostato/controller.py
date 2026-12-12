@@ -75,6 +75,7 @@ class TermoController:
         # temperature minime: a riposo, la stanza sotto la minima fa scaldare fino a minima + isteresi
         self.floor_calling = False
         self._floor_below_since: datetime | None = None
+        self._floor_until: float | None = None           # dove si ferma la minima che sta scaldando (resta anche se cambia la fascia)
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list = []
         self.sources = sources_of(entry.data)
@@ -121,6 +122,7 @@ class TermoController:
         self._reached = saved.get("room_reached") is not False
         self._desired_seen = self.desired
         self.floor_calling = saved.get("floor_calling") is True and self.desired is None
+        self._floor_until = valid_temp(saved.get("floor_until")) if self.floor_calling else None
         self._grace_until = now + timedelta(seconds=ROOM_STARTUP_GRACE_SECONDS)
         last_sent = valid_temp(saved.get("room_last_sent"))
         if last_sent is not None:
@@ -157,6 +159,7 @@ class TermoController:
                 "room_reached": self._reached,
                 "room_last_sent": self._sent[-1][1] if self._sent else None,
                 "floor_calling": self.floor_calling,
+                "floor_until": self._floor_until,
             }
         )
 
@@ -227,8 +230,17 @@ class TermoController:
             # la minima sta scaldando: l'obiettivo è dove si ferma (minima + isteresi), non quello scritto sul termostato
             fl = self.floor_now(dt_util.now())
             if fl is not None:
-                target, action = round(fl[0] + self.settings.floor_hysteresis, 1), "heating"
+                target, action = self._floor_goal(fl), "heating"
         return mode, target, current, action
+
+    def _floor_goal(self, fl: tuple[float, str]) -> float:
+        """Fin dove scalda la minima: minima + isteresi. Se sta già scaldando tiene l'obiettivo con cui è partita (o quello
+        nuovo, se più alto): al cambio fra giorno e notte un riscaldamento iniziato non si interrompe a metà (12/12/2026:
+        all'01:00 la minima di notte aveva fermato la caldaia dopo 26 minuti di lavoro)."""
+        goal = round(fl[0] + self.settings.floor_hysteresis, 1)
+        if self.floor_calling and self._floor_until is not None:
+            goal = max(goal, self._floor_until)
+        return goal
 
     def floor_now(self, now: datetime) -> tuple[float, str] | None:
         """La minima che vale adesso, se può agire: preferenza accesa, regolazione col sensore, casa non vuota, nessun timer."""
@@ -395,12 +407,16 @@ class TermoController:
         if self._sent and (now - self._sent[-1][0]).total_seconds() < OWN_CHANGE_SECONDS and setpoint is not None \
                 and abs(self._sent[-1][1] - setpoint) > 0.01:
             return True                 # l'ultimo comando non è ancora arrivato al termostato
-        floor, kind = fl
+        _floor, kind = fl
         before = self.floor_calling
+        goal = self._floor_goal(fl)
         in_grace = self._grace_until is not None and now < self._grace_until
         self.floor_calling, self._floor_below_since = room_call_confirmed(
-            self.floor_calling, room, floor + s.floor_hysteresis, s.floor_hysteresis, self._floor_below_since, now,
+            self.floor_calling, room, goal, s.floor_hysteresis, self._floor_below_since, now,
             s.room_confirm_minutes * 60.0, allow_start=not in_grace, reached=True)
+        if self._floor_until != (goal if self.floor_calling else None):
+            self._floor_until = goal if self.floor_calling else None
+            self._save_soon()
         calls: list[tuple[str, str, dict[str, Any]]] = []
         if self.floor_calling:
             if not active:
@@ -414,7 +430,7 @@ class TermoController:
             self._call_many(calls)
         if before != self.floor_calling:
             if self.floor_calling:
-                self._remember("riscaldamento", f"minima di {kind}", now, round(floor + s.floor_hysteresis, 1))
+                self._remember("riscaldamento", f"minima di {kind}", now, goal)
             else:
                 self._remember("antigelo", f"minima di {kind} raggiunta", now, s.antigelo)
         return True
@@ -757,7 +773,7 @@ class TermoController:
         fl = self.floor_now(dt_util.now())
         if fl is None:
             return None
-        return {"temp": fl[0], "kind": fl[1], "until": round(fl[0] + self.settings.floor_hysteresis, 1),
+        return {"temp": fl[0], "kind": fl[1], "until": self._floor_goal(fl),
                 "calling": self.floor_calling and self.desired is None}
 
     def info(self) -> dict[str, Any]:

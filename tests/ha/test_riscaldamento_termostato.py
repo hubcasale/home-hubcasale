@@ -949,3 +949,38 @@ async def test_floor_survives_restart_without_looking_like_a_manual_change(hass:
     ctl = controllers(hass)[entry.entry_id]
     await _tick(hass, freezer, datetime(2030, 10, 21, 5, 10, tzinfo=ROME))
     assert ctl.floor_calling and ctl.desired is None and _setpoint(hass) == 22.0
+
+
+async def test_floor_keeps_its_goal_across_day_night_change(hass: HomeAssistant, freezer) -> None:
+    """12/12/2026: minima di giorno 19 (fino a 20) partita alle 00:30, all'01:00 comincia la notte (minima più bassa):
+    il riscaldamento iniziato arriva comunque a 20, non si ferma dopo mezz'ora. Al passaggio notte -> giorno vale l'obiettivo più alto."""
+    hass.states.async_set(ROOM, "19.5")
+    opts = {**FLOOR, "floor_day": 19.0, "floor_night": 17.0, "floor_night_start": "01:00", "floor_night_end": "04:00"}
+    entry, ctl, calls = await _setup(hass, opts, {"temperature_sensor": ROOM}, start=5.0)
+    modo = _entity(hass, entry, "sensor", "modo")
+    await _tick(hass, freezer, datetime(2030, 10, 22, 0, 20, tzinfo=ROME))
+    await _room(hass, 18.4)
+    await _tick(hass, freezer, datetime(2030, 10, 22, 0, 30, tzinfo=ROME))
+    assert ctl.floor_calling and hass.states.get(modo).attributes["minima_fino_a"] == 20.0
+    await _tick(hass, freezer, datetime(2030, 10, 22, 1, 0, 30, tzinfo=ROME))      # notte: minima 17 (fino a 18), stanza 18,6
+    await _room(hass, 18.6)
+    assert ctl.floor_calling and _setpoint(hass) == 22.0
+    st = hass.states.get(modo)
+    assert st.attributes["minima"] == 17.0 and st.attributes["minima_fino_a"] == 20.0 and st.attributes["obiettivo"] == 20.0
+    await _room(hass, 20.0)
+    assert not ctl.floor_calling and _setpoint(hass) == 5.0
+    assert hass.states.get(modo).attributes["minima_fino_a"] == 18.0                 # la prossima chiamata di notte va a 18
+    # di notte parte la minima di notte (fino a 18); alle 04:00 torna il giorno: l'obiettivo sale a 20
+    await _room(hass, 16.5)
+    await _tick(hass, freezer, datetime(2030, 10, 22, 3, 0, tzinfo=ROME))
+    assert ctl.floor_calling and hass.states.get(modo).attributes["minima_fino_a"] == 18.0
+    await _tick(hass, freezer, datetime(2030, 10, 22, 4, 0, 30, tzinfo=ROME))
+    await _room(hass, 18.2)
+    assert ctl.floor_calling and hass.states.get(modo).attributes["minima_fino_a"] == 20.0
+    # dopo un riavvio l'obiettivo raggiunto per ultimo è ricordato
+    await hass.config_entries.async_unload(entry.hub_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.hub_id)
+    await hass.async_block_till_done()
+    ctl = controllers(hass)[entry.entry_id]
+    assert ctl.floor_calling and ctl._floor_until == 20.0
