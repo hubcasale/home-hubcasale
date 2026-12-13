@@ -52,7 +52,21 @@ function mk(mode, i) {
   const storia = Array.from({ length: 9 }, (_, k) => { const min = 40 - k * 5; const v = idle ? 19.4 + min * 0.005 : (min > 20 ? 19.2 - (min - 20) * 0.005 : 19.4 - min * 0.01); return { s: v.toFixed(2), lu: (Date.now() - min * 60000) / 1000 }; });
   return { states, callService: async () => {}, callWS: async (m) => {
     if (m.type === "termostato_riscaldamento/info") return info;
-    if (m.type === "history/history_during_period") return { "sensor.temperatura_casa": storia };
+    if (m.type === "history/history_during_period") {
+      const t0 = Date.parse(m.start_time), t1 = Date.parse(m.end_time);
+      if (t1 - t0 <= 3600000) return { "sensor.temperatura_casa": storia };
+      // storico finto per il grafico: la casa scende di notte, sale nelle fasce; «sta scaldando» acceso nelle salite
+      const temp = [], heat = [];
+      let acceso = null;
+      for (let t = t0; t <= t1; t += 10 * 60000) {
+        const h = new Date(t).getHours() + new Date(t).getMinutes() / 60;
+        const sale = (h >= 6 && h < 8) || (h >= 17 && h < 21);
+        const v = 18.2 + (sale ? 1.2 : 0.4) * Math.sin(((h - 4) / 24) * Math.PI * 2) + (sale ? 0.6 : 0);
+        temp.push({ s: v.toFixed(2), lu: t / 1000 });
+        if (sale !== acceso) { heat.push({ s: sale ? "on" : "off", lu: t / 1000 }); acceso = sale; }
+      }
+      return { "sensor.temperatura_casa": temp, "binary_sensor.sta_scaldando": heat };
+    }
     return { ok: true, settings: m.settings, schedule: m.schedule, timer_until: null, target: m.temperature };
   } };
 }

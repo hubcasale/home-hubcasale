@@ -7,6 +7,7 @@ import { gaugeSvg } from "./gauge";
 import "./schedule-dialog";
 import "./timer-dialog";
 import "./settings-dialog";
+import "./history-dialog";
 import type { HomeAssistant, TermoInfo, TermoMode } from "./types";
 
 interface CardConfig {
@@ -17,7 +18,7 @@ interface CardConfig {
   embedded?: boolean;
 }
 
-type DialogTag = "termostato-schedule-dialog" | "termostato-timer-dialog" | "termostato-settings-dialog";
+type DialogTag = "termostato-schedule-dialog" | "termostato-timer-dialog" | "termostato-settings-dialog" | "termostato-history-dialog";
 
 const STEP = 0.5;
 
@@ -250,7 +251,9 @@ export class TermostatoCard extends LitElement {
 
         <div class="cols">
           <div class="left">
-            <div class="gauge">
+            <div class="gauge" role="button" tabindex="0" aria-label="Grafico della temperatura della casa"
+              @click=${() => void this._open("termostato-history-dialog")}
+              @keydown=${(e: KeyboardEvent) => (e.key === "Enter" || e.key === " ") && void this._open("termostato-history-dialog")}>
               ${unsafeSVG(gaugeSvg(g))}
               <div class="read">
                 <div class="big">${fmtTemp(lv.current)}<span> °C</span>${rate ? html`<b class="arr ${rate.trend}" aria-hidden="true">${rate.trend === "up" ? "▲" : rate.trend === "down" ? "▼" : "="}</b>` : nothing}</div>
@@ -303,7 +306,7 @@ export class TermostatoCard extends LitElement {
     .pill i { width: 9px; height: 9px; border-radius: 50%; background: #9aa1ad; }
     .pill.ok i { background: #22c55e; } .pill.warn i { background: #f59e0b; } .pill.bad i { background: #ef4444; }
     .cols { display: block; }
-    .gauge { max-width: 230px; margin: 2px auto 0; color: var(--primary-text-color, #212121); }
+    .gauge { max-width: 230px; margin: 2px auto 0; color: var(--primary-text-color, #212121); cursor: pointer; border-radius: 16px; }
     .gauge svg { display: block; width: 100%; height: auto; }
     .read { text-align: center; line-height: 1.1; margin-top: 2px; }
     .big { font-size: 2.1rem; font-weight: 700; }
