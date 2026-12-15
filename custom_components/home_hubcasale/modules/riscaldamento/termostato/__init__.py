@@ -15,6 +15,7 @@ from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN
 from .controller import TermoController, sources_of
 from .logic import MODE_OFF, MODES, Settings
 from .schedule import Schedule
+from .pannello import PanelScheduleError
 
 ENTITY_KEYS = {
     "sensor": ["modo", "prossimo_evento"],
@@ -107,7 +108,11 @@ def ws_schedule(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     if c is None:
         _missing(connection, msg)
         return
-    c.set_schedule(Schedule.from_dict(msg["schedule"]))
+    try:
+        c.set_schedule(Schedule.from_dict(msg["schedule"]))
+    except PanelScheduleError as err:          # col termostato a muro: al massimo 6 fasce per giorno
+        connection.send_error(msg["id"], "troppe_fasce", str(err))
+        return
     connection.send_result(msg["id"], {"schedule": c.schedule.to_dict()})
 
 

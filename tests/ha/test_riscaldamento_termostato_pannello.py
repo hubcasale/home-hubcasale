@@ -1,0 +1,199 @@
+"""Prove dentro Home Assistant col termostato a muro (pannello ESPHome) come termostato collegato: il modulo lo riconosce,
+legge e scrive il programma per giorno, comanda modo, obiettivo e timer, mette la casa vuota col preset «away» e copia
+nel pannello isteresi, antigelo e minime."""
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
+from custom_components.home_hubcasale.modules.riscaldamento.part import controllers
+from custom_components.home_hubcasale.modules.riscaldamento.termostato.schedule import Schedule
+
+from .riscaldamento_util import make_part
+
+ROME = ZoneInfo("Europe/Rome")
+AWAY = "binary_sensor.nessuno_in_casa"
+GIORNI = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
+PROG = ["05:00-08:00 19.5; 20:00-01:00 19.5"] * 5 + ["06:00-09:00 19.5; 20:00-24:00 19.5"] * 2
+
+
+@pytest.fixture(autouse=True)
+def _start_in_the_future(freezer):
+    freezer.move_to(datetime(2030, 10, 21, 12, 0, tzinfo=ROME))     # lunedì, fuori fascia
+    yield
+
+
+async def _pannello(hass: HomeAssistant) -> tuple[dict[str, str], list[tuple]]:
+    """Il pannello finto: dispositivo ESPHome con le sue entità e le sue azioni; ogni comando si registra in `calls`."""
+    esp = MockConfigEntry(domain="esphome", title="termostato-muro")
+    esp.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=esp.entry_id, identifiers={("esphome", "muro")},
+                                                 name="termostato-muro")
+    reg = er.async_get(hass)
+    ids: dict[str, str] = {}
+
+    def ent(domain: str, uid: str, name: str) -> str:
+        e = reg.async_get_or_create(domain, "esphome", uid, suggested_object_id=f"muro_{uid}", device_id=dev.id,
+                                    config_entry=esp, original_name=name)
+        return e.entity_id
+
+    ids["climate"] = ent("climate", "termostato", "Termostato")
+    for i, g in enumerate(GIORNI):
+        ids[f"day{i}"] = ent("sensor", f"prog{i}", f"Programma {g}")
+        hass.states.async_set(ids[f"day{i}"], PROG[i])
+    ids["stato"] = ent("sensor", "stato", "Termostato: stato")
+    ids["motivo"] = ent("sensor", "motivo", "Termostato: motivo")
+    ids["isteresi"] = ent("number", "isteresi", "Isteresi")
+    ids["minime"] = ent("switch", "minime", "Minime: attive")
+    ids["notte_dalle"] = ent("time", "notte_dalle", "Minime: notte dalle")
+    hass.states.async_set(ids["stato"], "Programma: alle 20:00 19.5°")
+    hass.states.async_set(ids["motivo"], "obiettivo raggiunto")
+    hass.states.async_set(ids["isteresi"], "0.3")
+    hass.states.async_set(ids["minime"], "off")
+    hass.states.async_set(ids["notte_dalle"], "22:00:00")
+    hass.states.async_set(ids["climate"], "auto", {"temperature": 5.0, "current_temperature": 18.2, "hvac_action": "idle",
+                                                   "preset_mode": "home", "hvac_modes": ["off", "heat", "auto"]})
+    calls: list[tuple] = []
+
+    async def _prog(call):
+        calls.append(("programma", call.data["giorno"], call.data["fasce"]))
+        hass.states.async_set(ids[f"day{call.data['giorno']}"], call.data["fasce"])
+
+    async def _timer(call):
+        calls.append(("timer", call.data["temperatura"], call.data["minuti"]))
+        hass.states.async_set(ids["stato"], "Timer fino alle 14:00")
+
+    async def _annulla(call):
+        calls.append(("annulla_timer",))
+        hass.states.async_set(ids["stato"], "Programma: alle 20:00 19.5°")
+
+    async def _climate(call):
+        st = hass.states.get(ids["climate"])
+        attrs = dict(st.attributes)
+        state = st.state
+        if "hvac_mode" in call.data:
+            state = call.data["hvac_mode"]
+            calls.append(("modo", state))
+        if "preset_mode" in call.data:
+            attrs["preset_mode"] = call.data["preset_mode"]
+            calls.append(("preset", call.data["preset_mode"]))
+        if "temperature" in call.data:
+            attrs["temperature"] = call.data["temperature"]
+            calls.append(("obiettivo", call.data["temperature"]))
+        hass.states.async_set(ids["climate"], state, attrs)
+
+    async def _altro(call):
+        calls.append((call.domain + "." + call.service, call.data.get("entity_id"), call.data.get("value", call.data.get("time"))))
+
+    hass.services.async_register("esphome", "termostato_muro_imposta_programma", _prog)
+    hass.services.async_register("esphome", "termostato_muro_avvia_timer", _timer)
+    hass.services.async_register("esphome", "termostato_muro_annulla_timer", _annulla)
+    for s in ("set_hvac_mode", "set_temperature", "set_preset_mode"):
+        hass.services.async_register("climate", s, _climate)
+    hass.services.async_register("number", "set_value", _altro)
+    hass.services.async_register("switch", "turn_on", _altro)
+    hass.services.async_register("switch", "turn_off", _altro)
+    hass.services.async_register("time", "set_value", _altro)
+    return ids, calls
+
+
+async def _setup(hass: HomeAssistant, options: dict | None = None):
+    await hass.config.async_set_time_zone("Europe/Rome")
+    ids, calls = await _pannello(hass)
+    hass.states.async_set(AWAY, "off")
+    entry = make_part(hass, "termostato", "Termostato", {"climate": ids["climate"], "away_entity": AWAY}, options or {})
+    assert await hass.config_entries.async_setup(entry.hub_id)
+    await hass.async_block_till_done()
+    return controllers(hass)[entry.entry_id], ids, calls
+
+
+async def _tick(hass: HomeAssistant, freezer, when: datetime) -> None:
+    freezer.move_to(when)
+    async_fire_time_changed(hass, when)
+    await hass.async_block_till_done()
+
+
+async def test_riconosce_il_pannello_e_legge_il_programma(hass: HomeAssistant) -> None:
+    ctl, ids, _ = await _setup(hass)
+    assert ctl.panel is not None and ctl.panel_prefix == "termostato_muro_"
+    assert ctl.schedule.enabled and len(ctl.schedule.slots) == 4
+    assert ctl.mode == "programma" and ctl.room_control is False
+    nxt = ctl.next_event
+    assert nxt is not None and nxt[1] == datetime(2030, 10, 21, 20, 0, tzinfo=ROME) and nxt[2] == 19.5
+    info = ctl.info()
+    assert info["panel"]["state"] == "Programma: alle 20:00 19.5°" and info["current"] == 18.2
+
+
+async def test_programma_dalla_scheda_al_pannello(hass: HomeAssistant, hass_ws_client) -> None:
+    ctl, ids, calls = await _setup(hass)
+    client = await hass_ws_client(hass)
+    nuovo = {"enabled": True, "slots": [
+        {"days": [0, 1, 2, 3, 4], "start": "05:00", "end": "08:00", "temp": 19.5},
+        {"days": [0, 1, 2, 3, 4], "start": "20:00", "end": "01:00", "temp": 19.5},
+        {"days": [5, 6], "start": "07:00", "end": "09:00", "temp": 20},
+        {"days": [5, 6], "start": "20:00", "end": "00:00", "temp": 19.5}]}
+    await client.send_json({"id": 1, "type": "termostato_riscaldamento/schedule", "schedule": nuovo})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    # solo sabato e domenica sono cambiati
+    assert [c for c in calls if c[0] == "programma"] == [
+        ("programma", 5, "07:00-09:00 20.0; 20:00-24:00 19.5"), ("programma", 6, "07:00-09:00 20.0; 20:00-24:00 19.5")]
+
+
+async def test_troppe_fasce_errore(hass: HomeAssistant, hass_ws_client) -> None:
+    ctl, ids, calls = await _setup(hass)
+    client = await hass_ws_client(hass)
+    slots = [{"days": [0], "start": f"{h:02d}:00", "end": f"{h:02d}:30", "temp": 20} for h in range(7)]
+    await client.send_json({"id": 1, "type": "termostato_riscaldamento/schedule", "schedule": {"enabled": True, "slots": slots}})
+    res = await client.receive_json()
+    assert not res["success"] and res["error"]["code"] == "troppe_fasce" and "Lunedì" in res["error"]["message"]
+    assert not [c for c in calls if c[0] == "programma"]
+
+
+async def test_modi_e_obiettivo(hass: HomeAssistant) -> None:
+    ctl, ids, calls = await _setup(hass)
+    ctl.set_mode("manuale")
+    await hass.async_block_till_done()
+    assert ("modo", "heat") in calls and ctl.mode == "manuale"
+    ctl.set_target(21.0)
+    await hass.async_block_till_done()
+    assert ("obiettivo", 21.0) in calls
+    ctl.set_mode("spento")
+    await hass.async_block_till_done()
+    assert ("modo", "off") in calls and ctl.mode == "spento"
+    ctl.set_mode("programma")
+    await hass.async_block_till_done()
+    assert calls[-1] == ("modo", "auto") and ctl.mode == "programma" and ctl.schedule.enabled
+
+
+async def test_timer(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, calls = await _setup(hass)
+    ctl.start_timer(120, 21.5)
+    await hass.async_block_till_done()
+    assert ("timer", 21.5, 120) in calls and ctl.mode == "timer" and ctl.timer_until is not None
+    ctl.start_timer(0)
+    await hass.async_block_till_done()
+    assert ("annulla_timer",) in calls and ctl.timer_until is None and ctl.mode == "programma"
+
+
+async def test_casa_vuota_col_preset_away(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, {"away_minutes": 30})
+    hass.states.async_set(AWAY, "on")
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, datetime(2030, 10, 21, 12, 20, tzinfo=ROME))
+    assert ("preset", "away") not in calls                      # non ancora 30 minuti
+    await _tick(hass, freezer, datetime(2030, 10, 21, 12, 31, tzinfo=ROME))
+    assert ("preset", "away") in calls and ctl.away_applied
+    hass.states.async_set(AWAY, "off")
+    await hass.async_block_till_done()
+    assert calls[-1] == ("preset", "home") and not ctl.away_applied
+
+
+async def test_preferenze_copiate_nel_pannello(hass: HomeAssistant) -> None:
+    ctl, ids, calls = await _setup(hass, {"room_hysteresis": 1.0, "floor_enabled": True, "floor_night_start": "22:00"})
+    assert ("number.set_value", ids["isteresi"], 1.0) in calls
+    assert ("switch.turn_on", ids["minime"], None) in calls
+    assert not [c for c in calls if c[0] == "time.set_value"]          # 22:00 era già giusto

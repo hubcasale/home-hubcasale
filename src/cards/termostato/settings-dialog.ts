@@ -204,16 +204,16 @@ export class TermostatoSettingsDialog extends LitElement {
         if (!ext.waitOn) return "Dalla centralina: parte subito";
         return ext.below === null ? "Gestito da un altro dispositivo" : `Dalla centralina: sotto ${fmtTemp(ext.below)} °C`;
       }
-      default: return s.room_sensor_control && this._src.temperature_sensor ? "Regola il sensore di temperatura" : "Termostato e sensori";
+      default: return this.info.panel ? "Termostato a muro" : s.room_sensor_control && this._src.temperature_sensor ? "Regola il sensore di temperatura" : "Termostato e sensori";
     }
   }
 
   private _blockBody(id: string) {
     switch (id) {
       case "temperature":
-        return html`${this._numRow("antigelo")}${this._numRow("min_target")}${this._numRow("max_target")}${this._numRow("default_target")}${this._boolRow("frost_keep_heat", "Fuori programma resta acceso all'antigelo")}`;
+        return html`${this._numRow("antigelo")}${this._numRow("min_target")}${this._numRow("max_target")}${this._numRow("default_target")}${this.info.panel ? nothing : this._boolRow("frost_keep_heat", "Fuori programma resta acceso all'antigelo")}`;
       case "floor": {
-        const ready = !!this._src.temperature_sensor && this._s.room_sensor_control;
+        const ready = !!this.info.panel || (!!this._src.temperature_sensor && this._s.room_sensor_control);
         return html`${this._boolRow("floor_enabled", "Non scendere sotto una minima")}${this._s.floor_enabled
           ? html`${this._numRow("floor_day")}${this._numRow("floor_night")}${this._timeRow("floor_night_start", "La notte comincia alle")}${this._timeRow("floor_night_end", "La notte finisce alle")}${this._numRow("floor_hysteresis")}
             <div class="note">Se la casa scende sotto ${fmtTemp(this._s.floor_day)} °C di giorno o ${fmtTemp(this._s.floor_night)} °C di notte, scalda fino a ${fmtTemp(this._s.floor_day + this._s.floor_hysteresis)} °C di giorno o ${fmtTemp(this._s.floor_night + this._s.floor_hysteresis)} °C di notte, poi torna a riposo. Vale solo fuori dalle fasce, mai a casa vuota né col timer.</div>
@@ -252,6 +252,11 @@ export class TermostatoSettingsDialog extends LitElement {
           ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}`;
       }
       default:
+        if (this.info.panel)
+          // termostato a muro: regola da sé con la temperatura della casa; isteresi e conferma valgono nel pannello
+          return html`${this._entityRow("climate", "Termostato", ["climate"], true)}
+            <div class="note">È il termostato a muro: il programma e la regolazione stanno nel pannello, che va anche senza Home Assistant. Isteresi, conferma, antigelo e minime scelti qui vengono copiati nel pannello.</div>
+            ${this._numRow("room_hysteresis")}${this._numRow("room_confirm_minutes")}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
         return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["sensor"], false)}${this._src.temperature_sensor ? this._boolRow("room_sensor_control", "Il riscaldamento segue questo sensore") : nothing}${this._src.temperature_sensor && this._s.room_sensor_control ? html`${this._numRow("room_hysteresis")}${this._numRow("room_confirm_minutes")}` : nothing}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
     }
   }

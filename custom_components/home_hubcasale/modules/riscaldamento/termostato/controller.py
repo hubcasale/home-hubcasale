@@ -2,6 +2,9 @@
 
 Non misura niente da sé: comanda un `climate.*` esistente. Le azioni partono solo ai cambi (inizio o fine di una fascia,
 scadenza del timer, uscita o rientro di casa), così il termostato resta libero di essere cambiato a mano.
+
+Col termostato a muro (pannello ESPHome, dal 15/12/2026) il programma e la regolazione stanno nel pannello: qui si fa solo
+da telecomando (vedi pannello.py e i metodi _panel_*), e la casa vuota diventa il preset «away» del pannello.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -22,6 +26,7 @@ from .logic import (
     HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, drive_setpoint, floor_at,
     format_minutes, format_temp, is_idle, pump_wait, room_call_confirmed, timer_target, valid_temp,
 )
+from .pannello import PANEL_ENTITIES, days_to_schedule, panel_mode, schedule_to_days, settings_to_panel
 from .schedule import Schedule
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,6 +84,10 @@ class TermoController:
         self._store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list = []
         self.sources = sources_of(entry.data)
+        # termostato a muro: le sue entità (chiave di PANEL_ENTITIES -> entity_id) e il prefisso delle sue azioni ESPHome
+        self.panel: dict[str, str] | None = None
+        self.panel_prefix: str | None = None
+        self._panel_unsub: Any = None
 
     # ------------------------------------------------------------------ entità collegate
     @property
@@ -137,6 +146,9 @@ class TermoController:
         self._evaluate(now, startup=True)
 
     async def async_stop(self) -> None:
+        if self._panel_unsub is not None:
+            self._panel_unsub()
+            self._panel_unsub = None
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -169,13 +181,15 @@ class TermoController:
     @callback
     def update_settings(self, settings: Settings) -> None:
         self.settings = settings
+        if self.panel is not None:
+            self._panel_push_settings()
         self._evaluate(dt_util.now())
 
     # ------------------------------------------------------------------ eventi
     @callback
     def _on_event(self, event: Event[EventStateChangedData]) -> None:
         now = dt_util.now()
-        if event.data["entity_id"] == self.climate_entity and self.away_applied and not self._own_change(now):
+        if self.panel is None and event.data["entity_id"] == self.climate_entity and self.away_applied and not self._own_change(now):
             # qualcuno ha agito sul termostato a mano mentre la casa è vuota: lo si rispetta per un po'
             self._start_override(now)
         self._evaluate(now)
@@ -208,7 +222,7 @@ class TermoController:
     @property
     def room_control(self) -> bool:
         """Il riscaldamento segue il sensore collegato (preferenza accesa e sensore indicato)."""
-        return self.settings.room_sensor_control and self.temp_entity is not None
+        return self.panel is None and self.settings.room_sensor_control and self.temp_entity is not None
 
     def _climate(self) -> tuple[str | None, float | None, float | None, str | None]:
         """(modo, obiettivo, temperatura ambiente, azione); None dove non si sa.
@@ -219,6 +233,8 @@ class TermoController:
         mode, target, current, action = self._device()
         if mode is None:
             return None, None, None, None
+        if self.panel is not None:
+            return mode, target, current, action      # il pannello regola da sé, con la temperatura della casa
         room = self._room()
         if room is not None:
             current = room
@@ -264,6 +280,15 @@ class TermoController:
     # ------------------------------------------------------------------ valutazione
     @callback
     def _evaluate(self, now: datetime, startup: bool = False) -> None:
+        if self.panel is None:
+            self._panel_find()
+        if self.panel is not None:
+            if self.available:
+                self._panel_run(now)
+            self._run_boiler_program(now)
+            self._run_pump_wait()
+            async_dispatcher_send(self.hass, self.signal)
+            return
         if self.available:
             if self.timer_until is not None and now >= self.timer_until:
                 self._end_timer(now, "timer")
@@ -632,6 +657,9 @@ class TermoController:
         """
         now = dt_util.now()
         value = clamp_target(temperature, self.settings)
+        if self.panel is not None:
+            self._panel_target(value, now)
+            return value
         if self.timer_until is not None and now < self.timer_until:
             self.timer_temp = value
             self._apply_heat(value, "timer", now)
@@ -648,6 +676,9 @@ class TermoController:
     def set_mode(self, mode: str) -> None:
         now = dt_util.now()
         self._cancel_timer_quiet()
+        if self.panel is not None:
+            self._panel_mode(mode, now)
+            return
         if mode == MODE_PROGRAM:
             self.schedule = Schedule(True, self.schedule.slots)
             self._last_sched_check = now
@@ -669,6 +700,9 @@ class TermoController:
     @callback
     def set_schedule(self, schedule: Schedule) -> None:
         now = dt_util.now()
+        if self.panel is not None:
+            self._panel_schedule(schedule, now)      # PanelScheduleError se un giorno ha troppe fasce
+            return
         self.schedule = schedule
         self._last_sched_check = now
         if schedule.enabled and self.timer_until is None and not self.away_applied:
@@ -681,6 +715,9 @@ class TermoController:
         """Scalda alla temperatura scelta per `minutes`; con 0 annulla il timer."""
         now = dt_util.now()
         s = self.settings
+        if self.panel is not None:
+            self._panel_timer(minutes, temperature, now)
+            return
         if minutes <= 0:
             if self.timer_until is not None:
                 self._end_timer(now, "timer")
@@ -748,6 +785,8 @@ class TermoController:
     @property
     def mode(self) -> str:
         now = dt_util.now()
+        if self.panel is not None:
+            return panel_mode(self._device()[0], self._panel_state("stato"))
         hvac, target, _cur, _act = self._climate()
         if self.floor_calling and self.desired is None:
             target = self.settings.antigelo      # la minima che scalda non è un cambio a mano: il termostato resta «a riposo»
@@ -770,6 +809,8 @@ class TermoController:
     def floor_info(self) -> dict[str, Any] | None:
         """La minima di adesso per la scheda: temperatura, «giorno»/«notte», fin dove scalda e se sta scaldando.
         None se le minime sono spente o non possono agire (senza regolazione col sensore, casa vuota, timer)."""
+        if self.panel is not None:
+            return self._panel_floor_info()
         fl = self.floor_now(dt_util.now())
         if fl is None:
             return None
@@ -806,4 +847,188 @@ class TermoController:
             "room_control": {"active": self.room_control, "calling": self.calling, "setpoint": self._device()[1]},
             "floor": self.floor_info(),
             "last_action": self.last_action,
+            "panel": None if self.panel is None else {"entities": dict(self.panel), "state": self._panel_state("stato"),
+                                                      "reason": self._panel_state("motivo")},
         }
+
+    # ------------------------------------------------------------------ termostato a muro (pannello ESPHome)
+    @callback
+    def _panel_find(self) -> None:
+        """Il termostato collegato è il pannello? Lo si riconosce dalle sue entità (i 7 «Programma <giorno>» e «Termostato:
+        stato») sullo stesso dispositivo ESPHome, e dall'azione imposta_programma."""
+        reg = er.async_get(self.hass)
+        ent = reg.async_get(self.climate_entity)
+        if ent is None or ent.platform != "esphome" or ent.device_id is None:
+            return
+        found: dict[str, str] = {}
+        for e in er.async_entries_for_device(reg, ent.device_id):
+            key = PANEL_ENTITIES.get((e.original_name or "").strip())
+            if key is not None:
+                found[key] = e.entity_id
+        if any(f"day{i}" not in found for i in range(7)) or "stato" not in found:
+            return
+        names = [n for n in self.hass.services.async_services().get("esphome", {}) if n.endswith("_imposta_programma")]
+        if not names:
+            return                      # le azioni arrivano quando il pannello si collega: si riprova al prossimo giro
+        if len(names) > 1:
+            dev = ent.device_id
+            from homeassistant.helpers import device_registry as dr
+            d = dr.async_get(self.hass).async_get(dev)
+            slug = (d.name or "").lower().replace("-", "_").replace(" ", "_") if d is not None else ""
+            names = [n for n in names if n.startswith(slug)] or names
+        self.panel = found
+        self.panel_prefix = names[0][: -len("imposta_programma")]
+        self._panel_unsub = async_track_state_change_event(self.hass, list(found.values()), self._on_event)
+        _LOGGER.info("Termostato a muro collegato (%s): il programma sta nel pannello", self.climate_entity)
+        self._panel_push_settings()
+
+    def _panel_state(self, key: str) -> str | None:
+        ent = self.panel.get(key) if self.panel else None
+        st = self.hass.states.get(ent) if ent else None
+        return None if st is None or st.state in ("unknown", "unavailable") else st.state
+
+    def _panel_call(self, action: str, data: dict[str, Any]) -> None:
+        self._call_many([("esphome", f"{self.panel_prefix}{action}", data)])
+
+    @callback
+    def _panel_run(self, now: datetime) -> None:
+        """Ogni giro: il programma letto dal pannello, la fine del timer, la casa vuota (preset away)."""
+        hvac = self._device()[0]
+        sch = days_to_schedule([self._panel_state(f"day{i}") for i in range(7)], hvac == "auto")
+        if sch is not None and sch != self.schedule:
+            self.schedule = sch
+            self._save_soon()
+        if self.timer_until is not None and (now >= self.timer_until or (
+                not self._own_change(now) and self.mode != "timer")):
+            self._cancel_timer_quiet()
+            self._save_soon()
+        self._panel_away(now)
+
+    def _panel_preset(self, preset: str) -> None:
+        self._call_many([("climate", "set_preset_mode", {"entity_id": self.climate_entity, "preset_mode": preset})])
+
+    def _panel_away(self, now: datetime) -> None:
+        s = self.settings
+        if self._away_state():
+            if self._away_since is None:
+                self._away_since = now
+            if not s.away_setback:
+                return
+            if not self.away_applied:
+                if (now - self._away_since).total_seconds() >= s.away_minutes * 60:
+                    self.away_applied = True
+                    self.away_override_until = None
+                    self._cancel_timer_quiet()
+                    self._panel_preset("away")
+                    self._remember("antigelo", "assenza", now, s.antigelo)
+                    self._announce("Casa vuota: il riscaldamento è stato portato all'antigelo.")
+            elif self.away_override_until is not None and now >= self.away_override_until:
+                self.away_override_until = None
+                self._panel_preset("away")
+                self._announce("Casa ancora vuota: il riscaldamento è tornato all'antigelo.")
+                self._save_soon()
+            return
+        self._away_since = None
+        if self.away_applied:
+            self.away_applied = False
+            self.away_override_until = None
+            self._panel_preset("home")
+            self._remember("riscaldamento", "rientro", now, None)
+            self._announce("Bentornato: il riscaldamento segue di nuovo il programma.")
+            self._save_soon()
+
+    def _panel_leave_away(self, now: datetime) -> None:
+        """Un comando a mano con la casa vuota: il pannello torna «in casa» per un po' (come col Beca)."""
+        if self.away_applied:
+            self._panel_preset("home")
+            self._start_override(now)
+
+    def _panel_target(self, value: float, now: datetime) -> None:
+        self._panel_leave_away(now)
+        if self.timer_until is not None:
+            self.timer_temp = value
+        self._call_many([("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": value})])
+        self._remember("riscaldamento", "timer" if self.timer_until is not None else "manuale", now, value)
+        self._evaluate(now)
+
+    def _panel_mode(self, mode: str, now: datetime) -> None:
+        hvac = {MODE_PROGRAM: "auto", MODE_MANUAL: "heat", MODE_OFF: "off"}.get(mode)
+        if hvac is None:
+            return
+        if mode != MODE_OFF:
+            self._panel_leave_away(now)
+        self._call_many([("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": hvac})])
+        self.schedule = Schedule(mode == MODE_PROGRAM, self.schedule.slots)
+        self._remember("riscaldamento" if mode != MODE_OFF else "antigelo", mode, now, None)
+        self._evaluate(now)
+
+    def _panel_schedule(self, schedule: Schedule, now: datetime) -> None:
+        days = schedule_to_days(schedule)
+        calls: list[tuple[str, str, dict[str, Any]]] = []
+        for d, text in enumerate(days):
+            if text != (self._panel_state(f"day{d}") or ""):
+                calls.append(("esphome", f"{self.panel_prefix}imposta_programma", {"giorno": d, "fasce": text}))
+        hvac = self._device()[0]
+        if schedule.enabled and hvac != "auto":
+            calls.append(("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": "auto"}))
+        elif not schedule.enabled and hvac == "auto":
+            calls.append(("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": "heat"}))
+        if calls:
+            self._call_many(calls)
+        self.schedule = schedule
+        self._remember("programma", "programma cambiato", now, None)
+        self._evaluate(now)
+
+    def _panel_timer(self, minutes: int, temperature: float | None, now: datetime) -> None:
+        s = self.settings
+        if minutes <= 0:
+            self._panel_call("annulla_timer", {})
+            self._cancel_timer_quiet()
+            self._remember("riscaldamento", "timer annullato", now, None)
+        else:
+            minutes = min(minutes, s.timer_max_hours * 60)
+            mode, target, _, _ = self._device()
+            temp = clamp_target(temperature, s) if temperature is not None else timer_target(target, mode, s)
+            self._panel_leave_away(now)
+            self._panel_call("avvia_timer", {"temperatura": temp, "minuti": minutes})
+            self.timer_until = now + timedelta(minutes=minutes)
+            self.timer_temp = temp
+            self._remember("riscaldamento", "timer", now, temp)
+            self._announce(f"Riscaldamento acceso. Temperatura impostata a {format_temp(temp)} gradi per {format_minutes(minutes)}.")
+        self._save_soon()
+        self._evaluate(now)
+
+    def _panel_floor_info(self) -> dict[str, Any] | None:
+        """Le minime le applica il pannello (fuori fascia, in Programma): qui solo cosa vale adesso, per la scheda."""
+        if self.mode != MODE_PROGRAM or self.expected is not None or self.away_applied or self.timer_until is not None:
+            return None
+        fl = floor_at(self.settings, dt_util.now())
+        if fl is None:
+            return None
+        reason = (self._panel_state("motivo") or "").lower()
+        calling = reason.startswith("minima") and self._device()[3] == "heating"
+        return {"temp": fl[0], "kind": fl[1], "until": round(fl[0] + self.settings.floor_hysteresis, 1), "calling": calling}
+
+    def _panel_push_settings(self) -> None:
+        """Isteresi, conferma, antigelo e minime della scheda valgono anche nel pannello: si scrivono quelle diverse."""
+        if self.panel is None:
+            return
+        calls: list[tuple[str, str, dict[str, Any]]] = []
+        for key, value in settings_to_panel(self.settings).items():
+            ent = self.panel.get(key)
+            st = self.hass.states.get(ent) if ent else None
+            if st is None or st.state in ("unknown", "unavailable"):
+                continue
+            domain = ent.split(".", 1)[0]
+            if domain == "number":
+                cur = valid_temp(st.state)
+                if cur is None or abs(cur - float(value)) > 0.01:
+                    calls.append(("number", "set_value", {"entity_id": ent, "value": value}))
+            elif domain == "switch":
+                if (st.state == "on") != bool(value):
+                    calls.append(("switch", "turn_on" if value else "turn_off", {"entity_id": ent}))
+            elif domain == "time":
+                if st.state != value:
+                    calls.append(("time", "set_value", {"entity_id": ent, "time": value}))
+        if calls:
+            self._call_many(calls)

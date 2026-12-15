@@ -88,4 +88,6 @@ export interface TermoInfo {
   floor?: FloorInfo | null;
   last_action: { azione: string; motivo: string; quando: string; temperatura: number | null } | null;
   entities: Record<string, string>;
+  /** Il termostato collegato è il termostato a muro (pannello ESPHome): programma e regolazione stanno nel pannello. */
+  panel?: { entities: Record<string, string>; state: string | null; reason: string | null } | null;
 }
