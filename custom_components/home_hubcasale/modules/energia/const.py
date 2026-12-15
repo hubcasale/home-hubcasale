@@ -21,6 +21,7 @@ CONF_ENTITY_F2 = "entity_f2"
 CONF_ENTITY_F3 = "entity_f3"
 CONF_BILL = "bill_enabled"
 CONF_FULL_COST = "full_cost"
+CONF_BILLS_ENTITY = "bills_entity"        # un sensore dell'integrazione delle bollette vere (Octopus Bollette): mesi fatturati e ultima bolletta
 CONF_ENERGY_FIXED = "energy_fixed_year"
 CONF_ENERGY_EXTRA_KWH = "energy_extra_kwh"
 CONF_OTHER_MONTH = "other_month"
@@ -61,6 +62,7 @@ DEFAULTS = {
     CONF_ENTITY_F3: "",
     CONF_BILL: False,
     CONF_FULL_COST: True,
+    CONF_BILLS_ENTITY: "",
     CONF_ENERGY_FIXED: 0.0,
     CONF_ENERGY_EXTRA_KWH: 0.0,
     CONF_OTHER_MONTH: 0.0,

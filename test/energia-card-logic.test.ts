@@ -198,3 +198,23 @@ test("altezza della scheda", () => {
   assert.equal(cardSize(5, true, true, true), 15);
   assert.equal(cardSize(3, false, false, false), 7);
 });
+
+test("bollette vere: etichette e note", async () => {
+  const { billNote, billTitle, dmy, ymLabel } = await import("../src/cards/energia/card-logic");
+  assert.equal(ymLabel("2026-10"), "ottobre 2026");
+  assert.equal(ymLabel("2026-10", false), "ottobre");
+  assert.equal(ymLabel("rotto"), "rotto");
+  assert.equal(dmy("2026-11-17"), "17/11/2026");
+  assert.equal(dmy(undefined), "");
+  const base = { kwh: 1, energia: 1, trasporto: 0, oneri: 0, accise: 0, iva: 0, totale: 1 };
+  assert.equal(billTitle({ ...base, fonte: "bolletta" }), "Bolletta");
+  assert.equal(billTitle({ ...base, fonte: "misto" }), "Bollette e stima");
+  assert.equal(billTitle(base), "Bolletta stimata");
+  const real = { entity: "sensor.x", months: ["2026-09", "2026-10"], factor: 1.18, calibration_months: ["2026-09", "2026-10"] };
+  assert.match(billNote({ ...base, fonte: "bolletta" }, real, false), /bolletta vera/);
+  assert.doesNotMatch(billNote({ ...base, fonte: "bolletta" }, real, false), /tarata/);
+  const mixed = billNote({ ...base, fonte: "misto", mesi_fatturati: ["2026-09", "2026-10"] }, real, true);
+  assert.match(mixed, /2 mesi \(fino a ottobre\)/);
+  assert.match(mixed, /ultime 2 bollette: \+18%/);
+  assert.match(billNote({ ...base, fonte: "stima" }, { ...real, factor: 1 }, false), /^Stima fatta/);
+});

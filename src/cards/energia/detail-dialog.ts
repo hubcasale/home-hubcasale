@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import "./bars";
-import { METER, PREVIOUS, UNMONITORED, childrenOf, fmt, fmtEur, fmtKwh, fmtWatt, monthName, rgba } from "./card-logic";
+import { METER, PREVIOUS, UNMONITORED, billNote, billTitle, childrenOf, dmy, fmt, fmtEur, fmtKwh, fmtWatt, monthName, rgba, ymLabel } from "./card-logic";
 import type { BillEstimate, ConsumiInfo, ConsumiStats, HomeAssistant, SourceData, Tab } from "./types";
 
 type BillPeriod = "month" | "last_month" | "year";
@@ -136,7 +136,7 @@ export class ConsumiDetailDialog extends LitElement {
     return html`
       <div class="head">
         <span class="shape neutral"><ha-icon icon="mdi:receipt-text-outline"></ha-icon></span>
-        <div class="title">Bolletta stimata</div>
+        <div class="title">${billTitle(est)}</div>
         <button class="x" aria-label="Chiudi" @click=${() => this._close()}>✕</button>
       </div>
       <div class="body">
@@ -144,7 +144,7 @@ export class ConsumiDetailDialog extends LitElement {
           ${periods.map((p) => html`<button class=${this._billPeriod === p.id ? "on" : ""} aria-pressed=${this._billPeriod === p.id} @click=${() => (this._billPeriod = p.id)}>${p.label.charAt(0).toUpperCase() + p.label.slice(1)}</button>`)}
         </span>
         ${est
-          ? html`<div class="now"><span class="big">${fmtEur(est.totale)}</span><span class="sub">${fmtKwh(est.kwh)}</span></div>
+          ? html`<div class="now"><span class="big">${fmtEur(est.totale)}</span><span class="sub">${fmtKwh(est.kwh)}${est.fonte === "bolletta" ? " · bolletta vera" : est.fonte === "misto" ? " · in parte bollette vere" : ""}</span></div>
               <div class="table">
                 ${rows.map(([label, value]) => html`<div class="line"><span>${label}</span><span>${fmtEur(value)}</span></div>`)}
                 <div class="line total"><span>Totale</span><span>${fmtEur(est.totale)}</span></div>
@@ -153,9 +153,37 @@ export class ConsumiDetailDialog extends LitElement {
         ${this._billPeriod === "month" && bill.forecast
           ? html`<p class="note">A questo ritmo il mese chiude a circa <b>${fmtEur(bill.forecast.totale)}</b> (${fmt(bill.forecast.kwh, 0)} kWh).</p>`
           : nothing}
-        <p class="note">Stima fatta con le voci inserite nelle opzioni di Home Hubcasale: le quote fisse contano per un mese intero${this._billPeriod === "year" ? " per ogni mese iniziato" : ""}.</p>
+        <p class="note">${billNote(est, bill.real, this._billPeriod === "year")}</p>
+        ${this._renderLastBill()}
       </div>
     `;
+  }
+
+  /** Ultima bolletta vera, col PDF: il collegamento firmato scade, quindi si legge ogni volta dall'entità dell'integrazione. */
+  private _renderLastBill() {
+    const last = this.info.bill.real?.last_bill;
+    if (!last) return nothing;
+    const attrs = last.entity ? this.hass?.states?.[last.entity]?.attributes : undefined;
+    const bills = attrs?.bollette as { numero?: string; pdf?: string }[] | undefined;
+    const pdf = Array.isArray(bills) ? bills.find((b) => b?.numero === last.numero)?.pdf : undefined;
+    const period = last.dal && last.al ? `dal ${dmy(last.dal)} al ${dmy(last.al)}` : "";
+    return html`<div>
+      <div class="sec">Ultima bolletta${last.dal ? ` · ${ymLabel(last.dal.slice(0, 7))}` : ""}</div>
+      <div class="table">
+        <div class="line total"><span>Importo da pagare</span><span>${fmtEur(last.importo)}</span></div>
+        ${last.consumo != null ? html`<div class="line"><span>Consumo</span><span>${fmtKwh(last.consumo)}</span></div>` : nothing}
+        ${period ? html`<div class="line"><span>Periodo</span><span>${period}</span></div>` : nothing}
+        ${last.emessa ? html`<div class="line"><span>Emessa il</span><span>${dmy(last.emessa)}</span></div>` : nothing}
+        ${last.numero ? html`<div class="line"><span>Numero</span><span>${last.numero}</span></div>` : nothing}
+      </div>
+      <p class="note">L'importo può differire dalla spesa del mese: comprende il canone TV e i conguagli di altri periodi.</p>
+      ${pdf ? html`<button class="pdf" @click=${() => this._openPdf(pdf)}><ha-icon icon="mdi:file-pdf-box"></ha-icon>Apri il PDF</button>` : nothing}
+    </div>`;
+  }
+
+  private _openPdf(path: string): void {
+    const url = this.hass?.hassUrl ? this.hass.hassUrl(path) : path;
+    window.open(url, "_blank", "noopener");
   }
 
   render() {
@@ -198,6 +226,7 @@ export class ConsumiDetailDialog extends LitElement {
     .line { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; font-size: 14px; border-bottom: 1px solid var(--divider-color, #e0e0e0); font-variant-numeric: tabular-nums; }
     .line.total { font-weight: 600; border-bottom: 0; }
     .table { margin-top: 4px; }
+    .pdf { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; min-height: 44px; border-radius: 12px; border: 1px solid var(--divider-color, #e0e0e0); background: transparent; cursor: pointer; font-size: 14px; --mdc-icon-size: 20px; }
     .note { font-size: 13px; line-height: 1.4; color: var(--secondary-text-color, #727272); margin: 10px 0 0; }
     .foot { display: flex; justify-content: flex-end; margin-top: 14px; }
     .btn { border: 0; background: var(--secondary-background-color, #f0f0f0); color: var(--primary-text-color, #212121); font: inherit; font-size: 14px; font-weight: 500; padding: 0 16px; min-height: 44px; border-radius: 12px; cursor: pointer; }

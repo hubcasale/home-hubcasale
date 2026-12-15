@@ -18,7 +18,7 @@ customElements.define('ha-icon', class extends HTMLElement{connectedCallback(){t
 <script type="module" src="build/home-hubcasale.js?m=energia"></script>
 <script type="module">
 // Pagina di prova con dati finti. Parametri: theme=dark, tab=now|today|week|month|year, open=<chiave>|_meter|_unmonitored|bill,
-// empty=1 (nessun consumatore), bill=0, load=<W del contatore>, rows=<max_rows>, idle=1, wide=1
+// empty=1 (nessun consumatore), bill=0, real=1 (bollette vere Octopus), load=<W del contatore>, rows=<max_rows>, idle=1, wide=1
 const params = new URLSearchParams(location.search);
 const dark = params.get("theme") === "dark";
 if (dark) document.body.classList.add("dark");
@@ -42,7 +42,8 @@ const defs = params.get("empty") ? [] : [
   ["ups", "UPS e server", "mdi:server", null, 2.1, false, "_meter"],
 ];
 const meterW = Number(params.get("load") || 7399);
-const states = { "sensor.linea_16a_power": { state: String(meterW), attributes: { unit_of_measurement: "W" } } };
+const states = { "sensor.linea_16a_power": { state: String(meterW), attributes: { unit_of_measurement: "W" } },
+  "sensor.studio_octopus_hubcasale_ultima_bolletta": { state: "196.21", attributes: { bollette: [{ numero: "KE-26-A7F96930-010", pdf: "/api/finto.pdf" }] } } };
 const consumers = defs.map(([key, name, icon, w, daily, hasPower, parent]) => {
   if (hasPower) states[`sensor.${key}_power`] = { state: String(w), attributes: { unit_of_measurement: "W" } };
   const kids = defs.filter((d) => d[6] === key);
@@ -56,7 +57,12 @@ const bill = (k) => { const e = k * 0.099 + 6, t = k * 0.00889 + 12.3, o = k * 0
 const info = {
   version: "0.1.0", now: new Date().toISOString(),
   tariff: { mode: "entity", band: 3, price: 0.099, full_price: 0.19 }, contract_kw: 6, available_kw: 6.6, overload: params.get("overload") ? 1 : 0,
-  bill: params.get("bill") === "0" ? { enabled: false } : { enabled: true, month: bill(857), last_month: bill(1316), year: bill(8147), last_year: bill(2062), forecast: bill(1180) },
+  bill: params.get("bill") === "0" ? { enabled: false } : params.get("real") === "1"
+    ? { enabled: true, month: { ...bill(305), fonte: "stima", stima_senza_taratura: 60.1 }, last_month: { ...bill(921), totale: 201.89, fonte: "bolletta", mesi_fatturati: ["2026-10"] },
+        year: { ...bill(7786), totale: 1776.52, fonte: "misto", mesi_fatturati: ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"] }, last_year: bill(2062), forecast: bill(1180),
+        real: { entity: "sensor.studio_octopus_hubcasale_ultima_bolletta", months: ["2026-09", "2026-10"], factor: 1.12, calibration_months: ["2026-09", "2026-10"],
+                last_bill: { numero: "KE-26-A7F96930-010", emessa: "2026-11-17", dal: "2026-10-01", al: "2026-10-31", importo: 196.21, consumo: 921, unita: "kWh", entity: "sensor.studio_octopus_hubcasale_ultima_bolletta" } } }
+    : { enabled: true, month: bill(857), last_month: bill(1316), year: bill(8147), last_year: bill(2062), forecast: bill(1180) },
   peak: { w: 7421, at: "00:42" },
   meter: { key: "_meter", name: "Contatore", icon: "mdi:meter-electric", power_entities: ["sensor.linea_16a_power"], energy_entities: ["sensor.linea_16a_energy"], power: meterW, periods: periods(meterDaily),
     bands: { today: [0, 0, 8.58], yesterday: [0, 12.1, 26.7], week: [61.2, 40.3, 147.5], month: [219.9, 143.9, 493.0], last_month: [253, 184.5, 878.4], year: [1550.8, 1095.7, 5500.9] }, entities: {} },

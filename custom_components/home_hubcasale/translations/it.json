@@ -81,7 +81,8 @@
           "transport_kwh": "Trasporto, quota energia",
           "charges_kwh": "Oneri di sistema, quota energia",
           "excise_kwh": "Accise",
-          "vat": "IVA"
+          "vat": "IVA",
+          "bills_entity": "Sensore delle bollette vere"
         },
         "data_description": {
           "energy_fixed_year": "Commercializzazione e altre quote fisse della materia energia, sommate su un anno.",
@@ -92,7 +93,8 @@
           "charges_kwh": "ASOS più ARIM.",
           "excise_kwh": "Imposta erariale: 0,0227 €/kWh. Sotto i 370 kWh al mese, per residenti fino a 3 kW, una parte è esente: qui non se ne tiene conto.",
           "other_month": "Sconti o addebiti fissi mensili, con il segno: uno sconto di 7,80 € si scrive -7,80.",
-          "full_cost": "Se attivo, i costi di contatore e consumatori sono quelli veri in bolletta (senza le quote fisse); altrimenti solo l'energia."
+          "full_cost": "Se attivo, i costi di contatore e consumatori sono quelli veri in bolletta (senza le quote fisse); altrimenti solo l'energia.",
+          "bills_entity": "Facoltativo: un sensore dell'integrazione Octopus Energy Italia Bollette (per esempio «Costo ultimo mese»). I mesi già fatturati prendono la spesa vera; la stima dei mesi non ancora fatturati si tara sulle ultime bollette."
         }
       },
       "energia_alerts": {

@@ -81,7 +81,8 @@
           "transport_kwh": "Transport, per kWh",
           "charges_kwh": "System charges, per kWh",
           "excise_kwh": "Excise",
-          "vat": "VAT"
+          "vat": "VAT",
+          "bills_entity": "Real bills sensor"
         },
         "data_description": {
           "energy_fixed_year": "Retail fee and other fixed energy items, summed over a year.",
@@ -92,7 +93,8 @@
           "charges_kwh": "ASOS plus ARIM.",
           "excise_kwh": "Excise duty per kWh. The exemption for low monthly consumption is not modelled.",
           "other_month": "Fixed monthly discounts or charges, signed: a 7.80 discount is -7.80.",
-          "full_cost": "When on, meter and consumer costs are the real billed ones (without fixed fees); otherwise energy only."
+          "full_cost": "When on, meter and consumer costs are the real billed ones (without fixed fees); otherwise energy only.",
+          "bills_entity": "Optional: a sensor of the Octopus Energy Italia Bollette integration (e.g. «Cost last month»). Billed months take the real cost; the estimate of the months not billed yet is calibrated on the latest bills."
         }
       },
       "energia_alerts": {

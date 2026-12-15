@@ -1,5 +1,5 @@
 /** Logica della scheda senza DOM: formati, colori, righe della classifica, barra a segmenti, grafico. Provata in test/card-logic.test.ts. */
-import type { CardConfig, ConsumiInfo, HassState, Period, Tab } from "./types";
+import type { BillEstimate, RealBills, CardConfig, ConsumiInfo, HassState, Period, Tab } from "./types";
 
 export const METER = "_meter";
 export const UNMONITORED = "_unmonitored";
@@ -60,6 +60,43 @@ export function monthName(iso: string, offset = 0): string {
   const d = new Date(iso);
   const m = (((Number.isNaN(d.getTime()) ? 0 : d.getMonth()) + offset) % 12 + 12) % 12;
   return MONTHS_LONG[m];
+}
+
+// ------------------------------------------------------------------ bollette vere
+/** "2026-10" → "ottobre 2026" (oppure solo "ottobre" con `year` falso) */
+export function ymLabel(ym: string, year = true): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym || "");
+  if (!m) return ym || "";
+  const name = MONTHS_LONG[Number(m[2]) - 1] ?? ym;
+  return year ? `${name} ${m[1]}` : name;
+}
+
+/** "2026-11-17" → "17/11/2026" */
+export function dmy(iso: string | undefined | null): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+
+/** Titolo della bolletta di un periodo: vera, stimata o in parte vera. */
+export function billTitle(est: BillEstimate | undefined): string {
+  if (est?.fonte === "bolletta") return "Bolletta";
+  if (est?.fonte === "misto") return "Bollette e stima";
+  return "Bolletta stimata";
+}
+
+/** Spiegazione sotto le voci della bolletta: da dove vengono i numeri. */
+export function billNote(est: BillEstimate | undefined, real: RealBills | undefined, yearView: boolean): string {
+  const parts: string[] = [];
+  const billed = est?.mesi_fatturati ?? [];
+  if (est?.fonte === "bolletta") parts.push("Totale della bolletta vera; le voci sono la stima riproporzionata su quel totale.");
+  else if (est?.fonte === "misto") parts.push(`Bollette vere per ${billed.length === 1 ? "un mese" : `${billed.length} mesi`} (fino a ${ymLabel(billed[billed.length - 1], false)}), stima per gli altri.`);
+  else parts.push(`Stima fatta con le voci inserite nelle opzioni di Home Hubcasale: le quote fisse contano per un mese intero${yearView ? " per ogni mese iniziato" : ""}.`);
+  if (est?.fonte !== "bolletta" && real && real.calibration_months.length && Math.abs(real.factor - 1) >= 0.005) {
+    const n = real.calibration_months.length;
+    const pct = Math.round((real.factor - 1) * 100);
+    parts.push(`Stima tarata sulle ${n === 1 ? "ultima bolletta" : `ultime ${n} bollette`}: ${pct > 0 ? "+" : ""}${pct}% rispetto alle voci delle opzioni.`);
+  }
+  return parts.join(" ");
 }
 
 // ------------------------------------------------------------------ colori

@@ -9,12 +9,14 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_BILLS_ENTITY,
     CONF_NOTIFY,
     CONF_OVERLOAD,
     CONF_OVERLOAD_MINUTES,
@@ -46,6 +48,8 @@ from .engine import (
     PowerHold,
     Source,
     band,
+    calibration,
+    compose,
     contract_power,
     day_labels,
     forecast_month,
@@ -56,6 +60,7 @@ from .engine import (
     parse_bill,
     parse_consumer,
     parse_meter,
+    parse_real_months,
     parse_tariff,
     period_ranges,
     to_kwh,
@@ -114,6 +119,9 @@ class ConsumiController:
                 self._watch.setdefault(ent, []).append((key, "power"))
         for ent in self.tariff.entities:
             self._watch.setdefault(ent, []).append((METER, "price"))
+        # integrazione delle bollette vere: l'entità scelta e le sue sorelle dello stesso dispositivo
+        self.bills_entity: str = str(options.get(CONF_BILLS_ENTITY) or "")
+        self.bills_entities: list[str] = [self.bills_entity] if self.bills_entity else []
 
     # ------------------------------------------------------------------ avvio e arresto
     async def async_start(self) -> None:
@@ -136,6 +144,10 @@ class ConsumiController:
                 self._read_energy(key, ent, ts)
             if src.power_entities:
                 self._read_power(key, ts)
+        if self.bills_entity:
+            self.bills_entities = _siblings(self.hass, self.bills_entity)
+            for ent in self.bills_entities:
+                self._watch.setdefault(ent, []).append((METER, "bills"))
         if self._watch:
             self._unsub.append(async_track_state_change_event(self.hass, list(self._watch), self._on_state))
         self._unsub.append(async_track_time_interval(self.hass, self._on_tick, timedelta(seconds=TICK_SECONDS)))
@@ -390,6 +402,30 @@ class ConsumiController:
         return result
 
     # ------------------------------------------------------------------ dati per entità e scheda
+    # ------------------------------------------------------------------ bollette vere
+    def _bills_attr(self, name: str) -> Any:
+        """Primo attributo ``name`` trovato tra le entità dell'integrazione delle bollette."""
+        for ent in self.bills_entities:
+            state = self.hass.states.get(ent)
+            if state is not None and name in state.attributes:
+                return state.attributes[name]
+        return None
+
+    def real_months(self) -> dict[str, dict[str, float]]:
+        return parse_real_months(self._bills_attr("mesi")) if self.bills_entities else {}
+
+    def last_bill(self) -> dict[str, Any] | None:
+        """Ultima bolletta emessa (senza il collegamento al PDF, che scade: la scheda lo legge dall'entità)."""
+        bills = self._bills_attr("bollette")
+        if not isinstance(bills, list) or not bills or not isinstance(bills[0], dict):
+            return None
+        b = bills[0]
+        entity = next((e for e in self.bills_entities if (s := self.hass.states.get(e)) is not None and "bollette" in s.attributes), None)
+        return {
+            **{k: b.get(k) for k in ("numero", "emessa", "dal", "al", "importo", "consumo", "unita")},
+            "entity": entity,
+        }
+
     def snapshot(self) -> dict[str, Any]:
         """Fotografia di adesso: potenze, periodi, tariffa, bolletta. Ricalcolata solo quando qualcosa cambia."""
         if self._snap is not None:
@@ -421,16 +457,25 @@ class ConsumiController:
         peak = self.ledger.day(METER, today)
         bill: dict[str, Any] = {"enabled": self.bill.enabled}
         if self.bill.enabled:
-            month, last_month, year, last_year = (meter_sum[p] for p in ("month", "last_month", "year", "last_year"))
+            month = meter_sum["month"]
             fraction = (now.hour * 3600 + now.minute * 60 + now.second) / 86400
             fk, fe = forecast_month(month["k"], month["e"], today, fraction)
+            # mesi interi dal gennaio dell'anno scorso a oggi: (AAAA-MM, kWh, EUR di energia)
+            labels = month_labels(today, today.month + 12)
+            series = self.ledger.series_months(METER, today, len(labels))
+            months = [(ym, p["k"], p["e"]) for ym, p in zip(labels, series)]
+            real = self.real_months()
+            factor, used = calibration(self.bill, real, {ym: (k, e) for ym, k, e in months[:-1]}) if real else (1.0, [])
+            ym_now = months[-1][0]
             bill.update(
-                month=self.bill.estimate(month["k"], month["e"]),
-                last_month=self.bill.estimate(last_month["k"], last_month["e"]),
-                year=self.bill.estimate(year["k"], year["e"], today.month),
-                last_year=self.bill.estimate(last_year["k"], last_year["e"], 12),
-                forecast=self.bill.estimate(fk, fe),
+                month=compose(self.bill, [(ym_now, month["k"], month["e"])], real, factor),
+                last_month=compose(self.bill, months[-2:-1], real, factor),
+                year=compose(self.bill, months[12:], real, factor),
+                last_year=compose(self.bill, months[:12], real, factor),
+                forecast=compose(self.bill, [(ym_now, fk, fe)], {}, factor),
             )
+            if self.bills_entity:
+                bill["real"] = {"entity": self.bills_entity, "months": sorted(real), "factor": factor, "calibration_months": used, "last_bill": self.last_bill()}
         self._snap = {
             "now": now.isoformat(),
             "tariff": {"mode": self.tariff.mode, "band": b, "price": round(self.price(b), 5), "full_price": round(self.bill.cost(1.0, self.price(b)), 5)},
@@ -496,7 +541,13 @@ class ConsumiController:
             unmon_k.append(round(k, 3))
             unmon_c.append(round(self.bill.cost(k, e), 2))
         series[UNMONITORED] = {"k": unmon_k, "c": unmon_c}
-        return {"granularity": granularity, "labels": labels, "series": series}
+        out: dict[str, Any] = {"granularity": granularity, "labels": labels, "series": series}
+        if granularity == "month" and self.bill.enabled and (real := self.real_months()):
+            # i mesi fatturati del contatore prendono la spesa vera della bolletta
+            billed = [ym in real for ym in labels]
+            series[METER]["c"] = [round(real[ym]["c"], 2) if hit else c for ym, hit, c in zip(labels, billed, series[METER]["c"])]
+            out["billed"] = billed
+        return out
 
 
 def _services(value: Any) -> list[str]:
@@ -509,3 +560,13 @@ def _r(value: float | None) -> float | None:
 
 def _previous_month(today: date) -> str:
     return (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+
+
+def _siblings(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """L'entità e quelle dello stesso dispositivo (l'integrazione delle bollette mette mesi e bollette in sensori diversi)."""
+    reg = er.async_get(hass)
+    entry = reg.async_get(entity_id)
+    if entry is None or entry.device_id is None:
+        return [entity_id]
+    others = [e.entity_id for e in er.async_entries_for_device(reg, entry.device_id) if e.entity_id != entity_id and e.domain == "sensor"]
+    return [entity_id, *sorted(others)]

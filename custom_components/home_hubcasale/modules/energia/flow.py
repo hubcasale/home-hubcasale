@@ -17,6 +17,7 @@ from homeassistant.helpers import selector
 from .engine import PARENT_METER, PARENT_NONE
 from .const import (
     CONF_BILL,
+    CONF_BILLS_ENTITY,
     CONF_CHARGES_KWH,
     CONF_CONTRACT_KW,
     CONF_CONTRACT_KW_F3,
@@ -151,6 +152,7 @@ class EnergiaOptionsSteps(OptionsFlow):
                 vol.Required(CONF_EXCISE_KWH): _PRICE,
                 vol.Required(CONF_VAT): _number(0, 100, 0.1, "%"),
                 vol.Required(CONF_OTHER_MONTH): _number(-1000, 1000, 0.01, "€/mese"),
+                vol.Optional(CONF_BILLS_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
             }
         )
         return self._energia_page("energia_bill", schema, user_input)

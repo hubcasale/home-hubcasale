@@ -365,3 +365,69 @@ def test_overload_message():
     assert "3,60 kW su 3,0 kW" in text
     assert "Forno 2,10 kW, Frigo 90 W" in text
     assert e.overload_message(2, 4500, 3.0, [])[0] == "Distacco del contatore imminente"
+
+
+# ------------------------------------------------------------------ bollette vere
+_MESI = [
+    {"mese": "2026-09", "consumo": 778.0, "costo": 173.26, "fisso": 8.72},
+    {"mese": "2026-10", "consumo": 921.0, "costo": 201.89, "fisso": 8.72},
+    {"mese": "rotto", "consumo": 1, "costo": 1},
+    {"mese": "2026-08", "consumo": None, "costo": 10},
+]
+_BILL = e.Bill(enabled=True, transport_kwh=0.01, charges_kwh=0.03, excise_kwh=0.0227, vat=10, transport_fixed_year=24)
+
+
+def test_parse_real_months_keeps_only_valid_months():
+    real = e.parse_real_months(_MESI)
+    assert real == {"2026-09": {"k": 778.0, "c": 173.26}, "2026-10": {"k": 921.0, "c": 201.89}}
+    assert e.parse_real_months(None) == {}
+    assert e.parse_real_months("x") == {}
+
+
+def test_calibration_uses_months_where_the_meter_agrees_with_the_bill():
+    real = e.parse_real_months(_MESI)
+    measured = {"2026-09": (780.0, 780 * 0.1), "2026-10": (600.0, 60.0)}   # ottobre: storico incompleto, non conta
+    factor, used = e.calibration(_BILL, real, measured)
+    assert used == ["2026-09"]
+    est = _BILL.estimate(780.0, 78.0)["totale"]
+    assert factor == pytest.approx(173.26 * 780 / 778 / est, abs=1e-4)
+
+
+def test_calibration_without_good_months_or_with_absurd_factor():
+    real = e.parse_real_months(_MESI)
+    assert e.calibration(_BILL, real, {}) == (1.0, [])
+    assert e.calibration(_BILL, {"2026-10": {"k": 921.0, "c": 5000.0}}, {"2026-10": (921.0, 92.0)}) == (1.0, [])
+
+
+def test_compose_billed_month_takes_the_real_total():
+    real = e.parse_real_months(_MESI)
+    out = e.compose(_BILL, [("2026-10", 900.0, 90.0)], real, 1.3)
+    assert out["fonte"] == "bolletta"
+    assert out["totale"] == 201.89
+    assert out["kwh"] == 921.0
+    assert out["mesi_fatturati"] == ["2026-10"]
+    parts = sum(out[p] for p in ("energia", "trasporto", "oneri", "accise", "altro", "iva"))
+    assert parts == pytest.approx(201.89, abs=0.05)
+    assert "stima_senza_taratura" not in out
+
+
+def test_compose_mixed_year_and_calibrated_estimate():
+    real = e.parse_real_months(_MESI)
+    months = [("2026-09", 780.0, 78.0), ("2026-10", 920.0, 92.0), ("2026-11", 700.0, 70.0)]
+    out = e.compose(_BILL, months, real, 1.2)
+    nov = _BILL.estimate(700.0, 70.0)["totale"]
+    assert out["fonte"] == "misto"
+    assert out["totale"] == pytest.approx(173.26 + 201.89 + nov * 1.2, abs=0.02)
+    assert out["kwh"] == pytest.approx(778 + 921 + 700)
+    only_estimate = e.compose(_BILL, [("2026-11", 700.0, 70.0)], real, 1.2)
+    assert only_estimate["fonte"] == "stima"
+    assert only_estimate["stima_senza_taratura"] == nov
+    assert only_estimate["totale"] == pytest.approx(nov * 1.2, abs=0.01)
+
+
+def test_compose_without_real_bills_matches_the_old_estimate():
+    months = [("2026-01", 300.0, 30.0), ("2026-02", 280.0, 28.0)]
+    out = e.compose(_BILL, months, {})
+    old = _BILL.estimate(580.0, 58.0, 2)
+    for k in ("energia", "trasporto", "oneri", "accise", "iva", "totale"):
+        assert out[k] == pytest.approx(old[k], abs=0.02)

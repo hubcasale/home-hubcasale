@@ -7,6 +7,7 @@ from __future__ import annotations
 from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+import math
 import re
 from typing import Any, Callable, Iterable
 
@@ -237,6 +238,104 @@ def parse_bill(options: dict[str, Any]) -> Bill:
         vat=_num(options.get("vat"), 10.0, 0, 100),
         contract_kw=_num(options.get("contract_kw"), 3.0, 0.5, 1000),
     )
+
+
+# ---------------------------------------------------------------------------------------- bollette vere
+CALIBRATION_MONTHS = 6          # mesi fatturati più recenti usati per la taratura
+CALIBRATION_TOLERANCE = 0.15    # un mese conta solo se i kWh del contatore e della bolletta differiscono al più del 15%
+CALIBRATION_LIMITS = (0.5, 2.0)  # fattore di taratura ammesso: fuori da qui qualcosa non torna e si lascia la stima com'è
+_BILL_PARTS = ("energia", "trasporto", "oneri", "accise", "altro", "iva")
+_YM = re.compile(r"^\d{4}-\d{2}$")
+
+
+def parse_real_months(value: Any) -> dict[str, dict[str, float]]:
+    """Mesi fatturati dall'attributo ``mesi`` dell'integrazione delle bollette: {"AAAA-MM": {"k": kWh, "c": EUR}}.
+
+    ``costo`` è la spesa lorda della fornitura in quel mese (tasse comprese, senza canone TV e partite di altri periodi).
+    """
+    out: dict[str, dict[str, float]] = {}
+    if not isinstance(value, list):
+        return out
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        ym = str(item.get("mese") or "")
+        try:
+            kwh = float(item.get("consumo"))
+            cost = float(item.get("costo"))
+        except (TypeError, ValueError):
+            continue
+        if _YM.match(ym) and math.isfinite(kwh) and math.isfinite(cost) and cost >= 0:
+            out[ym] = {"k": kwh, "c": cost}
+    return out
+
+
+def calibration(bill: Bill, real: dict[str, dict[str, float]], measured: dict[str, tuple[float, float]]) -> tuple[float, list[str]]:
+    """Fattore che porta la stima sulle bollette vere, e i mesi da cui viene.
+
+    Contano i mesi fatturati più recenti in cui il contatore ha misurato quasi gli stessi kWh della bolletta
+    (altrimenti lo storico di quel mese è incompleto e il confronto non vale).
+    """
+    used: list[str] = []
+    real_sum = est_sum = 0.0
+    for ym in sorted(real, reverse=True):
+        k, e = measured.get(ym, (0.0, 0.0))
+        rk = real[ym]["k"]
+        if k <= 0 or rk <= 0 or abs(k - rk) / rk > CALIBRATION_TOLERANCE:
+            continue
+        est = bill.estimate(k, e)["totale"]
+        if est <= 0:
+            continue
+        # la bolletta vera si confronta coi kWh della bolletta, non con quelli del contatore
+        real_sum += real[ym]["c"] * k / rk
+        est_sum += est
+        used.append(ym)
+        if len(used) >= CALIBRATION_MONTHS:
+            break
+    if not used:
+        return 1.0, []
+    factor = real_sum / est_sum
+    if not CALIBRATION_LIMITS[0] <= factor <= CALIBRATION_LIMITS[1]:
+        return 1.0, []
+    return round(factor, 4), sorted(used)
+
+
+def _scaled(est: dict[str, float], factor: float) -> dict[str, float]:
+    return {k: (round(v * factor, 2) if k in _BILL_PARTS or k == "totale" else v) for k, v in est.items()}
+
+
+def compose(bill: Bill, months: list[tuple[str, float, float]], real: dict[str, dict[str, float]], factor: float = 1.0) -> dict[str, Any]:
+    """Bolletta di un periodo fatto di mesi interi: (AAAA-MM, kWh misurati, EUR di energia) per ciascuno.
+
+    I mesi già fatturati prendono il totale vero (e le voci della stima riproporzionate su quel totale);
+    gli altri la stima, corretta dal fattore di taratura. ``fonte`` dice da dove vengono i numeri:
+    "bolletta", "stima" o "misto".
+    """
+    out = {"kwh": 0.0, **{p: 0.0 for p in _BILL_PARTS}, "totale": 0.0}
+    billed: list[str] = []
+    raw_total = 0.0
+    for ym, k, e in months:
+        est = bill.estimate(k, e)
+        raw_total += est["totale"]
+        if ym in real:
+            r = real[ym]
+            part = _scaled(est, r["c"] / est["totale"]) if est["totale"] > 0 else {**{p: 0.0 for p in _BILL_PARTS}, "energia": r["c"]}
+            part["totale"] = r["c"]
+            part["kwh"] = r["k"]
+            billed.append(ym)
+        else:
+            part = _scaled(est, factor)
+        out["kwh"] += part["kwh"]
+        for p in _BILL_PARTS:
+            out[p] += part[p]
+        out["totale"] += part["totale"]
+    result: dict[str, Any] = {k: round(v, 3 if k == "kwh" else 2) for k, v in out.items()}
+    result["fonte"] = "bolletta" if billed and len(billed) == len(months) else "misto" if billed else "stima"
+    if billed:
+        result["mesi_fatturati"] = billed
+    if result["fonte"] != "bolletta":
+        result["stima_senza_taratura"] = round(raw_total, 2)
+    return result
 
 
 # ---------------------------------------------------------------------------------------- letture

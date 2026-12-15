@@ -9,6 +9,7 @@ export interface HomeAssistant {
   states: Record<string, HassState | undefined>;
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
   themes?: { darkMode?: boolean };
+  hassUrl?(path?: string): string;
 }
 
 export type Period = "today" | "yesterday" | "week" | "last_week" | "month" | "last_month" | "year" | "last_year";
@@ -58,6 +59,30 @@ export interface BillEstimate {
   altro?: number;
   iva: number;
   totale: number;
+  /** da dove vengono i numeri: bolletta vera, stima, oppure mesi fatturati più mesi stimati */
+  fonte?: "bolletta" | "stima" | "misto";
+  mesi_fatturati?: string[];
+  stima_senza_taratura?: number;
+}
+
+export interface LastBill {
+  numero?: string;
+  emessa?: string;
+  dal?: string;
+  al?: string;
+  importo?: number;
+  consumo?: number;
+  unita?: string;
+  /** entità con l'attributo `bollette` (il collegamento al PDF scade: si legge da lì) */
+  entity?: string | null;
+}
+
+export interface RealBills {
+  entity: string;
+  months: string[];
+  factor: number;
+  calibration_months: string[];
+  last_bill?: LastBill | null;
 }
 
 export interface BillInfo {
@@ -67,6 +92,7 @@ export interface BillInfo {
   year?: BillEstimate;
   last_year?: BillEstimate;
   forecast?: BillEstimate;
+  real?: RealBills;
 }
 
 export interface ConsumiInfo {

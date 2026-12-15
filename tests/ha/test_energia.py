@@ -365,6 +365,49 @@ async def test_full_cost_and_bill(hass: HomeAssistant, freezer) -> None:
     assert bill.attributes["previsione_kwh"] > 10
 
 
+BILLS = "sensor.octopus_costo_ultimo_mese"
+
+
+async def test_real_bills_replace_the_estimate(hass: HomeAssistant, freezer, hass_ws_client, hass_admin_user) -> None:
+    hass.states.async_set(BILLS, "150.0", {
+        "mesi": [{"mese": "2030-09", "consumo": 500.0, "costo": 150.0, "fisso": 8.72}],
+        "bollette": [{"numero": "KE-1", "emessa": "2030-10-17", "dal": "2030-09-01", "al": "2030-09-30", "importo": 159.0, "consumo": 500.0, "unita": "kWh", "pdf": "/api/x?authSig=segreto"}],
+    })
+    entry = await _setup(hass, freezer, bill_enabled=True, full_cost=True, vat=10, bills_entity=BILLS)
+    freezer.move_to(T0 + timedelta(minutes=30))
+    _kwh(hass, M_E, 5010.0)
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, T0 + timedelta(minutes=31))
+
+    last = _state(hass, entry, "generale", "bolletta_mese_scorso")
+    assert float(last.state) == 150.0
+    assert last.attributes["fonte"] == "bolletta"
+    assert last.attributes["kwh"] == 500.0
+    month = _state(hass, entry, "generale", "bolletta_mese")
+    assert month.attributes["fonte"] == "stima"           # settembre senza storico del contatore: niente taratura
+    year = _state(hass, entry, "generale", "bolletta_anno")
+    assert year.attributes["fonte"] == "misto"
+    assert float(year.state) == pytest.approx(150.0 + float(month.state), abs=0.01)
+
+    refresh = await hass.auth.async_create_refresh_token(hass_admin_user, CLIENT_ID)
+    client = await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
+    await client.send_json({"id": 1, "type": "home_hubcasale/energia/info"})
+    real = (await client.receive_json())["result"]["bill"]["real"]
+    assert real["entity"] == BILLS and real["months"] == ["2030-09"] and real["factor"] == 1.0
+    assert real["last_bill"]["importo"] == 159.0 and real["last_bill"]["entity"] == BILLS
+    assert "pdf" not in real["last_bill"]
+    await client.send_json({"id": 2, "type": "home_hubcasale/energia/stats", "granularity": "month", "count": 2})
+    stats = (await client.receive_json())["result"]
+    assert stats["series"][METER]["c"][0] == 150.0
+    assert stats["billed"] == [True, False]
+
+    # la bolletta corretta arriva: le entità seguono
+    hass.states.async_set(BILLS, "160.0", {"mesi": [{"mese": "2030-09", "consumo": 500.0, "costo": 160.0}]})
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, T0 + timedelta(minutes=33))
+    assert float(_state(hass, entry, "generale", "bolletta_mese_scorso").state) == 160.0
+
+
 async def test_periods_roll_over_at_midnight(hass: HomeAssistant, freezer) -> None:
     entry = await _setup(hass, freezer, start=T0.replace(hour=23, minute=50))
     freezer.move_to(T0.replace(hour=23, minute=55))

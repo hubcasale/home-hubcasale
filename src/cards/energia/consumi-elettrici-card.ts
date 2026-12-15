@@ -5,7 +5,7 @@ import "./card-editor";
 import { tintColor } from "./color-logic";
 import "./detail-dialog";
 import {
-  METER, PREVIOUS, TABS, UNMONITORED, cardSize, chartRange, colorFor, fmtEur, fmtKwh, fmtPct, fmtPrice, fmtWatt, livePowers, meterModel, monthName, ranking, rgba,
+  METER, PREVIOUS, TABS, UNMONITORED, cardSize, chartRange, colorFor, fmtEur, fmtKwh, fmtPct, fmtPrice, fmtWatt, livePowers, meterModel, monthName, ranking, rgba, ymLabel, dmy,
   segments, type Row,
 } from "./card-logic";
 import type { ConsumiDetailDialog } from "./detail-dialog";
@@ -236,6 +236,15 @@ export class ConsumiElettriciCard extends LitElement {
             </span>
           </button>`
         : nothing}
+      ${cfg.show_bill !== false && info.bill.enabled && info.bill.real?.last_bill
+        ? html`<button class="bill last" @click=${() => this._open("bill")}>
+            <span class="shape neutral"><ha-icon icon="mdi:file-document-check-outline"></ha-icon></span>
+            <span class="main">
+              <span class="top"><span class="name">Ultima bolletta${info.bill.real.last_bill.dal ? ` · ${ymLabel(info.bill.real.last_bill.dal.slice(0, 7), false)}` : ""}</span><span class="value">${fmtEur(info.bill.real.last_bill.importo)}</span></span>
+              <span class="secondary">${[info.bill.real.last_bill.consumo != null ? fmtKwh(info.bill.real.last_bill.consumo) : "", info.bill.real.last_bill.emessa ? `emessa il ${dmy(info.bill.real.last_bill.emessa)}` : ""].filter(Boolean).join(" · ")}</span>
+            </span>
+          </button>`
+        : nothing}
     </ha-card>`;
   }
 
@@ -303,6 +312,7 @@ export class ConsumiElettriciCard extends LitElement {
     .block { border-top: 1px solid var(--divider-color, #e0e0e0); padding: 12px 4px 0; }
     .btitle { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--secondary-text-color, #727272); margin-bottom: 8px; }
     .bill { border-top: 1px solid var(--divider-color, #e0e0e0); border-radius: 0 0 12px 12px; padding-top: 12px; }
+    .bill.last { border-top: 0; padding-top: 4px; margin-top: -8px; }
 
     @media (prefers-reduced-motion: reduce) { .mfill, .fill { transition: none; } }
   `;
