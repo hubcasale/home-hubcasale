@@ -120,3 +120,39 @@ test("controllo sacchi: senza la quota di prima si usa la stima e non si da' la 
   assert.equal(checkBags(0, depthAtKg(50), null, 40), null);
   assert.equal(checkBags(1, NaN, null, 40), null);
 });
+
+import { rollingPerDay } from "../src/cards/impianto/hopper-logic";
+
+test("media mobile di 7 giorni: chili della finestra diviso i giorni coperti, uguale in ogni giorno della settimana", () => {
+  const H = 3600000;
+  const now = new Date(2026, 11, 15, 6, 35).getTime(); // martedi' mattina: con i contatori si usava il mese
+  const lastHour = new Date(2026, 11, 15, 5, 0).getTime();
+  const rows = [];
+  for (let t = lastHour; t >= now - 7 * 24 * H; t -= H) rows.push({ start: t, end: t + H, change: 0.85 });
+  const v = rollingPerDay(rows, now)!;
+  assert.ok(Math.abs(v - 0.85 * 24) < 1e-6);
+  // righe piu' vecchie di 7 giorni non contano
+  rows.push({ start: now - 9 * 24 * H, end: now - 9 * 24 * H + H, change: 500 });
+  assert.ok(Math.abs(rollingPerDay(rows, now)! - 0.85 * 24) < 1e-6);
+  // date come testo ISO
+  const iso = rows.slice(0, 72).map((r) => ({ start: new Date(r.start).toISOString(), end: new Date(r.end).toISOString(), change: r.change }));
+  assert.ok(Math.abs(rollingPerDay(iso, now)! - 0.85 * 24) < 1e-6);
+});
+
+test("media mobile: storico corto, vuoto o caldaia ferma non danno un numero", () => {
+  const H = 3600000;
+  const now = new Date(2026, 11, 15, 6, 35).getTime();
+  assert.equal(rollingPerDay(undefined, now), null);
+  assert.equal(rollingPerDay([], now), null);
+  const short = [];
+  for (let i = 1; i <= 30; i++) short.push({ start: now - i * H, end: now - (i - 1) * H, change: 1 });
+  assert.equal(rollingPerDay(short, now), null); // 30 ore: meno di 2 giorni
+  const three = [];
+  for (let i = 1; i <= 72; i++) three.push({ start: now - i * H, end: now - (i - 1) * H, change: 1 });
+  assert.ok(Math.abs(rollingPerDay(three, now)! - 24) < 1e-6); // 3 giorni di storico: si divide per 3, non per 7
+  const off = three.map((r) => ({ ...r, change: 0.01 }));
+  assert.equal(rollingPerDay(off, now), null);
+  // variazioni negative (contatore corretto a mano) non tolgono consumo
+  const neg = three.map((r, i) => ({ ...r, change: i === 0 ? -50 : 1 }));
+  assert.ok(rollingPerDay(neg, now)! > 23);
+});

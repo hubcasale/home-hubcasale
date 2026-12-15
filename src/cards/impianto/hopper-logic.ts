@@ -176,3 +176,40 @@ export function consumptionPerDay(week: number | null, month: number | null, now
   if (month !== null && monthDays >= 3 && month / monthDays >= 0.5) return month / monthDays;
   return fallback;
 }
+
+/** Una riga oraria delle statistiche a lungo termine del totale stimato (`recorder/statistics_during_period`, tipo change). */
+export interface ChangeRow {
+  start?: number | string;
+  end?: number | string;
+  change?: number | null;
+}
+
+export const ROLLING_DAYS = 7;
+
+/**
+ * Consumo medio al giorno degli ultimi 7 giorni, dalle variazioni orarie del totale stimato: chili consumati nella finestra
+ * diviso i giorni davvero coperti dalle righe (meno di 7 se lo storico e' piu' corto). E' la stessa media in qualunque giorno
+ * della settimana, a differenza dei contatori di settimana e mese che ripartono da zero. Con meno di 2 giorni di storico o con
+ * un consumo troppo basso (caldaia ferma) restituisce null e chi chiama usa consumptionPerDay.
+ */
+export function rollingPerDay(rows: ChangeRow[] | undefined, now: number, days = ROLLING_DAYS): number | null {
+  if (!rows?.length) return null;
+  const from = now - days * 86400000;
+  const ms = (v: number | string | undefined) => (typeof v === "number" ? v : v ? new Date(v).getTime() : NaN);
+  let kg = 0;
+  let first = Infinity;
+  let last = -Infinity;
+  for (const r of rows) {
+    const a = ms(r.start);
+    if (!Number.isFinite(a) || a < from - 1000 || a > now) continue;
+    const e = ms(r.end);
+    const b = Math.min(now, Number.isFinite(e) ? e : a + 3600000);
+    if (typeof r.change === "number" && Number.isFinite(r.change) && r.change > 0) kg += r.change;
+    first = Math.min(first, a);
+    last = Math.max(last, b);
+  }
+  const span = (last - first) / 86400000;
+  if (!(span >= 2)) return null;
+  const perDay = kg / span;
+  return perDay >= 0.5 ? perDay : null;
+}

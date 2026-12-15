@@ -12,7 +12,7 @@ import { parseNumeric, type Pt, type RawState } from "./charts-logic";
 import "./charts-dialog";
 import "./rooms-card";
 import { DEFAULT_ROOMS, normalizeRooms, roomExists } from "./rooms-logic";
-import { HOPPER, afterBags, consumptionPerDay, daysLeft, kgAtDepth, remainingKg } from "./hopper-logic";
+import { HOPPER, ROLLING_DAYS, afterBags, consumptionPerDay, daysLeft, kgAtDepth, remainingKg, rollingPerDay, type ChangeRow } from "./hopper-logic";
 import { hopperShape } from "./hopper-svg";
 import type { ImpiantoPelletDialog, PelletInfo } from "./pellet-dialog";
 import "./pellet-dialog";
@@ -162,6 +162,9 @@ export class ImpiantoOverviewCard extends LitElement {
   @state() private _trendPts: Record<string, Pt[]> = {};
   private _trendTimer?: number;
   private _trendLoadedAt = 0;
+  /** consumo medio degli ultimi 7 giorni (kg al giorno), dalle statistiche del totale stimato; null finche' non c'e' */
+  @state() private _pelletRolling: number | null = null;
+  private _pelletRollingAt = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -227,6 +230,7 @@ export class ImpiantoOverviewCard extends LitElement {
     }
     if (this._config?.layout === "split") this._observeFit();
     if (changed.has("hass") && this.hass && this._trendLoadedAt === 0) void this._loadTrends();
+    if (changed.has("hass") && this.hass && Date.now() - this._pelletRollingAt > 30 * 60000) void this._loadPelletRolling();
     if (this._config?.stufa && this._sections.stufa && this.hass && !this._stufaLoading && Date.now() - this._stufaLoadedAt > 5 * 60000) void this._loadStufa();
   }
 
@@ -1191,9 +1195,35 @@ export class ImpiantoOverviewCard extends LitElement {
     return remainingKg(this._n(e.pellet_ref_kg), this._n(e.pellet_total), this._n(e.pellet_ref_total));
   }
 
-  /** Consumo medio al giorno: dai contatori della settimana e del mese, diviso per i giorni trascorsi (vedi consumptionPerDay). */
+  /**
+   * Consumo medio al giorno: la media mobile degli ultimi 7 giorni (rollingPerDay). Finche' le statistiche non sono arrivate
+   * o lo storico e' troppo corto, i contatori della settimana e del mese (consumptionPerDay).
+   */
   private _pelletPerDay(): number {
-    return consumptionPerDay(this._n(this._e.pellet_week), this._n(this._e.pellet_month), new Date());
+    return this._pelletRolling ?? consumptionPerDay(this._n(this._e.pellet_week), this._n(this._e.pellet_month), new Date());
+  }
+
+  /** Legge le variazioni orarie del totale stimato degli ultimi 7 giorni; si ripete ogni mezz'ora. */
+  private async _loadPelletRolling(): Promise<void> {
+    if (!this.hass) return;
+    const id = this._e.pellet_total;
+    if (!id || !this.hass.states[id]) return;
+    this._pelletRollingAt = Date.now();
+    const now = Date.now();
+    try {
+      const cw = this.hass.callWS as unknown as (m: Record<string, unknown>) => Promise<Record<string, ChangeRow[]>>;
+      const st = await cw.call(this.hass, {
+        type: "recorder/statistics_during_period",
+        start_time: new Date(now - ROLLING_DAYS * 86400000).toISOString(),
+        end_time: new Date(now).toISOString(),
+        statistic_ids: [id],
+        period: "hour",
+        types: ["change"],
+      });
+      this._pelletRolling = rollingPerDay(st[id], now);
+    } catch {
+      // senza statistiche restano i contatori di settimana e mese
+    }
   }
 
   private _pelletInfo(): PelletInfo {
