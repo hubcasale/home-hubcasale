@@ -245,3 +245,12 @@ test("temperature minime: riga della modalità, scritta in alto e controlli (12/
   assert.deepEqual(validateSettings({ ...S, floor_night: 4 }), []);                                      // spente: non si controlla
   for (const k of ["block_floor", "floor_enabled", "floor_day", "floor_night", "floor_night_window", "floor_hysteresis"]) assert.ok(HELP[k]?.what, k);
 });
+
+test("validateSettings: stanze del termostato a muro", () => {
+  const room = { name: "Cucina", entity: "sensor.sensore_cucina_temperature", weight: 1, kind: "giorno" as const };
+  assert.deepEqual(validateSettings({ ...S, rooms: [room] }), []);
+  assert.match(validateSettings({ ...S, rooms: [{ ...room, name: " " }] })[0], /manca il nome/);
+  assert.match(validateSettings({ ...S, rooms: [{ ...room, name: "A|B" }] })[0], /non può contenere/);
+  assert.match(validateSettings({ ...S, rooms: [{ ...room, entity: "light.cucina" }] })[0], /sensor\.nome/);
+  assert.match(validateSettings({ ...S, rooms: Array.from({ length: 11 }, (_, i) => ({ ...room, name: `S${i}` })) })[0], /al massimo 10/);
+});

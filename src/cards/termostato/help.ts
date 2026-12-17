@@ -166,6 +166,18 @@ export const HELP: Record<string, HelpText> = {
     when: "Metti 0 per ripartire subito, come prima.",
     suggested: "5 minuti.",
   },
+  block_rooms: {
+    title: "Stanze",
+    what: "Le stanze di cui il termostato a muro fa la media per decidere quando scaldare. Il pannello legge i sensori da solo, direttamente da Zigbee2MQTT (MQTT), anche senza Home Assistant; l'elenco lo tiene in memoria. Il peso dice quanto conta una stanza: 0 la mostra ma non la conta (per esempio un bagno). Un sensore che tace da più di 3 ore non conta.",
+    when: "Mettici le stanze dove stai di più. Per i sensori Zigbee2MQTT l'argomento MQTT lo trova la scheda; per un altro sensore che pubblica su MQTT (per esempio uno Shelly con lo stato su MQTT acceso) scrivilo a mano nella stanza.",
+    suggested: "Le stanze abitate con peso 1, i bagni con peso 0, «scarta la più alta e la più bassa» acceso.",
+  },
+  rooms_trim: {
+    title: "Scarta la più alta e la più bassa",
+    what: "Con almeno 4 sensori validi il pannello toglie la stanza più calda e quella più fredda prima di fare la media: una stufa accesa in una stanza o una finestra aperta in un'altra non spostano il riscaldamento di tutta la casa. Con meno sensori fa la media semplice.",
+    when: "Quasi sempre. Spegnila se hai poche stanze e vuoi che contino tutte.",
+    suggested: "Accesa.",
+  },
   block_floor: {
     title: "Temperature minime",
     what: "Fuori dalle fasce del programma il termostato è a riposo e la casa si raffredda da sola. Con le minime accese, se il sensore delle stanze scende sotto la minima (di giorno o di notte) il riscaldamento parte e scalda fino a minima più isteresi, poi torna a riposo. Non cambia il programma: la scheda resta «spento» o «programma». Non vale a casa vuota (lì resta l'antigelo) né col timer.",

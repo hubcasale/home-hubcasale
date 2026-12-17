@@ -14,6 +14,16 @@ export interface HomeAssistant {
 
 export type TermoMode = "programma" | "fuori_programma" | "manuale" | "timer" | "spento";
 
+/** Una stanza del termostato a muro (17/12/2026): il pannello legge il sensore da MQTT e fa la media della casa. */
+export interface RoomSetting {
+  name: string;
+  entity: string;
+  weight: number;
+  kind: "giorno" | "notte" | "bagno" | "altro";
+  /** argomento MQTT scritto a mano, per i sensori che non sono Zigbee2MQTT (per esempio uno Shelly) */
+  topic?: string;
+}
+
 export interface TermoSettings {
   antigelo: number;
   min_target: number;
@@ -36,6 +46,9 @@ export interface TermoSettings {
   room_confirm_minutes: number;
   /** temperature minime (12/12/2026): a riposo il sensore collegato non scende sotto la minima di giorno o di notte */
   floor_enabled: boolean;
+  /** stanze del termostato a muro e «scarta la più alta e la più bassa» */
+  rooms?: RoomSetting[];
+  rooms_trim?: boolean;
   floor_day: number;
   floor_night: number;
   floor_night_start: string;
@@ -89,5 +102,7 @@ export interface TermoInfo {
   last_action: { azione: string; motivo: string; quando: string; temperatura: number | null } | null;
   entities: Record<string, string>;
   /** Il termostato collegato è il termostato a muro (pannello ESPHome): programma e regolazione stanno nel pannello. */
-  panel?: { entities: Record<string, string>; state: string | null; reason: string | null } | null;
+  panel?: { entities: Record<string, string>; state: string | null; reason: string | null; rooms?: string | null; rooms_temp?: number | null } | null;
+  /** le stanze con l'argomento MQTT trovato (null = il pannello non può leggere quel sensore) */
+  rooms?: (Omit<RoomSetting, "topic"> & { topic: string | null; manual?: boolean })[];
 }

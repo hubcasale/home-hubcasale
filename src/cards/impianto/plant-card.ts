@@ -278,12 +278,13 @@ export class ImpiantoOverviewCard extends LitElement {
     this._confirm = d;
   }
 
-  /** Ripristino dopo un allarme: chiede conferma, poi lancia lo script che azzera l'allarme e rimette lo stato di prima. */
+  /** Ripristino dopo un allarme: chiede conferma, poi lancia lo script che fa azzerare l'allarme alla centralina del locale
+   * caldaia (dal 17/12/2026); la centralina riaccende la caldaia quando serve calore, se prima era accesa. */
   private _restore(): void {
     const script = this._e.restore_script;
     this._ask(
       "Ripristinare la caldaia?",
-      ["Azzera l'allarme e rimette caldaia, cronotermostato settimanale e termostato com'erano prima dell'allarme.", "Se l'allarme non è un semplice black-out, controlla prima la caldaia."],
+      ["Azzera l'allarme della caldaia. Dopo, la caldaia resta spenta finché serve calore: se prima era accesa la riaccende la centralina del locale caldaia.", "Se l'allarme non è un semplice black-out, controlla prima la caldaia."],
       "Ripristina",
       false,
       () => void this.hass.callService("script", "turn_on", { entity_id: script }),

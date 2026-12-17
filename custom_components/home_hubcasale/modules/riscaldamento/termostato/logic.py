@@ -75,6 +75,10 @@ class Settings:
     floor_night_start: str = "22:00"
     floor_night_end: str = "05:00"
     floor_hysteresis: float = 1.0
+    # stanze del termostato a muro (17/12/2026): il pannello calcola da se' la temperatura della casa leggendo questi
+    # sensori da MQTT. Ogni stanza: {"name", "entity", "weight", "kind"}; rooms_trim = scarta la piu' alta e la piu' bassa
+    rooms: tuple = field(default_factory=tuple)
+    rooms_trim: bool = True
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "Settings":
@@ -83,6 +87,9 @@ class Settings:
         values: dict[str, Any] = {}
         for f in fields(cls):
             if not data or f.name not in data or data[f.name] is None:
+                continue
+            if f.name == "rooms":
+                values["rooms"] = normalize_rooms(data["rooms"])
                 continue
             raw = data[f.name]
             default = getattr(base, f.name)
@@ -128,7 +135,47 @@ class Settings:
     def to_dict(self) -> dict[str, Any]:
         d = {f.name: getattr(self, f.name) for f in fields(self)}
         d["notify_targets"] = list(self.notify_targets)
+        d["rooms"] = [dict(r) for r in self.rooms]
         return d
+
+
+ROOM_KINDS = ("giorno", "notte", "bagno", "altro")
+MAX_ROOMS = 10
+
+
+def _cut_utf8(text: str, max_bytes: int) -> str:
+    raw = text.encode("utf-8")[:max_bytes]
+    return raw.decode("utf-8", errors="ignore")
+
+
+def normalize_rooms(raw: Any) -> tuple:
+    """Le stanze come le vuole il pannello: nome (senza «|», al massimo 23 byte), sensore, peso 0-10 a mezzi punti, tipo.
+    Le voci senza nome o senza sensore si scartano; al massimo 10."""
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = _cut_utf8(" ".join(str(item.get("name", "")).replace("|", " ").split()), 23).strip()
+        entity = str(item.get("entity", "")).strip()
+        if not name or not entity.startswith("sensor."):
+            continue
+        try:
+            weight = float(item.get("weight", 1))
+        except (TypeError, ValueError):
+            weight = 1.0
+        weight = min(max(round(weight * 2) / 2, 0.0), 10.0)
+        kind = str(item.get("kind", "altro"))
+        room = {"name": name, "entity": entity, "weight": weight, "kind": kind if kind in ROOM_KINDS else "altro"}
+        # argomento MQTT scritto a mano, per i sensori che non sono Zigbee2MQTT (per esempio uno Shelly)
+        topic = str(item.get("topic") or "").strip()
+        if topic and "+" not in topic and "#" not in topic and len(topic.encode("utf-8")) <= 95:
+            room["topic"] = topic
+        out.append(room)
+        if len(out) >= MAX_ROOMS:
+            break
+    return tuple(out)
 
 
 def _minutes(value: Any) -> int | None:

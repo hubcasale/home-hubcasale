@@ -27,7 +27,7 @@ export interface PlantEntities {
   alarm: string;
   /** input_boolean acceso quando, dopo un allarme, la caldaia aspetta il ripristino dello stato di prima */
   restore_pending: string;
-  /** script che azzera l'allarme e rimette caldaia, cronotermostato e termostato com'erano */
+  /** script del ripristino dopo un allarme (dal 17/12/2026 fa azzerare l'allarme alla centralina del locale caldaia) */
   restore_script: string;
   set_boiler: string;
   set_water: string;

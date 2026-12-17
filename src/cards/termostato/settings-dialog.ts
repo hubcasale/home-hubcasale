@@ -3,10 +3,10 @@ import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
 import { clampStep, externalPumpBlock, externalPumpBlockText, fmtTemp, validateSettings } from "./card-logic";
 import { HELP } from "./help";
-import type { HomeAssistant, TermoInfo, TermoSettings } from "./types";
+import type { HomeAssistant, RoomSetting, TermoInfo, TermoSettings } from "./types";
 
 type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes" | "floor_day" | "floor_night" | "floor_hysteresis";
-type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled";
+type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled" | "rooms_trim";
 type TimeKey = "floor_night_start" | "floor_night_end";
 type BoilerKey = "boiler_program_switch" | "boiler_climate" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
@@ -36,6 +36,7 @@ interface Block {
 
 const BLOCKS: Block[] = [
   { id: "temperature", icon: "mdi:thermometer", title: "Temperature", helpId: "block_temperature" },
+  { id: "rooms", icon: "mdi:home-thermometer-outline", title: "Stanze", helpId: "block_rooms" },
   { id: "floor", icon: "mdi:thermometer-low", title: "Temperature minime", helpId: "block_floor" },
   { id: "timer", icon: "mdi:timer-outline", title: "Timer", helpId: "block_timer" },
   { id: "away", icon: "mdi:home-off", title: "Casa vuota", helpId: "block_away" },
@@ -190,6 +191,11 @@ export class TermostatoSettingsDialog extends LitElement {
   private _summary(id: string): string {
     const s = this._s;
     switch (id) {
+      case "rooms": {
+        const n = (s.rooms ?? []).length;
+        const t = this.info.panel?.rooms_temp;
+        return n === 0 ? "Nessuna stanza: il pannello usa la casa da Home Assistant" : `${n} ${n === 1 ? "stanza" : "stanze"}${t != null ? ` · casa ${fmtTemp(t)} °C` : ""}${s.rooms_trim ? " · scarta gli estremi" : ""}`;
+      }
       case "temperature": return `Antigelo ${fmtTemp(s.antigelo)} °C · da ${fmtTemp(s.min_target)} a ${fmtTemp(s.max_target)} °C`;
       case "floor": return s.floor_enabled ? `Giorno ${fmtTemp(s.floor_day)} °C · notte ${fmtTemp(s.floor_night)} °C (${s.floor_night_start}–${s.floor_night_end})` : "Spente: fuori fascia resta l'antigelo";
       case "timer": return `Al massimo ${s.timer_max_hours} h`;
@@ -208,8 +214,60 @@ export class TermostatoSettingsDialog extends LitElement {
     }
   }
 
+  /** Le stanze del termostato a muro: nome, sensore, peso e tipo; il pannello le legge da MQTT. */
+  private _rooms(): RoomSetting[] {
+    return this._s.rooms ?? [];
+  }
+
+  private _setRoom(i: number, patch: Partial<RoomSetting>): void {
+    const rooms = this._rooms().map((r, k) => (k === i ? { ...r, ...patch } : r));
+    this._s = { ...this._s, rooms };
+  }
+
+  private _roomsBody() {
+    const rooms = this._rooms();
+    const known = new Map((this.info.rooms ?? []).filter((r) => !r.manual).map((r) => [r.entity, r.topic]));
+    const sensors = Object.keys(this.hass.states).filter((id) => id.startsWith("sensor.") && this.hass.states[id].attributes.device_class === "temperature");
+    const KINDS: [RoomSetting["kind"], string][] = [["giorno", "Giorno"], ["notte", "Notte"], ["bagno", "Bagno"], ["altro", "Altro"]];
+    return html`
+      ${this.info.panel?.rooms ? html`<div class="note">Adesso: ${this.info.panel.rooms}</div>` : nothing}
+      ${rooms.map((r, i) => {
+        const topic = known.get(r.entity);
+        const t = this.hass.states[r.entity]?.state;
+        return html`
+          <div class="room">
+            <div class="rl">
+              <input class="txt rn" .value=${r.name} placeholder="Nome (es. Cucina)" aria-label="Nome della stanza" @change=${(e: Event) => this._setRoom(i, { name: (e.target as HTMLInputElement).value.trim() })} />
+              <button class="x rx" aria-label="Togli la stanza" @click=${() => (this._s = { ...this._s, rooms: rooms.filter((_r, k) => k !== i) })}>✕</button>
+            </div>
+            <input class="txt" list="dl-rooms" .value=${r.entity} placeholder="sensor.nome" aria-label="Sensore della stanza" @change=${(e: Event) => this._setRoom(i, { entity: (e.target as HTMLInputElement).value.trim() })} />
+            <div class="rl">
+              <select class="txt rk" aria-label="Tipo di stanza" @change=${(e: Event) => { const kind = (e.target as HTMLSelectElement).value as RoomSetting["kind"]; this._setRoom(i, kind === "bagno" && r.kind !== "bagno" ? { kind, weight: 0 } : { kind }); }}>
+                ${KINDS.map(([k, l]) => html`<option value=${k} ?selected=${r.kind === k}>${l}</option>`)}
+              </select>
+              <div class="num">
+                <span class="unit">peso</span>
+                <button class="st" aria-label="Diminuisci il peso" @click=${() => this._setRoom(i, { weight: Math.max(0, r.weight - 0.5) })}>−</button>
+                <input type="text" inputmode="decimal" .value=${String(r.weight).replace(".", ",")} aria-label="Peso" @change=${(e: Event) => { const n = Number((e.target as HTMLInputElement).value.replace(",", ".")); if (Number.isFinite(n)) this._setRoom(i, { weight: Math.min(10, Math.max(0, Math.round(n * 2) / 2)) }); }} />
+                <button class="st" aria-label="Aumenta il peso" @click=${() => this._setRoom(i, { weight: Math.min(10, r.weight + 0.5) })}>+</button>
+              </div>
+            </div>
+            ${topic === null || r.topic
+              ? html`<input class="txt" .value=${r.topic ?? ""} placeholder="argomento MQTT, es. shelly-bagno-verde/status/temperature:100" aria-label="Argomento MQTT del sensore" @change=${(e: Event) => this._setRoom(i, { topic: (e.target as HTMLInputElement).value.trim() || undefined })} />`
+              : nothing}
+            <div class="opt rs">${!r.entity ? "" : !this.hass.states[r.entity] ? html`<span class="warn">Sensore non trovato.</span>` : r.topic ? html`${t ?? "–"} °C · ${r.topic} (scritto a mano)` : topic === null ? html`<span class="warn">Non è un sensore Zigbee2MQTT: scrivi sopra l'argomento MQTT su cui pubblica la temperatura (uno Shelly: prefisso/status/temperature:100, con lo stato su MQTT acceso).</span>` : html`${t ?? "–"} °C${topic ? ` · ${topic}` : ""}`}</div>
+          </div>`;
+      })}
+      <datalist id="dl-rooms">${sensors.map((o) => html`<option value=${o}>${String(this.hass.states[o].attributes.friendly_name ?? "")}</option>`)}</datalist>
+      ${rooms.length < 10 ? html`<button class="btn add" @click=${() => (this._s = { ...this._s, rooms: [...rooms, { name: "", entity: "", weight: 1, kind: "giorno" }] })}>+ Aggiungi stanza</button>` : nothing}
+      ${this._boolRow("rooms_trim", "Scarta la più alta e la più bassa")}
+      <div class="note">Il pannello fa la media delle stanze da solo, leggendo i sensori da MQTT. Se nessun sensore risponde usa la temperatura della casa da Home Assistant, e se manca anche quella la sua sonda.</div>`;
+  }
+
   private _blockBody(id: string) {
     switch (id) {
+      case "rooms":
+        return this._roomsBody();
       case "temperature":
         return html`${this._numRow("antigelo")}${this._numRow("min_target")}${this._numRow("max_target")}${this._numRow("default_target")}${this.info.panel ? nothing : this._boolRow("frost_keep_heat", "Fuori programma resta acceso all'antigelo")}`;
       case "floor": {
@@ -287,7 +345,7 @@ export class TermostatoSettingsDialog extends LitElement {
             <button class="x" aria-label="Chiudi" @click=${() => this._close()}>✕</button>
           </div>
           <div class="body">
-            ${BLOCKS.map((b) => {
+            ${BLOCKS.filter((b) => b.id !== "rooms" || !!this.info.panel).map((b) => {
               const open = this._open === b.id;
               return html`
                 <section class="block ${open ? "open" : ""}">
@@ -330,6 +388,14 @@ export class TermostatoSettingsDialog extends LitElement {
       .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--divider-color, #eee); }
       .row:first-child { border-top: 0; }
       .row.col { flex-direction: column; align-items: stretch; gap: 6px; }
+      .room { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--divider-color, #eee); }
+      .room:first-of-type { border-top: 0; }
+      .rl { display: flex; align-items: center; gap: 8px; }
+      .rn { flex: 1; }
+      .rk { flex: 1; min-width: 0; }
+      .rx { flex: 0 0 auto; }
+      .rs { margin-left: 0; }
+      .add { margin: 8px 0; width: 100%; }
       .t { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; }
       .lab { font-size: 0.93rem; }
       .opt { font-size: 0.7rem; color: var(--secondary-text-color, #727272); margin-left: 6px; }

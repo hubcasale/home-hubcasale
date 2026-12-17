@@ -26,7 +26,7 @@ from .logic import (
     HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, drive_setpoint, floor_at,
     format_minutes, format_temp, is_idle, pump_wait, room_call_confirmed, timer_target, valid_temp,
 )
-from .pannello import PANEL_ENTITIES, days_to_schedule, panel_mode, schedule_to_days, settings_to_panel
+from .pannello import PANEL_ENTITIES, days_to_schedule, panel_mode, rooms_hash, rooms_text, schedule_to_days, settings_to_panel
 from .schedule import Schedule
 
 _LOGGER = logging.getLogger(__name__)
@@ -88,6 +88,7 @@ class TermoController:
         self.panel: dict[str, str] | None = None
         self.panel_prefix: str | None = None
         self._panel_unsub: Any = None
+        self._rooms_sent: tuple[str, datetime] | None = None    # ultimo elenco di stanze mandato al pannello, e quando
 
     # ------------------------------------------------------------------ entità collegate
     @property
@@ -848,7 +849,10 @@ class TermoController:
             "floor": self.floor_info(),
             "last_action": self.last_action,
             "panel": None if self.panel is None else {"entities": dict(self.panel), "state": self._panel_state("stato"),
-                                                      "reason": self._panel_state("motivo")},
+                                                      "reason": self._panel_state("motivo"),
+                                                      "rooms": self._panel_state("stanze"),
+                                                      "rooms_temp": valid_temp(self._panel_state("casa_stanze"))},
+            "rooms": self.rooms_info() if self.panel is not None else [],
         }
 
     # ------------------------------------------------------------------ termostato a muro (pannello ESPHome)
@@ -903,6 +907,7 @@ class TermoController:
             self._cancel_timer_quiet()
             self._save_soon()
         self._panel_away(now)
+        self._panel_push_rooms(now)
 
     def _panel_preset(self, preset: str) -> None:
         self._call_many([("climate", "set_preset_mode", {"entity_id": self.climate_entity, "preset_mode": preset})])
@@ -1032,3 +1037,40 @@ class TermoController:
                     calls.append(("time", "set_value", {"entity_id": ent, "time": value}))
         if calls:
             self._call_many(calls)
+        self._rooms_sent = None             # preferenze nuove: le stanze si ricontrollano subito
+        self._panel_push_rooms(dt_util.now())
+
+    def _topic_of(self, entity_id: str) -> str | None:
+        """L'argomento MQTT su cui il sensore di una stanza riceve i suoi valori (dalla discovery di Zigbee2MQTT); None
+        se il sensore non e' MQTT: il pannello non puo' leggerlo da se'."""
+        ent = er.async_get(self.hass).async_get(entity_id)
+        if ent is None or ent.platform != "mqtt" or ent.device_id is None:
+            return None
+        try:
+            from homeassistant.components.mqtt.debug_info import info_for_device
+            info = info_for_device(self.hass, ent.device_id)
+        except Exception:  # noqa: BLE001 - MQTT non caricato o formato cambiato: la stanza resta fuori
+            return None
+        for e in info.get("entities", []):
+            if e.get("entity_id") == entity_id:
+                payload = (e.get("discovery_data") or {}).get("payload") or {}
+                topic = payload.get("state_topic") or payload.get("stat_t")
+                return topic if isinstance(topic, str) and topic else None
+        return None
+
+    def rooms_info(self) -> list[dict[str, Any]]:
+        """Le stanze per la scheda, ognuna con l'argomento MQTT (None = il pannello non la puo' leggere)."""
+        return [{**r, "topic": r.get("topic") or self._topic_of(r["entity"]), "manual": bool(r.get("topic"))} for r in self.settings.rooms]
+
+    def _panel_push_rooms(self, now: datetime) -> None:
+        """Manda al pannello l'elenco delle stanze se la sua impronta e' diversa (al massimo una volta ogni 10 minuti
+        per lo stesso elenco: il pannello aggiorna l'impronta subito dopo l'azione, ma puo' essere scollegato)."""
+        if self.panel is None or self.panel_prefix is None or "impronta" not in self.panel:
+            return
+        text, _missing = rooms_text(self.settings.rooms, self._topic_of)
+        if self._panel_state("impronta") == rooms_hash(text, self.settings.rooms_trim):
+            return
+        if self._rooms_sent is not None and self._rooms_sent[0] == text and (now - self._rooms_sent[1]).total_seconds() < 600:
+            return
+        self._rooms_sent = (text, now)
+        self._panel_call("imposta_stanze", {"stanze": text, "scarta": self.settings.rooms_trim})

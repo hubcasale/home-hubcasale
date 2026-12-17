@@ -38,7 +38,22 @@ function mk(mode, i) {
     timer_until: mode==="timer" ? iso(72) : null, timer_temp: mode==="timer" ? 21.5 : null,
     next_event: mode==="programma"||mode==="fuori_programma" ? { kind:"set", time: iso(95), temp:20.5 } : null, away_applied: away, last_action:null,
     entities:{ modo:"sensor.termostato_modo", sta_scaldando:"binary_sensor.sta_scaldando" } };
+  // pannello=1: il termostato a muro con le sue stanze (blocco «Stanze» nelle preferenze)
+  if (params.get("pannello") === "1") {
+    settings.rooms = [
+      { name:"Soggiorno", entity:"sensor.sensore_soggiorno_temperature", weight:1, kind:"giorno" },
+      { name:"Cucina", entity:"sensor.sensore_cucina_temperature", weight:1, kind:"giorno" },
+      { name:"Camera Matilde", entity:"sensor.sensore_camera_matilde_temperature", weight:1, kind:"notte" },
+      { name:"Bagno Verde", entity:"sensor.bagno_verde_umidostato_temperatura", weight:0, kind:"bagno" } ];
+    settings.rooms_trim = true;
+    info.panel = { entities:{}, state:"Programma fino alle 22:30", reason:"dentro l'isteresi", rooms:"Soggiorno 19.5 · Cucina 19.4 · Camera Matilde 17.2", rooms_temp: 19.4 };
+    info.rooms = settings.rooms.map((r) => ({ ...r, topic: r.entity.startsWith("sensor.bagno_verde") ? null : "zigbee2mqtt/Sensore " + r.name }));
+  }
   const states = {
+    "sensor.sensore_soggiorno_temperature": { entity_id:"sensor.sensore_soggiorno_temperature", state:"19.5", attributes:{ device_class:"temperature", friendly_name:"Sensore Soggiorno Temperatura" } },
+    "sensor.sensore_cucina_temperature": { entity_id:"sensor.sensore_cucina_temperature", state:"19.4", attributes:{ device_class:"temperature", friendly_name:"Sensore Cucina Temperatura" } },
+    "sensor.sensore_camera_matilde_temperature": { entity_id:"sensor.sensore_camera_matilde_temperature", state:"17.2", attributes:{ device_class:"temperature", friendly_name:"Sensore Camera Matilde Temperatura" } },
+    "sensor.bagno_verde_umidostato_temperatura": { entity_id:"sensor.bagno_verde_umidostato_temperatura", state:"15.0", attributes:{ device_class:"temperature", friendly_name:"Bagno Verde Temperatura" } },
     "climate.termostato": { entity_id:"climate.termostato", state:"heat", attributes:{ temperature:target, current_temperature:19.4, hvac_action:info.hvac_action } },
     "sensor.termostato_modo": { entity_id:"sensor.termostato_modo", state:mode, attributes:{ programmazione_attiva: info.schedule.enabled, timer_fino:info.timer_until, temperatura_timer:info.timer_temp, prossima_azione: info.next_event?"riscaldamento":null, prossimo_evento: info.next_event?.time ?? null, prossima_temperatura: info.next_event?.temp ?? null, assenza_attiva: away,
       regola_col_sensore: true, obiettivo: target, azione_termostato: idle ? "idle" : "heating",
@@ -76,5 +91,5 @@ modes.forEach((m, i) => { const el = document.createElement("termostato-card"); 
 const hp = params.get("help"); if (hp) setTimeout(()=>{ const d=document.querySelector('termostato-settings-dialog'); if (d) { d._help = hp; } }, 1200);
 // blocco=<id>: appena si aprono le preferenze, apre quel blocco (per le schermate)
 const bl = params.get("blocco"); if (bl) { const t = setInterval(()=>{ const d=document.querySelector('termostato-settings-dialog') ?? root.children[0]?.shadowRoot?.querySelector('termostato-settings-dialog'); if (d && d._s) { d._open = bl; clearInterval(t); } }, 200); }
-const op = params.get("open"); if (op) setTimeout(()=>root.children[0]._open(op), 600);
+const op = params.get("open"); if (op) { const t2 = setInterval(()=>{ const c = root.children[0]; if (c && typeof c._open === "function" && c._info) { c._open(op); clearInterval(t2); } }, 200); }
 </script></body></html>

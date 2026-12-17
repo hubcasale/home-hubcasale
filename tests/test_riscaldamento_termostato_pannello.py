@@ -95,3 +95,53 @@ def test_preferenze_verso_il_pannello() -> None:
                             "floor_night": 16, "floor_hysteresis": 1, "floor_night_start": "22:00", "floor_night_end": "05:00"})
     assert settings_to_panel(s) == {"isteresi": 1.0, "conferma": 3, "antigelo": 5.0, "minime": True, "minima_giorno": 17.5,
                                     "minima_notte": 16.0, "minime_isteresi": 1.0, "notte_dalle": "22:00:00", "notte_fino": "05:00:00"}
+
+
+# ---------------------------------------------------------------- stanze (17/12/2026)
+from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import normalize_rooms  # noqa: E402
+from custom_components.home_hubcasale.modules.riscaldamento.termostato.pannello import rooms_hash, rooms_text  # noqa: E402
+
+
+def test_stanze_normalizzate() -> None:
+    r = normalize_rooms([
+        {"name": "  Soggiorno ", "entity": "sensor.s", "weight": "1.3", "kind": "giorno"},
+        {"name": "Camera|Matilde", "entity": "sensor.m", "weight": -2, "kind": "boh"},
+        {"name": "", "entity": "sensor.x"},
+        {"name": "Senza sensore", "entity": "light.x"},
+        {"name": "Ò" * 20, "entity": "sensor.lunga", "weight": 99},
+        "non una stanza",
+    ])
+    assert r == (
+        {"name": "Soggiorno", "entity": "sensor.s", "weight": 1.5, "kind": "giorno"},
+        {"name": "Camera Matilde", "entity": "sensor.m", "weight": 0.0, "kind": "altro"},
+        {"name": "Ò" * 11, "entity": "sensor.lunga", "weight": 10.0, "kind": "altro"},
+    )
+    assert len(normalize_rooms([{"name": f"S{i}", "entity": f"sensor.s{i}"} for i in range(12)])) == 10
+    assert Settings.from_dict({"rooms": [{"name": "A", "entity": "sensor.a"}]}).to_dict()["rooms"] == [
+        {"name": "A", "entity": "sensor.a", "weight": 1.0, "kind": "altro"}]
+
+
+def test_testo_e_impronta_delle_stanze_come_il_pannello() -> None:
+    rooms = normalize_rooms([{"name": "Soggiorno", "entity": "sensor.s", "weight": 1},
+                             {"name": "Cucina", "entity": "sensor.c", "weight": 1},
+                             {"name": "Bagno Blu", "entity": "sensor.b", "weight": 0},
+                             {"name": "Bagno Verde", "entity": "sensor.shelly", "weight": 0}])
+    topics = {"sensor.s": "zigbee2mqtt/Sensore Soggiorno", "sensor.c": "zigbee2mqtt/Sensore Cucina", "sensor.b": "zigbee2mqtt/Sensore Bagno Blu"}
+    text, missing = rooms_text(rooms, topics.get)
+    assert text == "Soggiorno|1|zigbee2mqtt/Sensore Soggiorno\nCucina|1|zigbee2mqtt/Sensore Cucina\nBagno Blu|0|zigbee2mqtt/Sensore Bagno Blu"
+    assert missing == ["Bagno Verde"]
+    # stesso algoritmo di stanze.h (tests/test_stanze.py di hubcasale-impianto controlla il lato del pannello)
+    h = 2166136261
+    for b in (text + "|S").encode():
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    assert rooms_hash(text, True) == f"{h:08x}" and rooms_hash(text, False) != rooms_hash(text, True)
+    assert rooms_text(normalize_rooms([{"name": "X", "entity": "sensor.x", "weight": 1.5}]), lambda e: "t/x")[0] == "X|1.5|t/x"
+
+
+def test_argomento_scritto_a_mano_per_lo_shelly() -> None:
+    rooms = normalize_rooms([{"name": "Bagno Verde", "entity": "sensor.shelly", "weight": 0, "kind": "bagno",
+                              "topic": " shelly-bagno-verde/status/temperature:100 "},
+                             {"name": "Jolly", "entity": "sensor.j", "topic": "casa/#"}])
+    assert rooms[0]["topic"] == "shelly-bagno-verde/status/temperature:100" and "topic" not in rooms[1]
+    text, missing = rooms_text(rooms, lambda e: None)
+    assert text == "Bagno Verde|0|shelly-bagno-verde/status/temperature:100" and missing == ["Jolly"]

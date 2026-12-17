@@ -28,6 +28,9 @@ PANEL_ENTITIES = {
     "Minime: scalda fino a +": "minime_isteresi",
     "Minime: notte dalle": "notte_dalle",
     "Minime: notte fino alle": "notte_fino",
+    "Stanze": "stanze",
+    "Stanze: impronta dell'elenco": "impronta",
+    "Temperatura casa (stanze)": "casa_stanze",
 }
 
 
@@ -103,6 +106,29 @@ def panel_mode(hvac: str | None, stato: str | None) -> str:
     if hvac == "auto":
         return MODE_OFF_PROGRAM if s.startswith("fuori programma") else MODE_PROGRAM
     return MODE_OFF
+
+
+def rooms_text(rooms: Any, topic_of: Any) -> tuple[str, list[str]]:
+    """L'elenco per l'azione imposta_stanze del pannello: «nome|peso|argomento» una riga per stanza, solo le stanze di
+    cui si conosce l'argomento MQTT (`topic_of(entity)`); torna anche i nomi di quelle che mancano."""
+    lines: list[str] = []
+    missing: list[str] = []
+    for r in rooms:
+        topic = r.get("topic") or topic_of(r["entity"])
+        if not topic or len(topic.encode()) > 95 or "+" in topic or "#" in topic:
+            missing.append(r["name"])
+            continue
+        lines.append(f"{r['name']}|{float(r['weight']):g}|{topic}")
+    return "\n".join(lines), missing
+
+
+def rooms_hash(text: str, trim: bool) -> str:
+    """L'impronta che il pannello pubblica in «Stanze: impronta dell'elenco» (FNV-1a a 32 bit, stanze.h)."""
+    h = 2166136261
+    for b in (text + ("|S" if trim else "|-")).encode("utf-8"):
+        h ^= b
+        h = (h * 16777619) & 0xFFFFFFFF
+    return f"{h:08x}"
 
 
 def settings_to_panel(s: Any) -> dict[str, Any]:

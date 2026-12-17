@@ -49,11 +49,13 @@ async def _pannello(hass: HomeAssistant) -> tuple[dict[str, str], list[tuple]]:
     ids["isteresi"] = ent("number", "isteresi", "Isteresi")
     ids["minime"] = ent("switch", "minime", "Minime: attive")
     ids["notte_dalle"] = ent("time", "notte_dalle", "Minime: notte dalle")
+    ids["impronta"] = ent("sensor", "impronta", "Stanze: impronta dell'elenco")
     hass.states.async_set(ids["stato"], "Programma: alle 20:00 19.5°")
     hass.states.async_set(ids["motivo"], "obiettivo raggiunto")
     hass.states.async_set(ids["isteresi"], "0.3")
     hass.states.async_set(ids["minime"], "off")
     hass.states.async_set(ids["notte_dalle"], "22:00:00")
+    hass.states.async_set(ids["impronta"], "811c9dc5")
     hass.states.async_set(ids["climate"], "auto", {"temperature": 5.0, "current_temperature": 18.2, "hvac_action": "idle",
                                                    "preset_mode": "home", "hvac_modes": ["off", "heat", "auto"]})
     calls: list[tuple] = []
@@ -91,6 +93,13 @@ async def _pannello(hass: HomeAssistant) -> tuple[dict[str, str], list[tuple]]:
     hass.services.async_register("esphome", "termostato_muro_imposta_programma", _prog)
     hass.services.async_register("esphome", "termostato_muro_avvia_timer", _timer)
     hass.services.async_register("esphome", "termostato_muro_annulla_timer", _annulla)
+
+    async def _stanze(call):
+        from custom_components.home_hubcasale.modules.riscaldamento.termostato.pannello import rooms_hash
+        calls.append(("stanze", call.data["stanze"], call.data["scarta"]))
+        hass.states.async_set(ids["impronta"], rooms_hash(call.data["stanze"], call.data["scarta"]))
+
+    hass.services.async_register("esphome", "termostato_muro_imposta_stanze", _stanze)
     for s in ("set_hvac_mode", "set_temperature", "set_preset_mode"):
         hass.services.async_register("climate", s, _climate)
     hass.services.async_register("number", "set_value", _altro)
@@ -197,3 +206,23 @@ async def test_preferenze_copiate_nel_pannello(hass: HomeAssistant) -> None:
     assert ("number.set_value", ids["isteresi"], 1.0) in calls
     assert ("switch.turn_on", ids["minime"], None) in calls
     assert not [c for c in calls if c[0] == "time.set_value"]          # 22:00 era già giusto
+
+
+async def test_stanze_mandate_al_pannello_solo_se_cambiano(hass: HomeAssistant, freezer) -> None:
+    rooms = [{"name": "Soggiorno", "entity": "sensor.s", "weight": 1}, {"name": "Cucina", "entity": "sensor.c", "weight": 1},
+             {"name": "Bagno Verde", "entity": "sensor.shelly", "weight": 0}]
+    topics = {"sensor.s": "zigbee2mqtt/Sensore Soggiorno", "sensor.c": "zigbee2mqtt/Sensore Cucina"}
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.controller import TermoController
+    orig = TermoController._topic_of
+    TermoController._topic_of = lambda self, e: topics.get(e)
+    try:
+        ctl, ids, calls = await _setup(hass, {"rooms": rooms, "rooms_trim": True})
+        stanze = [c for c in calls if c[0] == "stanze"]
+        assert stanze == [("stanze", "Soggiorno|1|zigbee2mqtt/Sensore Soggiorno\nCucina|1|zigbee2mqtt/Sensore Cucina", True)]
+        # al giro dopo l'impronta coincide: niente di nuovo
+        await _tick(hass, freezer, datetime(2030, 10, 21, 12, 15, tzinfo=ROME))
+        assert len([c for c in calls if c[0] == "stanze"]) == 1
+        info = ctl.info()
+        assert [r["topic"] for r in info["rooms"]] == ["zigbee2mqtt/Sensore Soggiorno", "zigbee2mqtt/Sensore Cucina", None]
+    finally:
+        TermoController._topic_of = orig

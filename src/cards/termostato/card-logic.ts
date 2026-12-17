@@ -259,6 +259,15 @@ export function validateSettings(s: TermoSettings): string[] {
   if (s.boiler_program_pause && !/^switch\.[a-z0-9_]+$/.test(s.boiler_program_switch.trim())) errs.push("Per sospendere il programma della caldaia indica il suo interruttore (switch.nome).");
   if (s.pump_block_entity.trim() !== "" && !/^(switch|binary_sensor|input_boolean)\.[a-z0-9_]+$/.test(s.pump_block_entity.trim())) errs.push("Il blocco della pompa va scritto come switch.nome (o binary_sensor.nome).");
   if (s.boiler_climate.trim() !== "" && !/^climate\.[a-z0-9_]+$/.test(s.boiler_climate.trim())) errs.push("La caldaia da accendere va scritta come climate.nome.");
+  if (s.rooms) {
+    if (s.rooms.length > 10) errs.push("Il termostato a muro tiene al massimo 10 stanze.");
+    s.rooms.forEach((r, i) => {
+      if (!r.name.trim()) errs.push(`Stanza ${i + 1}: manca il nome.`);
+      else if (r.name.includes("|")) errs.push(`Stanza «${r.name}»: il nome non può contenere «|».`);
+      if (!/^sensor\.[a-z0-9_]+$/.test(r.entity.trim())) errs.push(`Stanza «${r.name || i + 1}»: il sensore va scritto come sensor.nome.`);
+      if (r.topic && /[+#]/.test(r.topic)) errs.push(`Stanza «${r.name || i + 1}»: l'argomento MQTT non può contenere + o #.`);
+    });
+  }
   if (s.floor_enabled) {
     if (s.floor_day < s.antigelo || s.floor_night < s.antigelo) errs.push("Le temperature minime non possono stare sotto l'antigelo.");
     if (s.floor_day + s.floor_hysteresis > s.max_target || s.floor_night + s.floor_hysteresis > s.max_target) errs.push("Minima più isteresi deve restare sotto l'obiettivo massimo.");
