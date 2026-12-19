@@ -90,6 +90,7 @@ def _catalog() -> tuple[ModuleInfo, ...]:
     from .riscaldamento import RiscaldamentoModule
     from .schede import SchedeModule
     from .sistema import SistemaModule
+    from .stazione import StazioneModule
 
     return (
         ModuleInfo("sistema", "Sistema", "mdi:home-heart", "Stato dei moduli e versione", SistemaModule, always_on=True),
@@ -97,6 +98,7 @@ def _catalog() -> tuple[ModuleInfo, ...]:
         ModuleInfo("natale", "Luci di Natale", "mdi:pine-tree", "Luci e prese accese negli orari scelti, dal primo all'ultimo giorno delle feste", NataleModule),
         ModuleInfo("elettrodomestici", "Elettrodomestici", "mdi:washing-machine", "Cicli, consumi e costi degli elettrodomestici, umidostato, robot", ElettrodomesticiModule),
         ModuleInfo("meteo", "Meteo", "mdi:weather-partly-cloudy", "Stazione meteo personale (scheda Weather Hubcasale)", MeteoModule),
+        ModuleInfo("stazione", "Stazione meteo", "mdi:weather-cloudy-clock", "Preferenze della centralina dati meteo: SQM, vento e pubblicazione dei dati", StazioneModule),
         ModuleInfo("energia", "Energia", "mdi:flash", "Consumi elettrici, fasce e bolletta stimata", EnergiaModule),
         ModuleInfo("riscaldamento", "Riscaldamento", "mdi:radiator", "Stufa a pellet e termostato ambiente (da Impianto riscaldamento)", RiscaldamentoModule),
         ModuleInfo(

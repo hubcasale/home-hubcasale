@@ -69,6 +69,15 @@ export const CARDS: LazyCard[] = [
     load: () => import("./cards/meteo/weather-hubcasale-card").then((m) => m.WeatherHubcasaleCard),
   },
   {
+    tag: "stazione-meteo-card",
+    module: "stazione",
+    name: "Stazione meteo: preferenze",
+    description: "Preferenze della centralina dati meteo: correzione e soglie SQM, taratura del vento, pubblicazione dei dati.",
+    size: 8,
+    grid: () => ({ columns: 12, rows: "auto", min_columns: 4 }),
+    load: () => import("./cards/stazione/stazione-meteo-card").then((m) => m.StazioneMeteoCard),
+  },
+  {
     tag: "elettrodomestici-card",
     module: "elettrodomestici",
     name: "Elettrodomestici",
