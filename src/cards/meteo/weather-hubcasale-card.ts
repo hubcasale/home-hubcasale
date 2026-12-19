@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing, svg } from "lit";
 import "./chart-dialog";
 import "./editor";
+import "../stazione/stazione-meteo-dialog";
 import { tintColor } from "./color-logic";
 import { hasFixedRows, resolveSettings } from "./config";
 import type { CardConfig } from "./config";
@@ -13,6 +14,7 @@ import type { EntityKey, Hass, Series, Settings } from "./types";
 type ChartKind = "temperature" | "humidity" | "wind" | "winddir" | "precipitation" | "pressure" | "solar";
 const HOUR = 3600e3;
 
+const ICON_COG = svg`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5zm7.43-2.53a7.8 7.8 0 0 0 .07-.97 7.8 7.8 0 0 0-.07-1l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.3 7.3 0 0 0-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65a7.3 7.3 0 0 0-1.69.98l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64L4.57 11a7.9 7.9 0 0 0 0 2l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1a7.3 7.3 0 0 0 1.69.98l.38 2.65A.49.49 0 0 0 10 22h4a.49.49 0 0 0 .49-.42l.38-2.65a7.3 7.3 0 0 0 1.69-.98l2.49 1a.5.5 0 0 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64z"/></svg>`;
 const ICON_CHART = svg`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 3v18h18v-2H5V3H3zm4 10 3-3 3 3 5-6 1.5 1.2L13 15.5l-3-3-2.5 2.5L7 13z"/></svg>`;
 
 function toKmh(v: number | null, unit: string | undefined): number | null {
@@ -23,7 +25,7 @@ function toKmh(v: number | null, unit: string | undefined): number | null {
 export class WeatherHubcasaleCard extends LitElement {
   static properties = {
     _settings: { state: true }, _day: { state: true }, _minutes: { state: true }, _history: { state: true },
-    _tick: { state: true }, _width: { state: true }, _radarError: { state: true }, _forecastError: { state: true },
+    _tick: { state: true }, _width: { state: true }, _stazione: { state: true }, _radarError: { state: true }, _forecastError: { state: true },
   };
   declare _settings: Settings;
   declare _day: number;
@@ -31,6 +33,9 @@ export class WeatherHubcasaleCard extends LitElement {
   declare _history: Record<string, Series>;
   declare _tick: number;
   declare _width: number;
+  /** il modulo «Stazione meteo» di Home Hubcasale è acceso: si mostra l'ingranaggio delle preferenze */
+  declare _stazione: boolean;
+  private _stazioneAsked = false;
   declare _radarError: string;
   declare _forecastError: string;
 
@@ -49,7 +54,7 @@ export class WeatherHubcasaleCard extends LitElement {
   constructor() {
     super();
     this._settings = defaultSettings(); this._day = dayStart(Date.now()); this._minutes = null; this._history = {};
-    this._tick = 0; this._width = 0; this._radarError = ""; this._forecastError = "";
+    this._tick = 0; this._width = 0; this._stazione = false; this._radarError = ""; this._forecastError = "";
   }
 
   setConfig(config: CardConfig) {
@@ -71,6 +76,10 @@ export class WeatherHubcasaleCard extends LitElement {
     this._hass = h;
     if (this._radar) (this._radar as any).hass = h;
     if (this._forecast) (this._forecast as any).hass = h;
+    if (!this._stazioneAsked && h?.callWS) {
+      this._stazioneAsked = true;
+      h.callWS({ type: "home_hubcasale/stazione/info" }).then(() => (this._stazione = true), () => (this._stazione = false));
+    }
     this.requestUpdate();
   }
   get hass() { return this._hass; }
@@ -185,6 +194,15 @@ export class WeatherHubcasaleCard extends LitElement {
     }
     const d = document.createElement("whc-chart-dialog") as any;
     d.spec = spec;
+    document.body.appendChild(d);
+  }
+
+  private _gear() {
+    return this._stazione ? html`<button class="gear" title="Preferenze della stazione" aria-label="Preferenze della stazione" @click=${() => this._openStazione()}>${ICON_COG}</button>` : nothing;
+  }
+  private _openStazione() {
+    const d = document.createElement("stazione-meteo-dialog") as any;
+    d.hass = this._hass;
     document.body.appendChild(d);
   }
 
@@ -388,7 +406,7 @@ export class WeatherHubcasaleCard extends LitElement {
         </div>
         <aside class="rail">
           <div class="railbox">
-            <div class="rhead"><span class="rtitle">${title}</span></div>
+            <div class="rhead"><span class="rtitle">${title}</span>${this._gear()}</div>
             <div class="status"><span class="dot ${connected ? "ok" : "off"}"></span>${connected ? "CONNESSO" : blocks.length ? "NON AGGIORNATO" : "DA CONFIGURARE"}${age !== null ? html` <span class="ago">${new Date(newest!).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}</span>` : nothing}</div>
             ${blocks.length ? this._datenavRail() : nothing}
           </div>
@@ -398,7 +416,7 @@ export class WeatherHubcasaleCard extends LitElement {
     }
     return html`<ha-card><div class="wrap">
       <header>
-        <div class="h-left"><h1>${title}</h1>
+        <div class="h-left"><div class="hrow"><h1>${title}</h1>${this._gear()}</div>
           <div class="status"><span class="dot ${connected ? "ok" : "off"}"></span>${connected ? "CONNESSO" : blocks.length ? "NON AGGIORNATO" : "DA CONFIGURARE"}${age !== null ? html` <span class="ago">${new Date(newest!).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })} · ${ago(age)}</span>` : nothing}</div></div>
         ${this._blocksCount ? this._datenav() : nothing}
       </header>
@@ -451,6 +469,9 @@ export class WeatherHubcasaleCard extends LitElement {
     @keyframes raindot-pulse { 0% { box-shadow: 0 0 0 0 rgba(61,143,209,.6); } 70% { box-shadow: 0 0 0 7px rgba(61,143,209,0); } 100% { box-shadow: 0 0 0 0 rgba(61,143,209,0); } }
     @media (prefers-reduced-motion: reduce) { .raindot.on { animation: none; } }
     .cbtns { position: absolute; top: 0; right: 0; display: flex; }
+    .hrow { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    button.gear { flex: none; width: 44px; height: 44px; border: 0; background: transparent; color: var(--secondary-text-color); cursor: pointer; border-radius: 22px; display: flex; align-items: center; justify-content: center; }
+    button.gear:active { background: var(--secondary-background-color); }
     button.cbtn { width: 44px; height: 44px; border: 0; background: transparent; color: var(--secondary-text-color); cursor: pointer; border-radius: 22px; display: flex; align-items: center; justify-content: center; }
     button.cbtn:active { background: var(--secondary-background-color); }
     .gauge { width: 100%; max-width: 128px; height: auto; margin-top: -10px; }

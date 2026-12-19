@@ -32,6 +32,10 @@ type: custom:stazione-meteo-card
 title: Stazione meteo
 ```
 
+## Dalla scheda meteo
+
+Con il modulo acceso, la scheda `custom:weather-hubcasale-card` mostra un **ingranaggio** accanto al titolo: apre le stesse preferenze in un pop-up.
+
 ## Node-RED
 
 Le entità si chiamano `Stazione meteo <preferenza>`, per esempio `Stazione meteo Anemometro: km/h per volt`. Un nodo funzione le trova dal nome leggendo `global.get('homeassistant').homeAssistant.states` (serve `enableGlobalContextStore` nel nodo del server Home Assistant) e, se non ci sono, usa i valori di partenza.
