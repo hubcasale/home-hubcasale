@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { changes, clamp, current, format, isDefault, parseNumber } from "./card-logic";
+import "./cupola-panel";
 import type { Draft, HomeAssistant, SettingInfo, StazioneInfo } from "./types";
 
 /** Il modulo delle preferenze della centralina dati meteo (SQM, vento, pubblicazione): lo usano la scheda e il pop-up. */
@@ -107,6 +108,7 @@ export class StazioneMeteoForm extends LitElement {
           ${g.settings.map((s) => this._field(s))}
         </section>`,
       )}
+      <stazione-cupola-panel .hass=${this.hass}></stazione-cupola-panel>
       <div class="bar">
         <span class="status">${this._saved ? "Salvato." : pending > 0 ? `${pending} ${pending === 1 ? "modifica" : "modifiche"} da salvare` : ""}</span>
         <button class="a" ?disabled=${pending === 0 || this._busy} @click=${() => (this._draft = {})}>Annulla</button>

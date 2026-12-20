@@ -22,6 +22,15 @@ Raccoglie in un posto solo le **preferenze della centralina dati meteo** (SQM, v
 
 I valori fuori dai limiti vengono portati nei limiti; quelli non validi vengono scartati.
 
+## Cupola: riscaldatore e ventola
+
+Dalla 0.12.3 la scheda e il pop-up mostrano anche il gruppo **Cupola: riscaldatore e ventola**. I valori non stanno in Home Hubcasale ma **nell'ESP32 della stazione** (così la regola funziona anche con Raspberry e Home Assistant spenti): le modifiche valgono subito, senza «Salva».
+
+- **Modalità**: Automatico (decide l'ESP32), indi-allsky (come prima), Manuale, Spento.
+- **Regola automatica**: margine interno = temperatura esterna − punto di rugiada della cupola; margine esterno = temperatura esterna − punto di rugiada esterno − offset di irraggiamento. Conta il più basso: sotto la soglia il riscaldatore parte alla potenza minima e sale fino alla massima nella banda di regolazione. La ventola gira con il riscaldatore acceso e 2 minuti dopo.
+- **Parametri**: soglia (4 °C), banda (4 °C), offset di irraggiamento (2 °C), potenza minima (10 %) e massima (100 %), velocità della ventola, temperatura massima di sicurezza (40 °C).
+- Richiede il firmware della stazione con la modalità automatica; senza, il gruppo avvisa che mancano le entità.
+
 ## Accensione
 
 Nel pannello *Home Hubcasale* accendi il modulo **Stazione meteo**, poi ricarica la pagina. Aggiungi alla dashboard una scheda manuale:
