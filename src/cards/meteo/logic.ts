@@ -10,6 +10,12 @@ export function dewPoint(tC: number, rh: number): number {
   return (b * g) / (a - g);
 }
 
+/** Vapore acqueo assoluto (g/m³) da temperatura °C e umidità relativa %. */
+export function absoluteHumidity(tC: number, rh: number): number {
+  const es = 6.112 * Math.exp((17.62 * tC) / (243.12 + tC));
+  return (216.7 * (clamp(rh, 0, 100) / 100) * es) / (273.15 + tC);
+}
+
 /** Temperatura percepita °C: wind chill (<= 10 °C, vento > 4,8 km/h), indice di calore (>= 26 °C), altrimenti la temperatura. */
 export function feelsLike(tC: number, rh: number, windKmh: number): number {
   if (tC <= 10 && windKmh > 4.8) {

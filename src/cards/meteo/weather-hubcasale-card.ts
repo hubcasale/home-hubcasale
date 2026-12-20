@@ -7,7 +7,7 @@ import { hasFixedRows, resolveSettings } from "./config";
 import type { CardConfig } from "./config";
 import type { ChartSpec } from "./chart-dialog";
 import { compass, humidityRing, pressureDial, radiationSun, rainCylinder, tempGauge, uvPyramid } from "./gauges";
-import { addDays, ago, dayStart, dewPoint, feelsLike, fmt, isRainingState, minutesToTs, parseHistory, pressureTrend, rainGaugeMax, seaLevelPressure, uvLevel, valueAt, windCardinal } from "./logic";
+import { absoluteHumidity, addDays, ago, dayStart, dewPoint, feelsLike, fmt, isRainingState, minutesToTs, parseHistory, pressureTrend, rainGaugeMax, seaLevelPressure, uvLevel, valueAt, windCardinal } from "./logic";
 import { ENTITY_KEYS, defaultSettings } from "./types";
 import type { EntityKey, Hass, Series, Settings } from "./types";
 
@@ -279,7 +279,8 @@ export class WeatherHubcasaleCard extends LitElement {
     }
     if (e.humidity) {
       const dp = e.dew_point ? this._val("dew_point") : t !== null && rh !== null ? dewPoint(t, rh) : null;
-      out.push(this._tile("Umidità", humidityRing(rh), fmt(rh, 0), "%", html`${fmt(dp)}° punto di rugiada`, [{ kind: "humidity", label: "Grafico umidità" }]));
+      const vap = t !== null && rh !== null ? absoluteHumidity(t, rh) : null;
+      out.push(this._tile("Umidità", humidityRing(rh), fmt(rh, 0), "%", html`${fmt(dp)}° punto di rugiada${vap !== null ? html`<br/>${fmt(vap)} g/m³ vapore` : nothing}`, [{ kind: "humidity", label: "Grafico umidità" }]));
     }
     if (e.wind_speed) {
       out.push(this._tile("Vento", compass(dir), fmt(wind), windUnit,

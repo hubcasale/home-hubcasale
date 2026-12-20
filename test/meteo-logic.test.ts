@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMPASS_TICKS, rainGaugeMax, dewPoint, feelsLike, windCardinal, pressureTrend, uvLevel, tempColor, valueAt, parseHistory, downsample, fmt, isRainingState, dayStart, addDays, minutesToTs, niceTicks, seaLevelPressure } from "../src/cards/meteo/logic";
+import { COMPASS_TICKS, rainGaugeMax, absoluteHumidity, dewPoint, feelsLike, windCardinal, pressureTrend, uvLevel, tempColor, valueAt, parseHistory, downsample, fmt, isRainingState, dayStart, addDays, minutesToTs, niceTicks, seaLevelPressure } from "../src/cards/meteo/logic";
 
 const near = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} non vicino a ${b}`);
 
@@ -8,6 +8,13 @@ test("punto di rugiada: valori noti", () => {
   near(dewPoint(20, 50), 9.3, 0.2);
   near(dewPoint(10, 100), 10, 0.05);
   near(dewPoint(0, 80), -3.0, 0.2);
+});
+
+test("vapore assoluto: valori noti (stazione e tabelle psicrometriche)", () => {
+  near(absoluteHumidity(22.1, 45.8), 8.9, 0.1);   // cupola, misurato dalla stazione 8,88
+  near(absoluteHumidity(13.57, 63.8), 7.5, 0.1);  // esterno, misurato dalla stazione 7,48
+  near(absoluteHumidity(20, 50), 8.6, 0.1);
+  near(absoluteHumidity(10, 0), 0, 0.001);
 });
 
 test("temperatura percepita: wind chill, caldo, neutro", () => {
