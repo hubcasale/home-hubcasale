@@ -49,6 +49,7 @@ export class StazioneCupolaPanel extends LitElement {
     const esterno = leggi(this.hass.states[risolvi(this.hass.states, "sensor", "cupola_margine_esterno")]);
     const regola = leggi(this.hass.states[risolvi(this.hass.states, "sensor", "cupola_margine_regolazione")]);
     const soglia = leggi(this.hass.states[risolvi(this.hass.states, "number", "cupola_soglia_margine")]) ?? 4;
+    const potenza = leggi(this.hass.states[risolvi(this.hass.states, "sensor", "cupola_potenza_attuale")]);
     const risc = this.hass.states[risolvi(this.hass.states, "switch", "riscaldatore_cupola")]?.state === "on";
     const vent = this.hass.states[risolvi(this.hass.states, "switch", "ventola_cupola")]?.state === "on";
     return html`<section>
@@ -58,7 +59,7 @@ export class StazioneCupolaPanel extends LitElement {
       </div>
       <div class="h pad">${MODO_AIUTO[modo]}</div>
       <div class="state">
-        <span class="chip ${risc ? "hot" : ""}">Riscaldatore ${risc ? "acceso" : "spento"}</span>
+        <span class="chip ${risc ? "hot" : ""}">Riscaldatore ${risc ? "acceso" : "spento"}${risc && potenza !== null ? ` al ${Math.round(potenza)} %` : ""}</span>
         <span class="chip ${vent ? "hot" : ""}">Ventola ${vent ? "accesa" : "spenta"}</span>
         <span class="chip">${descriviMargine(regola ?? interno, regola === null ? esterno : null, soglia)}</span>
       </div>
