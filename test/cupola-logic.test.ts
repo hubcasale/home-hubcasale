@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NUMERI, MODI, clampNumero, descriviMargine, entityId, leggi, modoValido } from "../src/cards/stazione/cupola-logic";
+import { NUMERI, MODI, clampNumero, descriviMargine, entityId, leggi, modoValido, risolvi } from "../src/cards/stazione/cupola-logic";
 
 test("entity id dai nomi dell'ESP32", () => {
   assert.equal(entityId("select", "cupola_modalita"), "select.stazione_meteo_sqm_cupola_modalita");
@@ -44,4 +44,10 @@ test("frase sul margine", () => {
   assert.match(descriviMargine(5, 9, 4), /vicino alla soglia/);
   assert.match(descriviMargine(9, 10, 4), /nessun rischio/);
   assert.match(descriviMargine(2.5, null, 4), /2,5 °C/);
+});
+
+test("trova l'entità con il prefisso dell'area o senza", () => {
+  assert.equal(risolvi({ "select.terrazzone_stazione_meteo_sqm_cupola_modalita": 1 }, "select", "cupola_modalita"), "select.terrazzone_stazione_meteo_sqm_cupola_modalita");
+  assert.equal(risolvi({ "select.stazione_meteo_sqm_cupola_modalita": 1 }, "select", "cupola_modalita"), "select.stazione_meteo_sqm_cupola_modalita");
+  assert.equal(risolvi({}, "number", "x"), "number.stazione_meteo_sqm_x");
 });

@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property } from "lit/decorators.js";
-import { MODI, MODO_AIUTO, NUMERI, clampNumero, descriviMargine, entityId, leggi, modoValido } from "./cupola-logic";
+import { MODI, MODO_AIUTO, NUMERI, clampNumero, descriviMargine, leggi, modoValido, risolvi } from "./cupola-logic";
 import type { CupolaNumero } from "./cupola-logic";
 
 interface Stato { state: string }
@@ -14,14 +14,14 @@ export class StazioneCupolaPanel extends LitElement {
   @property({ attribute: false }) hass!: Hass;
 
   private async _modo(v: string): Promise<void> {
-    await this.hass.callService("select", "select_option", { entity_id: entityId("select", "cupola_modalita"), option: v });
+    await this.hass.callService("select", "select_option", { entity_id: risolvi(this.hass.states, "select", "cupola_modalita"), option: v });
   }
   private async _num(n: CupolaNumero, v: number): Promise<void> {
-    await this.hass.callService("number", "set_value", { entity_id: entityId("number", n.slug), value: clampNumero(n, v) });
+    await this.hass.callService("number", "set_value", { entity_id: risolvi(this.hass.states, "number", n.slug), value: clampNumero(n, v) });
   }
 
   private _numero(n: CupolaNumero) {
-    const v = leggi(this.hass.states[entityId("number", n.slug)]);
+    const v = leggi(this.hass.states[risolvi(this.hass.states, "number", n.slug)]);
     if (v === null) return nothing;
     const fmt = (x: number) => x.toFixed(n.step < 1 ? 1 : 0).replace(".", ",");
     return html`<div class="row">
@@ -43,13 +43,14 @@ export class StazioneCupolaPanel extends LitElement {
 
   render() {
     if (!this.hass) return nothing;
-    const modo = modoValido(this.hass.states[entityId("select", "cupola_modalita")]?.state);
+    const modo = modoValido(this.hass.states[risolvi(this.hass.states, "select", "cupola_modalita")]?.state);
     if (!modo) return html`<section><div class="gh"><ha-icon icon="mdi:radiator"></ha-icon>Cupola: riscaldatore e ventola</div><div class="muted">Il firmware della stazione non ha ancora la modalità automatica della cupola: appare dopo il caricamento del firmware aggiornato.</div></section>`;
-    const interno = leggi(this.hass.states[entityId("sensor", "cupola_margine_interno")]);
-    const esterno = leggi(this.hass.states[entityId("sensor", "cupola_margine_esterno")]);
-    const soglia = leggi(this.hass.states[entityId("number", "cupola_soglia_margine")]) ?? 4;
-    const risc = this.hass.states[entityId("switch", "riscaldatore_cupola")]?.state === "on";
-    const vent = this.hass.states[entityId("switch", "ventola_cupola")]?.state === "on";
+    const interno = leggi(this.hass.states[risolvi(this.hass.states, "sensor", "cupola_margine_interno")]);
+    const esterno = leggi(this.hass.states[risolvi(this.hass.states, "sensor", "cupola_margine_esterno")]);
+    const regola = leggi(this.hass.states[risolvi(this.hass.states, "sensor", "cupola_margine_regolazione")]);
+    const soglia = leggi(this.hass.states[risolvi(this.hass.states, "number", "cupola_soglia_margine")]) ?? 4;
+    const risc = this.hass.states[risolvi(this.hass.states, "switch", "riscaldatore_cupola")]?.state === "on";
+    const vent = this.hass.states[risolvi(this.hass.states, "switch", "ventola_cupola")]?.state === "on";
     return html`<section>
       <div class="gh"><ha-icon icon="mdi:radiator"></ha-icon>Cupola: riscaldatore e ventola</div>
       <div class="modes" role="radiogroup" aria-label="Modalità">
@@ -59,9 +60,9 @@ export class StazioneCupolaPanel extends LitElement {
       <div class="state">
         <span class="chip ${risc ? "hot" : ""}">Riscaldatore ${risc ? "acceso" : "spento"}</span>
         <span class="chip ${vent ? "hot" : ""}">Ventola ${vent ? "accesa" : "spenta"}</span>
-        <span class="chip">${descriviMargine(interno, esterno, soglia)}</span>
+        <span class="chip">${descriviMargine(regola ?? interno, regola === null ? esterno : null, soglia)}</span>
       </div>
-      <div class="h pad">Margine interno ${interno === null ? "—" : interno.toFixed(1).replace(".", ",")} °C (temperatura esterna meno punto di rugiada della cupola) · esterno ${esterno === null ? "—" : esterno.toFixed(1).replace(".", ",")} °C (con l'offset di irraggiamento).</div>
+      <div class="h pad">Margine interno ${interno === null ? "—" : interno.toFixed(1).replace(".", ",")} °C (temperatura esterna meno punto di rugiada della cupola) · esterno ${esterno === null ? "—" : esterno.toFixed(1).replace(".", ",")} °C (con l'offset di irraggiamento).${regola === null ? "" : html` Margine che regola ora: ${regola.toFixed(1).replace(".", ",")} °C (di notte il più basso dei due; di giorno aria della cupola meno punto di rugiada meno scarto del vetro).`}</div>
       ${NUMERI.map((n) => this._numero(n))}
     </section>`;
   }
