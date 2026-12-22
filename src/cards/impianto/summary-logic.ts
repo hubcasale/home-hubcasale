@@ -130,15 +130,29 @@ function stoveLine(i: SummaryInput): SummaryLine {
   return { icon: "mdi:fire-off", text: "Caldaia spenta.", tone: "info" };
 }
 
-/** I termosifoni: girano, aspettano (e che cosa), o nessuno chiede calore. Solo con la centralina che fa il consenso alla pompa. */
+/**
+ * I termosifoni: girano, aspettano (e che cosa), o nessuno chiede calore. Solo con la centralina che fa il consenso alla pompa.
+ * Dal 22/12/2026 il blocco arriva allo Shelly anche da un filo: se lo Shelly non risponde in rete, o se il filo va
+ * controllato, la riga dice anche questo.
+ */
 function heatingLine(i: SummaryInput): SummaryLine | null {
   const st = consent(i);
   if (!st || st === "unknown" || st === "unavailable") return null;
+  const riga = heatingState(i, st);
+  let nota = "";
+  if (st.includes("shelly non raggiungibile"))
+    nota = "Lo Shelly della pompa non risponde in rete: i blocchi della centralina gli arrivano dal filo.";
+  else if (st.includes("filo della pompa da controllare"))
+    nota = "Il filo tra la centralina e lo Shelly della pompa va controllato: se cade la rete i blocchi non arrivano.";
+  if (!nota) return riga;
+  if (!riga) return { icon: "mdi:lan-disconnect", text: nota, tone: "warn" };
+  return { ...riga, text: `${riga.text} ${nota}`, tone: "warn" };
+}
+
+function heatingState(i: SummaryInput, st: string): SummaryLine | null {
   const t = /puffer b ([\d.]+)/.exec(st);
   const puffer = t ? `${fmt(Number(t[1]))} °C` : null;
   const min = /da (\d+) min/.exec(st);
-  if (st.includes("shelly non raggiungibile"))
-    return { icon: "mdi:lan-disconnect", text: "Lo Shelly della pompa dei termosifoni non risponde: la pompa segue il termostato, senza i blocchi della centralina.", tone: "warn" };
   if (st.startsWith("manuale"))
     return st.includes("bloccata")
       ? { icon: "mdi:pump-off", text: "Pompa dei termosifoni bloccata a mano dalla centralina: i termosifoni non scaldano anche se il termostato chiede calore.", tone: "warn" }

@@ -24,8 +24,10 @@ const ATTESE: Record<string, { text: string; waiting: boolean }> = {
   libera_senza_attesa: { text: "parte subito", waiting: false },
   // senza sonda la centralina non blocca mai per il puffer: «ferma sotto 45 °C» non e' vero
   libera_sonda_assente: { text: "sonda assente", waiting: false },
-  // lo Shelly non riceve il blocco e la pompa segue il termostato: «attende 47 °C» non e' vero
-  bloccata_puffer_shelly_irraggiungibile: { text: "Shelly non risponde", waiting: false },
+  // lo Shelly non risponde in rete ma il blocco gli arriva dal filo (dal 22/12/2026): vale il resto del testo
+  bloccata_puffer_shelly_irraggiungibile: { text: "attende 47 °C", waiting: true },
+  // il filo verso lo Shelly va controllato: la pompa intanto e' libera come dice il testo
+  libera_filo_da_controllare: { text: "ferma sotto 45 °C", waiting: false },
   // la caldaia e' appena ripartita: la pompa aspetta che carichi il puffer
   bloccata_ripartenza: { text: "attende la carica", waiting: true },
   // fuori dalla ripartenza la pompa segue il termostato

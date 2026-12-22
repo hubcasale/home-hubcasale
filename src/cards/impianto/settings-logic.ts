@@ -185,7 +185,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
     icon: "mdi:pump",
     title: "Quando può girare la pompa",
     help: H(
-      "La pompa dei termosifoni parte quando il termostato chiama (lo Shelly segue il termostato). La centralina del locale caldaia può solo fermarla, per due motivi: il puffer è troppo freddo, oppure la caldaia sta scaldando l'acqua calda sanitaria, che ha la precedenza. Se la centralina non risponde per un minuto, la pompa segue il solo termostato.",
+      "La pompa dei termosifoni parte quando il termostato chiama (lo Shelly segue il termostato). La centralina del locale caldaia può solo fermarla, per due motivi: il puffer è troppo freddo, oppure la caldaia sta scaldando l'acqua calda sanitaria, che ha la precedenza. Il blocco arriva allo Shelly in rete e, se la rete cade, da un filo; se la centralina è spenta o il filo è staccato, la pompa segue il solo termostato.",
       "Per decidere se i termosifoni devono aspettare il puffer caldo e se fermarsi mentre la caldaia fa l'acqua calda.",
     ),
     fields: [

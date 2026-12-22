@@ -336,8 +336,7 @@ export function minimaStatus(
   if (central.below !== null) {
     const st = (central.state ?? "").toLowerCase();
     if (st.startsWith("manuale")) return { text: st.includes("bloccata") ? "bloccata a mano" : "libera a mano", waiting: st.includes("bloccata") };
-    // lo Shelly non riceve il blocco: la pompa segue il termostato, qualunque cosa chieda la centralina
-    if (st.includes("shelly non raggiungibile")) return { text: "Shelly non risponde", waiting: false };
+    // dal 22/12/2026 con lo Shelly irraggiungibile in rete il blocco gli arriva dal filo: vale il resto del testo
     // senza sonda la centralina non blocca mai per il puffer freddo
     if (st.includes("sonda puffer b assente") && !st.includes("bloccata")) return { text: "sonda assente", waiting: false };
     if (st.includes("bloccata: puffer")) return { text: `attende ${f(central.above ?? central.below)} °C`, waiting: true };

@@ -202,7 +202,12 @@ test("stato: termosifoni accesi, spenti, caldaia in carica", () => {
 test("stato: manuale e Shelly che non risponde", () => {
   assert.match(texts({ ...C3, heatCall: true, consentState: "manuale: pompa bloccata" })[1], /bloccata a mano/);
   assert.match(texts({ ...C3, heatCall: true, consentState: "manuale: pompa libera" })[1], /in manuale \(libera\)/);
-  assert.match(texts({ ...C3, heatCall: true, consentState: "pompa bloccata: puffer b 40.0 °C - Shelly non raggiungibile: la pompa segue il termostato" })[1], /Shelly della pompa dei termosifoni non risponde/);
+  const shelly = texts({ ...C3, heatCall: true, consentState: "pompa bloccata: puffer b 40.0 °C - Shelly non raggiungibile in rete: la pompa riceve i blocchi dal filo" })[1];
+  assert.match(shelly, /il puffer è freddo \(40 °C\)/);
+  assert.match(shelly, /Shelly della pompa non risponde in rete: i blocchi della centralina gli arrivano dal filo/);
+  const filo = texts({ ...C3, heatCall: true, consentState: "pompa libera (puffer b 53.0 °C) - filo della pompa da controllare" })[1];
+  assert.match(filo, /Termosifoni accesi/);
+  assert.match(filo, /filo tra la centralina e lo Shelly della pompa va controllato/);
 });
 
 test("stato: ogni testo del firmware produce una riga sensata", () => {
