@@ -2,6 +2,8 @@ import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { HomeAssistant } from "./types";
 import type { ImpiantoChartsDialog } from "./charts-dialog";
+import { parseNumeric, type Pt, type RawState } from "./charts-logic";
+import { trendOf, type Trend } from "./plant-logic";
 import type { PlantEntities } from "./plant-card";
 import {
   BAR_MAX,
@@ -37,6 +39,10 @@ interface RoomsConfig {
   stove_state?: string;
 }
 
+/** Tendenza delle stanze: si guarda l'ultima ora, e conta da 0,2 °C (le stanze cambiano piano, le sonde del puffer no). */
+export const ROOM_TREND_WINDOW_MIN = 60;
+export const ROOM_TREND_MIN_DELTA = 0.2;
+
 const HUM_COLOR: Record<HumClass, string> = { bad: "#f87171", amber: "#fbbf24", ok: "#4ade80", dry: "#60a5fa" };
 
 /**
@@ -47,6 +53,59 @@ export class ImpiantoRoomsCard extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
   @state() private _config: RoomsConfig = {};
   private _dialog?: ImpiantoChartsDialog;
+  @state() private _trendPts: Record<string, Pt[]> = {};
+  private _trendTimer?: number;
+  private _trendLoadedAt = 0;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._trendTimer = window.setInterval(() => void this._loadTrends(), 5 * 60000);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    if (this._trendTimer) window.clearInterval(this._trendTimer);
+    this._trendTimer = undefined;
+  }
+
+  protected updated(changed: Map<string, unknown>): void {
+    if (changed.has("hass") && this.hass && this._trendLoadedAt === 0) void this._loadTrends();
+  }
+
+  /** Carica l'ultima ora di temperature delle stanze, per la freccia della tendenza. */
+  private async _loadTrends(): Promise<void> {
+    if (!this.hass) return;
+    this._trendLoadedAt = Date.now();
+    const ids = [...new Set(this._rooms.map((r) => r.temperature))].filter((id) => !!id && this.hass.states[id] !== undefined);
+    if (!ids.length) return;
+    const now = Date.now();
+    try {
+      const cw = this.hass.callWS as unknown as (m: Record<string, unknown>) => Promise<Record<string, RawState[]>>;
+      const raw = await cw.call(this.hass, {
+        type: "history/history_during_period",
+        start_time: new Date(now - (ROOM_TREND_WINDOW_MIN + 10) * 60000).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: ids,
+        include_start_time_state: true,
+        significant_changes_only: false,
+        minimal_response: true,
+        no_attributes: true,
+      });
+      const out: Record<string, Pt[]> = {};
+      for (const id of ids) out[id] = parseNumeric(raw[id]);
+      this._trendPts = out;
+    } catch {
+      // senza storia niente frecce: la scheda funziona lo stesso
+    }
+  }
+
+  /** Freccia sopra la colonna: ▲ sale, ▼ scende, = stabile nell'ultima ora; niente se non si sa. */
+  private _trendMark(v: RoomValue) {
+    const t: Trend = trendOf(this._trendPts[v.room.temperature] ?? [], Date.now(), v.t, ROOM_TREND_WINDOW_MIN, ROOM_TREND_MIN_DELTA);
+    if (!t) return nothing;
+    if (t === "flat") return html`<span class="trend flat" title="stabile nell'ultima ora">=</span>`;
+    return html`<span class="trend" style="color:${t === "up" ? "#ef4444" : "#3b82f6"}" title=${t === "up" ? "sale nell'ultima ora" : "scende nell'ultima ora"}>${t === "up" ? "▲" : "▼"}</span>`;
+  }
 
   setConfig(config: RoomsConfig): void {
     this._config = { ...config };
@@ -121,6 +180,7 @@ export class ImpiantoRoomsCard extends LitElement {
         @keydown=${(e: KeyboardEvent) => !missing && (e.key === "Enter" || e.key === " ") && this._open(v.room.id)}>
         <div class="plot">
           <div class="bar" style="height:${(frac * 100).toFixed(1)}%;background:${missing ? "var(--divider-color)" : color}">
+            ${missing ? nothing : this._trendMark(v)}
             <span>${fmtNum(v.t)}</span>
           </div>
         </div>
@@ -272,6 +332,22 @@ export class ImpiantoRoomsCard extends LitElement {
       min-height: 26px;
       position: relative;
       z-index: 1;
+    }
+    /* freccia della tendenza appena sopra la colonna */
+    .trend {
+      position: absolute;
+      bottom: 100%;
+      left: 0;
+      right: 0;
+      margin-bottom: 2px;
+      text-align: center;
+      font-size: 13px;
+      line-height: 15px;
+      font-weight: 700;
+    }
+    .trend.flat {
+      color: var(--secondary-text-color);
+      font-size: 16px;
     }
     .hum {
       margin-top: 6px;

@@ -142,16 +142,19 @@ test("schema 03: in lavoro e in ECO STOP si parla del set puffer", () => {
   const work = summarize({ ...base, stoveState: "WORK", setPuffer: 65, setBoiler: 55 });
   assert.ok(work.some((l) => /scalda il puffer fino a 65 °C/.test(l.text)));
   const eco = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 65, setBoiler: 55 });
-  assert.ok(eco.some((l) => /puffer ha raggiunto 65 °C\. Riparte quando la sonda alta PUF\.H scende a circa 55 °C o la sonda S\. BOILER a circa 50 °C/.test(l.text)));
+  assert.ok(eco.some((l) => /c-dx \(PUF\.L\) ha raggiunto il set puffer di 65 °C\. Riparte quando b-dx \(PUF\.H\) scende a circa 55 °C o S\.\s?BOILER a circa 50 °C/.test(l.text)));
 });
 
 test("schema 03: la ripartenza del puffer usa il delta letto dalla caldaia", () => {
   const eco = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 60, setBoiler: 50, pufferRestartDelta: 15, pufferLowThreshold: 40 });
-  assert.ok(eco.some((l) => /Riparte quando la sonda alta PUF\.H scende a circa 45 °C, la sonda bassa PUF\.L a circa 40 °C o la sonda S\. BOILER a circa 45 °C/.test(l.text)));
+  assert.ok(eco.some((l) => /Riparte quando b-dx \(PUF\.H\) scende a circa 45 °C, c-dx a circa 40 °C o S\.\s?BOILER a circa 45 °C/.test(l.text)));
+  // con PRT 86 letto dalla caldaia la ripartenza dell'acqua calda usa quello (10), non il 5 di fabbrica
+  const d86 = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 70, setBoiler: 55, pufferRestartDelta: 20, pufferLowThreshold: 40, boilerRestartDelta: 10 });
+  assert.ok(d86.some((l) => /b-dx \(PUF\.H\) scende a circa 50 °C, c-dx a circa 40 °C o S\.\s?BOILER a circa 45 °C/.test(l.text)));
   // delta non disponibile o assurdo: resta il 10 del tecnico
   for (const d of [null, 0]) {
     const old = summarize({ ...base, stoveState: "ECO STOP", setPuffer: 60, setBoiler: 55, pufferRestartDelta: d });
-    assert.ok(old.some((l) => /Riparte quando la sonda alta PUF\.H scende a circa 50 °C o la sonda S\. BOILER/.test(l.text)));
+    assert.ok(old.some((l) => /Riparte quando b-dx \(PUF\.H\) scende a circa 50 °C o S\.\s?BOILER/.test(l.text)));
   }
 });
 

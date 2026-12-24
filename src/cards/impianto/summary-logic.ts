@@ -13,9 +13,9 @@ export interface SummaryLine {
 
 /** Di quanto la sonda S. BOILER (il «puffer» della caldaia) deve scendere sotto il Set boiler perché la Polygon riparta da ECO STOP (ricavato dallo storico). */
 export const RESTART_BELOW_SETPOINT = 4;
-/** Delta della sonda alta del puffer (PRT 87 «Delta acc. h2o tecnica», schema 03) se la caldaia non lo comunica: 10 è il valore di fabbrica. */
+/** Delta di b-dx (sonda PUF.H della caldaia; PRT 87 «Delta acc. h2o tecnica», schema 03) se la caldaia non lo comunica: 10 è il valore di fabbrica. */
 export const PUFFER_RESTART_DELTA = 10;
-/** Di quanto la sonda S. BOILER deve scendere sotto il Set boiler perché riparta con lo schema 03 (PRT 86 «Delta acc. h2o sani», 5 di fabbrica; non si legge dalla caldaia). */
+/** Di quanto la sonda S. BOILER deve scendere sotto il Set boiler perché riparta con lo schema 03, se PRT 86 «Delta acc. h2o sani» non si legge (5 di fabbrica). */
 export const BOILER_RESTART_DELTA = 5;
 
 export interface SummaryInput {
@@ -27,10 +27,12 @@ export interface SummaryInput {
   setWater: number | null;
   /** set del puffer (schema 03): quando c'è, la caldaia scalda il puffer e non l'acqua */
   setPuffer?: number | null;
-  /** delta della sonda alta del puffer letto dalla caldaia (PRT 87, EEPROM 32924); null = non disponibile, si usa PUFFER_RESTART_DELTA */
+  /** delta di b-dx (PUF.H) letto dalla caldaia (PRT 87, EEPROM 32924); null = non disponibile, si usa PUFFER_RESTART_DELTA */
   pufferRestartDelta?: number | null;
-  /** soglia fissa della sonda bassa del puffer letta dalla caldaia (PRT 88 «Pedesoglia h2o tecnica», EEPROM 32926); null = non la si nomina */
+  /** soglia fissa di c-dx (PUF.L) letta dalla caldaia (PRT 88 «Pedesoglia h2o tecnica», EEPROM 32926); null = non la si nomina */
   pufferLowThreshold?: number | null;
+  /** delta di S. BOILER letto dalla caldaia (PRT 86 «Delta acc. h2o sani»); null = non disponibile, si usa BOILER_RESTART_DELTA */
+  boilerRestartDelta?: number | null;
   setBoiler: number | null;
   puffer: number | null;
   /** il puffer non viene dalla caldaia ma dalla stima con la sonda */
@@ -67,6 +69,8 @@ export interface SummaryInput {
   consentAbove?: number | null;
   /** il termostato di casa sta chiedendo calore; null = non si sa */
   heatCall?: boolean | null;
+  /** frase della curva climatica del set puffer (vedi curve-logic); null o assente = curva spenta o non installata */
+  curveText?: string | null;
 }
 
 const consent = (i: SummaryInput): string => (i.consentState ?? "").trim().toLowerCase();
@@ -90,11 +94,12 @@ function stoveLine(i: SummaryInput): SummaryLine {
   if (raw === "ECO STOP") {
     if (i.setPuffer != null) {
       const delta = i.pufferRestartDelta != null && i.pufferRestartDelta > 0 ? i.pufferRestartDelta : PUFFER_RESTART_DELTA;
+      const dBoiler = i.boilerRestartDelta != null && i.boilerRestartDelta > 0 ? i.boilerRestartDelta : BOILER_RESTART_DELTA;
       return {
         icon: "mdi:pause-circle-outline",
-        text: `Caldaia ferma in ECO STOP: il puffer ha raggiunto ${fmt(i.setPuffer)} °C. Riparte quando la sonda alta PUF.H scende a circa ${fmt(i.setPuffer - delta)} °C${
-          i.pufferLowThreshold != null && i.pufferLowThreshold > 0 ? `, la sonda bassa PUF.L a circa ${fmt(i.pufferLowThreshold)} °C` : ""
-        } o la sonda S. BOILER a circa ${i.setBoiler !== null ? fmt(i.setBoiler - BOILER_RESTART_DELTA) : "–"} °C.`,
+        text: `Caldaia ferma in ECO STOP: c-dx (PUF.L) ha raggiunto il set puffer di ${fmt(i.setPuffer)} °C. Riparte quando b-dx (PUF.H) scende a circa ${fmt(i.setPuffer - delta)} °C${
+          i.pufferLowThreshold != null && i.pufferLowThreshold > 0 ? `, c-dx a circa ${fmt(i.pufferLowThreshold)} °C` : ""
+        } o S.\u00a0BOILER a circa ${i.setBoiler !== null ? fmt(i.setBoiler - dBoiler) : "–"} °C.`,
         tone: "info",
       };
     }
@@ -256,7 +261,8 @@ export function summarize(i: SummaryInput): SummaryLine[] {
   else if (i.pelletReserve) lines.push({ icon: "mdi:grain", text: "Il pellet sta per finire.", tone: "warn" });
 
   lines.push(stoveLine(i));
-  for (const l of [whyOffLine(i), heatingLine(i), solarLine(i), sunLine(i), awayLine(i)]) if (l) lines.push(l);
+  const curve: SummaryLine | null = i.curveText ? { icon: "mdi:chart-line-variant", text: i.curveText, tone: "info" } : null;
+  for (const l of [whyOffLine(i), heatingLine(i), curve, solarLine(i), sunLine(i), awayLine(i)]) if (l) lines.push(l);
 
   return lines;
 }

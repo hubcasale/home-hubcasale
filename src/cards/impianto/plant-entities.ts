@@ -31,12 +31,20 @@ export interface PlantEntities {
   restore_script: string;
   set_boiler: string;
   set_water: string;
-  /** set del puffer (schema 03, sonda PUF.H): sostituisce il «Set acqua» nella scheda quando c'è */
+  /** set del puffer (schema 03): ECO STOP quando c-dx (sonda PUF.L della caldaia) ci arriva; sostituisce il «Set acqua» nella scheda quando c'è */
   set_puffer: string;
-  /** delta della sonda alta del puffer, PRT 87 (fork Agua dalla v2.8.0-hubcasale.2; prima leggeva il delta del Comfort), facoltativo */
+  /** curva climatica del set puffer (automazione di HA, facoltativa): interruttore, temperatura di calcolo, minima, media e vento delle 24 ore */
+  curve_switch?: string;
+  curve_calc?: string;
+  curve_min?: string;
+  curve_mean?: string;
+  curve_wind?: string;
+  /** delta di b-dx (PUF.H), PRT 87 (fork Agua dalla v2.8.0-hubcasale.2; prima leggeva il delta del Comfort), facoltativo */
   puffer_restart_delta?: string;
-  /** soglia della sonda bassa del puffer, PRT 88 «Pedesoglia h2o tecnica» (fork Agua dalla v2.8.0-hubcasale.2), facoltativo */
+  /** soglia di c-dx (PUF.L), PRT 88 «Pedesoglia h2o tecnica» (fork Agua dalla v2.8.0-hubcasale.2), facoltativo */
   puffer_low_threshold?: string;
+  /** delta di S. BOILER, PRT 86 «Delta acc. h2o sani», facoltativo (senza, il riepilogo usa 5) */
+  boiler_restart_delta?: string;
   starts_today: string;
   starts_yesterday: string;
   standby_today: string;
@@ -74,7 +82,7 @@ export interface PlantEntities {
   panel_max_today: string;
   /** sonda S. BOILER: lettura della caldaia oppure, senza Internet, stima dalla sonda del pozzetto */
   puffer_effective: string;
-  /** CLESS: pozzetti b e c del lato riscaldamento (sinistra): sonde PUF.H e PUF.L della caldaia (schema 03, montate il 1/12/2026) */
+  /** CLESS: pozzetti b e c del lato riscaldamento (sinistra): b-sx = sonda del consenso della centralina, c-sx libero (PUF.H e PUF.L della caldaia sono a destra dal 2/12/2026) */
   puffer_left_b: string;
   puffer_left_c: string;
   /** la sonda su cui la centralina decide il consenso della pompa dei termosifoni (riquadro «Minima»): oggi in b-sx */
@@ -162,8 +170,14 @@ export const DEFAULT_ENTITIES: PlantEntities = {
   set_boiler: "number.casale_setpoint_boiler",
   set_water: "climate.casale_acqua",
   set_puffer: "number.garage_casale_setpoint_puffer",
+  curve_switch: "input_boolean.riscaldamento_curva_climatica_del_puffer",
+  curve_calc: "sensor.riscaldamento_temperatura_di_calcolo",
+  curve_min: "sensor.terrazzone_temperatura_meteo_station_esterna_minima_24_ore",
+  curve_mean: "sensor.terrazzone_temperatura_meteo_station_esterna_media_24_ore",
+  curve_wind: "sensor.terrazzone_anemometro_vento_medio_24_ore_stazione",
   puffer_restart_delta: "sensor.garage_casale_delta_riaccensione_puffer",
   puffer_low_threshold: "sensor.garage_casale_pedesoglia_puffer",
+  boiler_restart_delta: "number.garage_casale_delta_acqua_sanitaria",
   starts_today: "sensor.caldaia_accensioni_oggi",
   starts_yesterday: "sensor.caldaia_accensioni_ieri",
   standby_today: "sensor.caldaia_stand_by_oggi",

@@ -321,8 +321,8 @@ export function externalPumpBlock(states: Record<string, { state: string } | und
 /** Riga di sola lettura delle preferenze quando il blocco del puffer lo fa un altro dispositivo. */
 export function externalPumpBlockText(b: ExternalPumpBlock): string {
   if (b.restartWait) {
-    const t = b.restartWait.bdx === null ? "" : ` finché la sonda alta del puffer arriva a ${fmtTemp(b.restartWait.bdx)} °C`;
-    const c = b.restartWait.cdxMargin === null ? "" : ` (parte comunque ${fmtTemp(b.restartWait.cdxMargin)} °C prima del set puffer sulla sonda bassa)`;
+    const t = b.restartWait.bdx === null ? "" : ` finché b-dx (PUF.H) arriva a ${fmtTemp(b.restartWait.bdx)} °C`;
+    const c = b.restartWait.cdxMargin === null ? "" : ` (parte comunque quando a c-dx, PUF.L, mancano ${fmtTemp(b.restartWait.cdxMargin)} °C al set puffer)`;
     return `La centralina ferma la pompa solo quando la caldaia riparte,${t}${c}, e mentre la caldaia scalda l'acqua calda. Il resto del tempo la pompa parte appena il termostato chiama.`;
   }
   if (!b.waitOn) return "Attesa del puffer spenta sulla centralina: la pompa parte appena il termostato chiama (resta ferma solo durante il sanitario).";

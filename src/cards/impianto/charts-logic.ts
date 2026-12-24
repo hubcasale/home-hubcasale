@@ -369,7 +369,7 @@ export const CHART_GROUPS: GroupDef[] = [
   {
     id: "caldaia",
     title: "Caldaia",
-    // schema 03: la caldaia va in ECO STOP con PUF.L al set puffer e riparte quando PUF.L scende a set - 10 (dal 2/12 PUF.H in b-dx, PUF.L in c-dx)
+    // schema 03: la caldaia va in ECO STOP con c-dx (PUF.L) al set puffer e riparte quando b-dx (PUF.H) scende a set − PRT 87 o c-dx a PRT 88
     series: [on(S.stoveWater), on(S.integOut), on(S.integIn), on(S.puffer), off(S.smoke), on(S.power)],
   },
   {

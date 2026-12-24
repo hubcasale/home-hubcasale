@@ -7,7 +7,7 @@
 <!--
   Pagina per provare le schede nel browser senza Home Assistant:
     npm run build:dev    poi apri dev/index.html nel browser (anche da file, senza server)
-  Parametri: ?tema=chiaro|scuro  ?stato=WORK|START|ECO%20STOP|STAND%20BY  ?larghezza=380  ?layout=split&stanze=1[&bagno_verde=1] (scheda Stanze accanto al termostato)  ?colore=deep-orange (colore proprio della scheda)
+  Parametri: ?tema=chiaro|scuro  ?stato=WORK|START|ECO%20STOP|STAND%20BY  ?larghezza=380  ?layout=split&stanze=1[&bagno_verde=1] (scheda Stanze accanto al termostato)  ?colore=deep-orange (colore proprio della scheda)  ?curva=on|off|no&calcolo=3&set=70 (curva climatica del set puffer)
 -->
 <style>
   :root { color-scheme: light; }
@@ -106,17 +106,33 @@ set("input_number.caldaia_accumulo_t_spegni", 55, { min: 40, max: 75, step: 1, u
 set("input_number.caldaia_accumulo_t_accendi", 53, { min: 35, max: 70, step: 1, unit_of_measurement: "°C" });
 set("sensor.casale_allarme", q.get("allarme") || "____");
 if (q.get("ripristino")) { set("input_boolean.caldaia_ripristino_in_attesa", "on"); set("script.caldaia_ripristina_dopo_allarme", "off"); }
-set("number.casale_setpoint_boiler", 45, { min: 45, max: 70, step: 1, unit_of_measurement: "°C" });
-set("number.garage_casale_setpoint_puffer", 65, { min: 30, max: 80, step: 1, unit_of_measurement: "°C" });
-set("number.garage_casale_delta_riaccensione_puffer", 15, { min: 5, max: 20, step: 1, unit_of_measurement: "°C" });
+set("number.casale_setpoint_boiler", 55, { min: 45, max: 70, step: 1, unit_of_measurement: "°C" });
+set("number.garage_casale_setpoint_puffer", Number(q.get("set") ?? 70), { min: 55, max: 75, step: 1, unit_of_measurement: "°C" });
+// curva climatica del set puffer: ?curva=on|off|no (no = non installata), ?calcolo=3 (temperatura di calcolo)
+if (q.get("curva") !== "no") {
+  const calc = Number(q.get("calcolo") ?? 3);
+  set("input_boolean.riscaldamento_curva_climatica_del_puffer", q.get("curva") === "off" ? "off" : "on");
+  set("sensor.riscaldamento_temperatura_di_calcolo", calc, { unit_of_measurement: "°C" });
+  set("sensor.terrazzone_temperatura_meteo_station_esterna_minima_24_ore", calc - 0.8, { unit_of_measurement: "°C" });
+  set("sensor.terrazzone_temperatura_meteo_station_esterna_media_24_ore", calc + 0.8, { unit_of_measurement: "°C" });
+  set("sensor.terrazzone_anemometro_vento_medio_24_ore_stazione", 2.6, { unit_of_measurement: "km/h" });
+}
+set("number.garage_casale_delta_riaccensione_puffer", 20, { min: 5, max: 20, step: 1, unit_of_measurement: "°C" });
+set("sensor.garage_casale_delta_riaccensione_puffer", 20, { unit_of_measurement: "°C" });
+set("sensor.garage_casale_pedesoglia_puffer", 40, { unit_of_measurement: "°C" });
 set("number.garage_casale_pedesoglia_puffer", 40, { min: 30, max: 55, step: 1, unit_of_measurement: "°C" });
-set("number.garage_casale_delta_acqua_sanitaria", 5, { min: 2, max: 15, step: 1, unit_of_measurement: "°C" });
+set("number.garage_casale_delta_acqua_sanitaria", 10, { min: 2, max: 15, step: 1, unit_of_measurement: "°C" });
 set("sensor.garage_casale_temperatura_puffer_alta", 41, { unit_of_measurement: "°C" });
 set("select.garage_casale_stagione", "winter", { options: ["summer", "winter"] });
 // impostazioni della pompa nella centralina (?attesa=on per la pompa che aspetta il puffer caldo)
 const C = "locale_caldaia_centralina_caldaia_pompa_";
 set(`switch.${C}attende_il_puffer_caldo`, q.get("attesa") === "on" ? "on" : "off");
 set(`switch.${C}soglie_dalla_caldaia`, "on");
+// attesa della carica dopo la ripartenza (come sulla centralina dall'8/12/2026); ?ripartenza=off per spegnerla
+set(`switch.${C}attende_la_carica_dopo_la_ripartenza`, q.get("ripartenza") === "off" ? "off" : "on");
+set(`number.${C}dopo_la_ripartenza_libera_con_b_dx_da`, 50, { min: 30, max: 70, step: 1, unit_of_measurement: "°C" });
+set(`number.${C}dopo_la_ripartenza_circolatore_acceso_da`, 3, { min: 0, max: 15, step: 1, unit_of_measurement: "min" });
+set(`number.${C}dopo_la_ripartenza_c_dx_prima_del_set`, 5, { min: 0, max: 15, step: 1, unit_of_measurement: "°C" });
 set(`number.${C}blocco_sotto`, 50, { min: 30, max: 70, step: 0.5, unit_of_measurement: "°C" });
 set(`number.${C}libera_sopra`, 52, { min: 30, max: 70, step: 0.5, unit_of_measurement: "°C" });
 set(`number.${C}caldaia_in_carica_da`, 50, { min: 30, max: 80, step: 1, unit_of_measurement: "°C" });

@@ -184,13 +184,13 @@ test("ripartenze: gruppo con avviso, soglie calcolate col set e frase completa",
   const v = sec("installatore");
   assert.equal(v.group, "ripartenze");
   assert.deepEqual(v.rows.map((r) => r.entity), [E.prt87, E.prt88, E.prt86]);
-  assert.equal(v.summary, "Riparte a PUF.H 45 °C · PUF.L 40 °C · S. BOILER 45 °C");
+  assert.equal(v.summary, "Riparte a b-dx 45 °C · c-dx 40 °C · S. BOILER 45 °C");
   assert.match(v.notes[0], /PUF\.H\) scende a 45 °C \(set 65 − 20\)/);
   assert.match(v.notes[0], /basta una delle tre/);
   assert.deepEqual(v.warnings, []);
   // senza il set puffer il riepilogo resta per differenza
   const senza = buildSettingsView({ [E.prt87]: T("15") })[0];
-  assert.equal(senza.summary, "Riparte a PUF.H set − 15 °C");
+  assert.equal(senza.summary, "Riparte a b-dx set − 15 °C");
 });
 
 test("ripartenze: avvisa se set − delta va sotto la pedesoglia", () => {
@@ -257,7 +257,7 @@ test("taratura: docce, pellet e collettore stanno in fondo", () => {
 test("attesa di conferma: il riepilogo delle ripartenze segue il set puffer appena scelto", () => {
   const r = applyPending(view(), { [E.setPuffer]: { value: 58, until: 1000 } }, 0);
   const inst = r.sections.find((x) => x.id === "installatore")!;
-  assert.match(inst.summary, /PUF\.H 38 °C/);
+  assert.match(inst.summary, /b-dx 38 °C/);
   assert.match(r.sections.find((x) => x.id === "caldaia")!.summary, /Puffer 58 °C/);
   assert.match(inst.warnings[0] ?? "", /sotto la pedesoglia/);
 });

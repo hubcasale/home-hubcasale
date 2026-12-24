@@ -185,7 +185,7 @@ test("externalPumpBlock: con l'attesa dopo la ripartenza la frase la spiega e le
   };
   const b = externalPumpBlock(st, "switch.locale_centralina_pompa_bloccata")!;
   assert.deepEqual(b.restartWait, { bdx: 50, cdxMargin: 5 });
-  assert.match(externalPumpBlockText(b), /solo quando la caldaia riparte, finché la sonda alta del puffer arriva a 50 °C/);
+  assert.match(externalPumpBlockText(b), /solo quando la caldaia riparte, finché b-dx \(PUF\.H\) arriva a 50 °C/);
   assert.doesNotMatch(externalPumpBlockText(b), /resta ferma solo durante il sanitario/);
 });
 

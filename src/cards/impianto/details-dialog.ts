@@ -7,11 +7,15 @@ export interface DetailTile {
   label: string;
   value: string;
   color?: string;
+  /** riquadro evidenziato (il gradino in cui si è adesso, nella finestra della curva) */
+  active?: boolean;
 }
 
 export interface DetailGroup {
   title: string;
   tiles: DetailTile[];
+  /** colonne fisse (2 per quattro riquadri); senza, quante ne stanno */
+  cols?: number;
 }
 
 /**
@@ -20,6 +24,10 @@ export interface DetailGroup {
  */
 export class ImpiantoDetailsDialog extends LitElement {
   @property({ attribute: false }) groups: DetailGroup[] = [];
+  /** titolo della finestra (la stessa finestra serve anche per la curva climatica) */
+  @property({ attribute: false }) heading = "Altri dati della caldaia";
+  /** frasi sopra i gruppi */
+  @property({ attribute: false }) notes: string[] = [];
   private _onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") this._close();
   };
@@ -42,19 +50,20 @@ export class ImpiantoDetailsDialog extends LitElement {
   render() {
     return html`
       <div class="backdrop" @click=${(e: Event) => e.target === e.currentTarget && this._close()}>
-        <div class="panel" role="dialog" aria-modal="true" aria-label="Altri dati della caldaia">
+        <div class="panel" role="dialog" aria-modal="true" aria-label=${this.heading}>
           <div class="head">
-            <div class="title">Altri dati della caldaia</div>
+            <div class="title">${this.heading}</div>
             <button class="x" aria-label="Chiudi" @click=${() => this._close()}>✕</button>
           </div>
           <div class="body">
+            ${this.notes.map((t) => html`<p class="note">${t}</p>`)}
             ${this.groups.length === 0 ? html`<div class="empty">Nessun dato disponibile.</div>` : nothing}
             ${this.groups.map(
               (g) => html`
                 <div class="gt">${g.title}</div>
-                <div class="grid">
+                <div class="grid" style=${g.cols ? `grid-template-columns:repeat(${g.cols},minmax(0,1fr))` : ""}>
                   ${g.tiles.map(
-                    (t) => html`<div class="tile"><span class="tl">${t.label}</span><span class="tv" style=${t.color ? `color:${t.color}` : ""}>${t.value}</span></div>`,
+                    (t) => html`<div class="tile ${t.active ? "active" : ""}"><span class="tl">${t.label}</span><span class="tv" style=${t.color ? `color:${t.color}` : ""}>${t.value}</span></div>`,
                   )}
                 </div>`,
             )}
@@ -137,6 +146,15 @@ export class ImpiantoDetailsDialog extends LitElement {
       display: flex;
       flex-direction: column;
       min-width: 0;
+    }
+    .tile.active {
+      outline: 2px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.16);
+    }
+    .note {
+      margin: 12px 0 0;
+      font-size: 15px;
+      line-height: 1.4;
     }
     .tl {
       font-size: 12px;

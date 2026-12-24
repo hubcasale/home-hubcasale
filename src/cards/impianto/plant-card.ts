@@ -26,6 +26,7 @@ import { SECTION_KEYS, defaultSections, visibleKeys, type SectionKey, type Secti
 import "./card-editor";
 import { DEFAULT_ENTITIES, type PlantEntities } from "./plant-entities";
 import { summarize, type SummaryLine } from "./summary-logic";
+import { CURVE_CHECK_TIME, CURVE_STEPS, curveNumber, curveSentence, curveSummaryText, curveTileNote, curveView, stepLabel, type CurveView } from "./curve-logic";
 import { tintColor } from "./color-logic";
 import { CLESS_MASK, CLESS_RENDER } from "./cless-render";
 import { ashStatus, DEFAULT_MODEL, minimaStatus, type MinimaStatus, SEASON_LABEL, seasonKey, dhwTodayText, kwhTodayText, trendOf, TREND_WINDOW_MIN, type Trend, fmt, panelColor, panelModel, pelletStatus, showersFromZones, sinceText, stoveLook, stovePumpRunning, heatingPumpRunning, pumpWattsText, stufaButton, stufaKey, STUFA_LABEL, STUFA_MODE_LABEL, tempColor, toNumber, type BoilerModel, type PanelModel, type StoveLook } from "./plant-logic";
@@ -135,6 +136,8 @@ export class ImpiantoOverviewCard extends LitElement {
   private _info?: ImpiantoInfoDialog;
   private _charts?: ImpiantoChartsDialog;
   private _details?: ImpiantoDetailsDialog;
+  /** che cosa mostra la finestra dei dettagli: «Altri dati» o la curva climatica */
+  private _detailsKind: "altri" | "curva" = "altri";
   private _stufaDlg?: ImpiantoCardDialog;
   private _scheduleDlg?: ImpiantoCardDialog;
   private _pelletDlg?: ImpiantoPelletDialog;
@@ -218,7 +221,10 @@ export class ImpiantoOverviewCard extends LitElement {
     if (changed.has("hass") && this._dialog) this._dialog.hass = this.hass;
     if (changed.has("hass") && this._info) this._info.lines = this._summaryLines();
     if (changed.has("hass") && this._charts) this._charts.hass = this.hass;
-    if (changed.has("hass") && this._details) this._details.groups = this._detailGroups();
+    if (changed.has("hass") && this._details) {
+      if (this._detailsKind === "curva") Object.assign(this._details, this._curveDialog());
+      else this._details.groups = this._detailGroups();
+    }
     if (changed.has("hass") && this._thermo) this._thermo.hass = this.hass;
     if (changed.has("hass") && this._roomsEl) this._roomsEl.hass = this.hass;
     if (changed.has("hass") && this._stufaDlg) this._stufaDlg.hass = this.hass;
@@ -414,6 +420,7 @@ export class ImpiantoOverviewCard extends LitElement {
           cTop, cMid, cBot, solarOn: collectorOn, boilerOn: stovePumpRunning(this._s(e.pump)) === true,
           heatingOn: heatingPumpRunning(this._n(e.heating_pump_power), this._yes(e.heat_call) === true),
           heatingPumpW: this._n(e.heating_pump_power),
+          heatFlow: this._n(e.heating_flow_temp), heatReturn: this._n(e.heating_return_temp),
           minProbe: consent, rightB: integOut, genProbe: integIn, minPocket: this._pocketOf(e.consent_probe), boilerProbe: this._n(e.puffer),
           minima: minimaStatus(
             { below: this._n(e.consent_below), above: this._n(e.consent_above), state: this._s(e.consent_state) ?? null },
@@ -517,6 +524,9 @@ export class ImpiantoOverviewCard extends LitElement {
     heatingOn: boolean;
     /** watt assorbiti dalla pompa del riscaldamento, scritti sopra il suo disegno (null = niente scritta) */
     heatingPumpW: number | null;
+    /** temperature dei tubi dei termosifoni (sonde della centralina), scritte accanto alla mandata e al ritorno */
+    heatFlow: number | null;
+    heatReturn: number | null;
     /** sonda del consenso della pompa (riquadro «Minima») e sonda nel pozzetto c-dx */
     minProbe: number | null;
     /** sonda nel pozzetto b di destra (b-dx) e nome del pozzetto della sonda del consenso */
@@ -632,6 +642,8 @@ export class ImpiantoOverviewCard extends LitElement {
       <polygon points="104,419 120,426 104,433" fill="#3b82f6" />
       ${this._pumpIcon(152, 396, 11, o.heatingOn)}
       ${pumpWattsText(o.heatingPumpW) === null ? nothing : svg`<text x="152" y="379" class=${o.heatingOn ? "t1 b" : "t2"} font-size="13" text-anchor="middle">${pumpWattsText(o.heatingPumpW)}</text>`}
+      ${o.heatFlow === null ? nothing : svg`<text x="96" y="383" class="b" font-size="13" text-anchor="middle" fill="#f87171">${fmt(o.heatFlow, 1)} °C</text>`}
+      ${o.heatReturn === null ? nothing : svg`<text x="112" y="449" class="b" font-size="13" text-anchor="middle" fill="#60a5fa">${fmt(o.heatReturn, 1)} °C</text>`}
       <g class="radiator">
         <rect x="22" y="380" width="42" height="62" rx="7" class="radbody" />
         ${[32, 41, 50, 59].map((x) => svg`<line x1=${x} y1="386" x2=${x} y2="436" class="radfin" />`)}
@@ -859,6 +871,82 @@ export class ImpiantoOverviewCard extends LitElement {
     return html`<div class="tile"><span class="tl">${label}</span><span class="tv" style=${color ? `color:${color}` : ""}>${value}</span></div>`;
   }
 
+  /** Lo stato della curva climatica del set puffer (interruttore assente = curva non installata). */
+  private _curve(): CurveView {
+    const e = this._e;
+    const sw = e.curve_switch && this.hass.states[e.curve_switch] ? this._yes(e.curve_switch) : null;
+    const n = (id?: string) => (id ? this._n(id) : null);
+    return curveView({ on: sw, calc: n(e.curve_calc), min: n(e.curve_min), mean: n(e.curve_mean), wind: n(e.curve_wind), current: this._n(e.set_puffer) });
+  }
+
+  /** Il Set puffer: con la curva installata si tocca per aprirne la finestra; con la curva accesa lo dice sotto il valore. */
+  private _setPufferTile() {
+    const value = `${fmt(this._n(this._e.set_puffer), 0)} °C`;
+    const c = this._curve();
+    if (!c.present) return this._tile("Set puffer", value);
+    const note = curveTileNote(c);
+    return html`<button class="tile tilebtn" @click=${() => this._openCurve()} aria-label="Set puffer e curva climatica">
+      <span class="tl">Set puffer ▸</span><span class="tv">${value}</span>${note ? html`<span class="tsub">${note}</span>` : nothing}
+    </button>`;
+  }
+
+  /** Gruppi e frasi della finestra della curva climatica. */
+  private _curveDialog(): { heading: string; notes: string[]; groups: DetailGroup[] } {
+    const e = this._e;
+    const c = this._curve();
+    const cur = this._n(e.set_puffer);
+    const t = (id?: string, unit = "°C") => {
+      const v = id ? this._n(id) : null;
+      return v === null ? "–" : `${curveNumber(v)} ${unit}`;
+    };
+    const changed = this.hass.states[e.set_puffer]?.last_changed;
+    const when = changed ? new Date(changed).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–";
+    return {
+      heading: "Curva climatica del set puffer",
+      notes: [
+        curveSentence(c, cur),
+        `Ogni giorno alle ${CURVE_CHECK_TIME} la curva sceglie il set puffer dalla temperatura di calcolo: la via di mezzo tra la minima e la media delle ultime 24 ore della stazione sul tetto, meno fino a 3 °C se c'è stato vento (oltre 10 km/h di media). Vicino a un confine il set non cambia per pochi decimi (margine di 1 °C) e la caldaia riceve al massimo una scrittura al giorno.`,
+      ],
+      groups: [
+        {
+          title: "Ultime 24 ore (stazione sul tetto)", cols: 2,
+          tiles: [
+            { label: "Minima", value: t(e.curve_min) },
+            { label: "Media", value: t(e.curve_mean) },
+            { label: "Vento medio", value: t(e.curve_wind, "km/h") },
+            { label: "Temperatura di calcolo", value: t(e.curve_calc), color: "#f59e0b" },
+          ],
+        },
+        {
+          title: "Gradini della curva", cols: 2,
+          tiles: CURVE_STEPS.map((st, i) => ({ label: stepLabel(i), value: `set ${st.set} °C`, active: c.step === i })),
+        },
+        {
+          title: "Adesso", cols: 2,
+          tiles: [
+            { label: "Curva", value: c.on ? "accesa" : "spenta", color: c.on ? "#22c55e" : undefined },
+            { label: "Set puffer", value: `${fmt(cur, 0)} °C` },
+            { label: "Sceglierebbe", value: c.choice === null ? "–" : `${c.choice} °C`, color: c.differs ? "#f59e0b" : undefined },
+            { label: "Set cambiato il", value: when },
+          ],
+        },
+      ],
+    };
+  }
+
+  /** Apre la finestra della curva climatica (la stessa finestra di «Altri dati», con altri contenuti). */
+  private _openCurve(): void {
+    if (this._details) return;
+    const d = document.createElement("impianto-details-dialog") as ImpiantoDetailsDialog;
+    Object.assign(d, this._curveDialog());
+    d.addEventListener("closed", () => {
+      this._details = undefined;
+    });
+    this._detailsKind = "curva";
+    document.body.appendChild(d);
+    this._details = d;
+  }
+
   private _chip(label: string, v: boolean | null) {
     return html`<div class="chip ${v ? "yes" : ""}"><span>${label}</span><b>${v === null ? "–" : v ? "SÌ" : "NO"}</b></div>`;
   }
@@ -929,7 +1017,7 @@ export class ImpiantoOverviewCard extends LitElement {
           ${this._tile("Sonda S. BOILER", `${fmt(this._n(this.hass.states[e.puffer_effective] ? e.puffer_effective : e.puffer), 1)} °C${this.hass.states[e.puffer_effective]?.attributes?.fonte === "sonda pozzetto" ? " (stima)" : ""}`, "#f59e0b")}
           ${this._tile("Set boiler", `${fmt(this._n(e.set_boiler), 0)} °C`)}
           ${this._n(e.set_puffer) !== null || this._n(e.set_water) === null
-            ? this._tile("Set puffer", `${fmt(this._n(e.set_puffer), 0)} °C`)
+            ? this._setPufferTile()
             : this._tile("Set acqua", `${fmt(this._n(e.set_water), 0)} °C`)}
           ${this._tile("Potenza reale", `${fmt(this._n(e.power), 0)} %`)}
         </div>
@@ -1040,6 +1128,7 @@ export class ImpiantoOverviewCard extends LitElement {
     if (this._details) return;
     const d = document.createElement("impianto-details-dialog") as ImpiantoDetailsDialog;
     d.groups = this._detailGroups();
+    this._detailsKind = "altri";
     d.addEventListener("closed", () => {
       this._details = undefined;
     });
@@ -1128,7 +1217,8 @@ export class ImpiantoOverviewCard extends LitElement {
       setWater: this._n(e.set_water),
       setPuffer: this._n(e.set_puffer),
       pufferRestartDelta: this._n(e.puffer_restart_delta),
-      pufferLowThreshold: this._n(e.puffer_low_threshold),
+      pufferLowThreshold: e.puffer_low_threshold ? this._n(e.puffer_low_threshold) : null,
+      boilerRestartDelta: e.boiler_restart_delta ? this._n(e.boiler_restart_delta) : null,
       setBoiler: this._n(e.set_boiler),
       puffer: this._n(pufferId),
       pufferEstimated: this.hass.states[pufferId]?.attributes?.fonte === "sonda pozzetto",
@@ -1154,6 +1244,7 @@ export class ImpiantoOverviewCard extends LitElement {
       consentBelow: this._n(e.consent_below),
       consentAbove: this._n(e.consent_above),
       heatCall: this._heatCall(),
+      curveText: curveSummaryText(this._curve(), this._n(e.set_puffer)),
     });
   }
 
@@ -2483,6 +2574,20 @@ export class ImpiantoOverviewCard extends LitElement {
       display: flex;
       flex-direction: column;
       min-width: 0;
+    }
+    .tilebtn {
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      border: none;
+      cursor: pointer;
+    }
+    .tsub {
+      font-size: 11px;
+      color: #f59e0b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .tv {
       font-size: 18px;
