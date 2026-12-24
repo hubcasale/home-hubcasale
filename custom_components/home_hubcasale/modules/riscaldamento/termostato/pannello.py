@@ -7,6 +7,8 @@ più giorni insieme: qui la conversione nei due sensi. Logica pura, senza Home A
 """
 from __future__ import annotations
 
+import re
+
 from typing import Any
 
 from .logic import MODE_MANUAL, MODE_OFF, MODE_OFF_PROGRAM, MODE_PROGRAM, MODE_TIMER, valid_temp
@@ -108,24 +110,66 @@ def panel_mode(hvac: str | None, stato: str | None) -> str:
     return MODE_OFF
 
 
-def rooms_text(rooms: Any, topic_of: Any) -> tuple[str, list[str]]:
-    """L'elenco per l'azione imposta_stanze del pannello: «nome|peso|argomento» una riga per stanza, solo le stanze di
-    cui si conosce l'argomento MQTT (`topic_of(entity)`); torna anche i nomi di quelle che mancano."""
+def _topic_ok(topic: Any) -> bool:
+    return isinstance(topic, str) and bool(topic) and len(topic.encode()) <= 95 and "+" not in topic and "#" not in topic and "|" not in topic
+
+
+def rooms_text(rooms: Any, topic_of: Any, window_of: Any = None, plug_url_of: Any = None, extras: bool = True) -> tuple[str, list[str]]:
+    """L'elenco per il pannello: «nome|peso|argomento[|finestra[|presa|soglia]]» una riga per stanza, solo le stanze di
+    cui si conosce l'argomento MQTT (`topic_of(entity)`); torna anche i nomi di quelle che mancano. La finestra e' un
+    altro argomento MQTT (`window_of(entity)`), la presa l'indirizzo HTTP della potenza (`plug_url_of(entity)`); con `extras` falso (firmware
+    del pannello precedente al 24/12/2026) restano fuori."""
     lines: list[str] = []
     missing: list[str] = []
     for r in rooms:
         topic = r.get("topic") or topic_of(r["entity"])
-        if not topic or len(topic.encode()) > 95 or "+" in topic or "#" in topic:
+        if not _topic_ok(topic):
             missing.append(r["name"])
             continue
-        lines.append(f"{r['name']}|{float(r['weight']):g}|{topic}")
+        line = f"{r['name']}|{float(r['weight']):g}|{topic}"
+        if extras:
+            window = window_of(r["window"]) if r.get("window") and window_of else None
+            window = window if _topic_ok(window) else ""
+            url = plug_url_of(r["plug"]) if r.get("plug") and plug_url_of else None
+            if url and len(url.encode()) <= 95 and "|" not in url:
+                line += f"|{window}|{url}|{float(r['plug_watts']):g}"
+            elif window:
+                line += f"|{window}"
+        lines.append(line)
     return "\n".join(lines), missing
 
 
-def rooms_hash(text: str, trim: bool) -> str:
+def shelly_power_url(host: Any, gen: Any, unique_id: Any) -> str | None:
+    """L'indirizzo HTTP da cui il pannello legge la potenza di uno Shelly: prima generazione /status (il contatore 0),
+    dalla seconda Switch.GetStatus o PM1.GetStatus col canale preso dall'identificativo («MAC-switch:0-power»)."""
+    h = str(host or "").strip()
+    if not h or "/" in h or " " in h:
+        return None
+    try:
+        g = int(gen or 1)
+    except (TypeError, ValueError):
+        g = 1
+    if g <= 1:
+        # /status elenca tutti i contatori e il pannello legge il primo: gli altri canali non si possono usare
+        m = re.search(r"_(\d+)-", str(unique_id or ""))
+        if m is not None and int(m.group(1)) != 0:
+            return None
+        return f"http://{h}/status"
+    m = re.search(r"(switch|pm1):(\d+)", str(unique_id or ""))
+    if m is None:
+        return None
+    method = "Switch.GetStatus" if m.group(1) == "switch" else "PM1.GetStatus"
+    return f"http://{h}/rpc/{method}?id={m.group(2)}"
+
+
+CALC_MODES = {"media": 0, "estremi": 1, "mediana": 2}
+_CALC_TAIL = {"media": "|-", "estremi": "|S", "mediana": "|M"}
+
+
+def rooms_hash(text: str, calc: str) -> str:
     """L'impronta che il pannello pubblica in «Stanze: impronta dell'elenco» (FNV-1a a 32 bit, stanze.h)."""
     h = 2166136261
-    for b in (text + ("|S" if trim else "|-")).encode("utf-8"):
+    for b in (text + _CALC_TAIL.get(calc, "|S")).encode("utf-8"):
         h ^= b
         h = (h * 16777619) & 0xFFFFFFFF
     return f"{h:08x}"

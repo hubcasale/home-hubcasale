@@ -99,7 +99,7 @@ def test_preferenze_verso_il_pannello() -> None:
 
 # ---------------------------------------------------------------- stanze (17/12/2026)
 from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import normalize_rooms  # noqa: E402
-from custom_components.home_hubcasale.modules.riscaldamento.termostato.pannello import rooms_hash, rooms_text  # noqa: E402
+from custom_components.home_hubcasale.modules.riscaldamento.termostato.pannello import rooms_hash, rooms_text, shelly_power_url  # noqa: E402
 
 
 def test_stanze_normalizzate() -> None:
@@ -134,7 +134,7 @@ def test_testo_e_impronta_delle_stanze_come_il_pannello() -> None:
     h = 2166136261
     for b in (text + "|S").encode():
         h = ((h ^ b) * 16777619) & 0xFFFFFFFF
-    assert rooms_hash(text, True) == f"{h:08x}" and rooms_hash(text, False) != rooms_hash(text, True)
+    assert rooms_hash(text, "estremi") == f"{h:08x}" and len({rooms_hash(text, c) for c in ("media", "estremi", "mediana")}) == 3
     assert rooms_text(normalize_rooms([{"name": "X", "entity": "sensor.x", "weight": 1.5}]), lambda e: "t/x")[0] == "X|1.5|t/x"
 
 
@@ -145,3 +145,36 @@ def test_argomento_scritto_a_mano_per_lo_shelly() -> None:
     assert rooms[0]["topic"] == "shelly-bagno-verde/status/temperature:100" and "topic" not in rooms[1]
     text, missing = rooms_text(rooms, lambda e: None)
     assert text == "Bagno Verde|0|shelly-bagno-verde/status/temperature:100" and missing == ["Jolly"]
+
+
+def test_finestra_e_presa_nel_testo_del_pannello() -> None:
+    rooms = normalize_rooms([
+        {"name": "Matilde", "entity": "sensor.m", "window": "binary_sensor.fm"},
+        {"name": "Bagno Blu", "entity": "sensor.b", "window": "binary_sensor.fb", "plug": "sensor.presa", "plug_watts": "953"},
+        {"name": "Studio", "entity": "sensor.s", "window": "light.no", "plug": "sensor.presa"},
+        {"name": "Cucina", "entity": "sensor.c", "window": "binary_sensor.sconosciuta", "plug": "switch.no"}])
+    assert rooms[1]["plug_watts"] == 950.0 and rooms[2]["plug_watts"] == 950.0
+    assert "window" not in rooms[2] and "plug" not in rooms[3] and "plug_watts" not in rooms[3]
+    topics = {f"sensor.{k}": f"t/{k}" for k in "mbsc"} | {"binary_sensor.fm": "t/fm", "binary_sensor.fb": "t/fb"}
+    url = {"sensor.presa": "http://192.0.2.66/status"}.get
+    text, missing = rooms_text(rooms, topics.get, topics.get, url)
+    assert missing == [] and text == ("Matilde|1|t/m|t/fm\nBagno Blu|1|t/b|t/fb|http://192.0.2.66/status|950\n"
+                                      "Studio|1|t/s||http://192.0.2.66/status|950\nCucina|1|t/c")
+    # firmware vecchio: solo nome, peso, argomento
+    assert rooms_text(rooms, topics.get, topics.get, url, extras=False)[0] == "Matilde|1|t/m\nBagno Blu|1|t/b\nStudio|1|t/s\nCucina|1|t/c"
+
+
+def test_indirizzo_della_potenza_shelly() -> None:
+    assert shelly_power_url("192.0.2.66", 1, "485519CBD3ED-relay_0-power") == "http://192.0.2.66/status"
+    assert shelly_power_url("192.0.2.66", None, "98CDAC1F40FD-emeter_1-power") is None
+    assert shelly_power_url("192.0.2.66", 1, "AABB-relay_1-power") is None
+    assert shelly_power_url("192.0.2.9", 3, "AABB-switch:1-power") == "http://192.0.2.9/rpc/Switch.GetStatus?id=1"
+    assert shelly_power_url("192.0.2.9", 2, "AABB-pm1:0-power") == "http://192.0.2.9/rpc/PM1.GetStatus?id=0"
+    assert shelly_power_url("192.0.2.9", 2, "AABB-em:0-power") is None and shelly_power_url(None, 1, "x") is None
+
+
+def test_calcolo_dalle_preferenze_vecchie() -> None:
+    assert Settings.from_dict({"rooms_trim": True}).rooms_calc == "estremi"
+    assert Settings.from_dict({"rooms_trim": False}).rooms_calc == "media"
+    assert Settings.from_dict({"rooms_trim": True, "rooms_calc": "mediana"}).rooms_calc == "mediana"
+    assert Settings.from_dict({"rooms_calc": "boh"}).rooms_calc == "estremi"

@@ -22,7 +22,15 @@ export interface RoomSetting {
   kind: "giorno" | "notte" | "bagno" | "altro";
   /** argomento MQTT scritto a mano, per i sensori che non sono Zigbee2MQTT (per esempio uno Shelly) */
   topic?: string;
+  /** sensore della finestra (Zigbee2MQTT): aperta, la stanza esce dal calcolo */
+  window?: string;
+  /** sensore di potenza di una presa Shelly con un riscaldatore: sopra `plug_watts` la stanza esce dal calcolo */
+  plug?: string;
+  plug_watts?: number;
 }
+
+/** Come il termostato a muro calcola la temperatura della casa dalle stanze. */
+export type RoomsCalc = "media" | "estremi" | "mediana";
 
 export interface TermoSettings {
   antigelo: number;
@@ -46,9 +54,9 @@ export interface TermoSettings {
   room_confirm_minutes: number;
   /** temperature minime (12/12/2026): a riposo il sensore collegato non scende sotto la minima di giorno o di notte */
   floor_enabled: boolean;
-  /** stanze del termostato a muro e «scarta la più alta e la più bassa» */
+  /** stanze del termostato a muro e come se ne ricava la temperatura della casa */
   rooms?: RoomSetting[];
-  rooms_trim?: boolean;
+  rooms_calc?: RoomsCalc;
   floor_day: number;
   floor_night: number;
   floor_night_start: string;
@@ -102,7 +110,7 @@ export interface TermoInfo {
   last_action: { azione: string; motivo: string; quando: string; temperatura: number | null } | null;
   entities: Record<string, string>;
   /** Il termostato collegato è il termostato a muro (pannello ESPHome): programma e regolazione stanno nel pannello. */
-  panel?: { entities: Record<string, string>; state: string | null; reason: string | null; rooms?: string | null; rooms_temp?: number | null } | null;
+  panel?: { entities: Record<string, string>; state: string | null; reason: string | null; rooms?: string | null; rooms_temp?: number | null; rooms_modes?: boolean } | null;
   /** le stanze con l'argomento MQTT trovato (null = il pannello non può leggere quel sensore) */
-  rooms?: (Omit<RoomSetting, "topic"> & { topic: string | null; manual?: boolean })[];
+  rooms?: (Omit<RoomSetting, "topic"> & { topic: string | null; manual?: boolean; window_topic?: string | null; plug_url?: string | null })[];
 }

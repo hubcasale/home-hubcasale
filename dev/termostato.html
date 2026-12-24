@@ -43,17 +43,22 @@ function mk(mode, i) {
     settings.rooms = [
       { name:"Soggiorno", entity:"sensor.sensore_soggiorno_temperature", weight:1, kind:"giorno" },
       { name:"Cucina", entity:"sensor.sensore_cucina_temperature", weight:1, kind:"giorno" },
-      { name:"Camera Matilde", entity:"sensor.sensore_camera_matilde_temperature", weight:1, kind:"notte" },
+      { name:"Camera Matilde", entity:"sensor.sensore_camera_matilde_temperature", weight:1, kind:"notte", window:"binary_sensor.finestra_matilde_contact" },
+      { name:"Bagno Blu", entity:"sensor.sensore_bagno_blu_temperature", weight:1, kind:"bagno", window:"binary_sensor.finestra_bagno_blu_contact", plug:"sensor.presa_bagno_blu_power", plug_watts:950 },
       { name:"Bagno Verde", entity:"sensor.bagno_verde_umidostato_temperatura", weight:0, kind:"bagno" } ];
-    settings.rooms_trim = true;
-    info.panel = { entities:{}, state:"Programma fino alle 22:30", reason:"dentro l'isteresi", rooms:"Soggiorno 19.5 · Cucina 19.4 · Camera Matilde 17.2", rooms_temp: 19.4 };
-    info.rooms = settings.rooms.map((r) => ({ ...r, topic: r.entity.startsWith("sensor.bagno_verde") ? null : "zigbee2mqtt/Sensore " + r.name }));
+    settings.rooms_calc = params.get("calcolo") || "mediana";
+    info.panel = { entities:{}, state:"Programma fino alle 22:30", reason:"dentro l'isteresi", rooms:"Soggiorno 19.5 · Cucina 19.4 · Camera Matilde (17.2 finestra) · Bagno Blu (21.4 dopo stufetta) · Bagno Verde (15.0)", rooms_temp: 19.45 };
+    info.rooms = settings.rooms.map((r) => ({ ...r, topic: r.entity.startsWith("sensor.bagno_verde") ? null : "zigbee2mqtt/Sensore " + r.name, ...(r.window ? { window_topic: "zigbee2mqtt/Finestra " + r.name } : {}), ...(r.plug ? { plug_url: "http://192.0.2.66/status" } : {}) }));
   }
   const states = {
     "sensor.sensore_soggiorno_temperature": { entity_id:"sensor.sensore_soggiorno_temperature", state:"19.5", attributes:{ device_class:"temperature", friendly_name:"Sensore Soggiorno Temperatura" } },
     "sensor.sensore_cucina_temperature": { entity_id:"sensor.sensore_cucina_temperature", state:"19.4", attributes:{ device_class:"temperature", friendly_name:"Sensore Cucina Temperatura" } },
     "sensor.sensore_camera_matilde_temperature": { entity_id:"sensor.sensore_camera_matilde_temperature", state:"17.2", attributes:{ device_class:"temperature", friendly_name:"Sensore Camera Matilde Temperatura" } },
     "sensor.bagno_verde_umidostato_temperatura": { entity_id:"sensor.bagno_verde_umidostato_temperatura", state:"15.0", attributes:{ device_class:"temperature", friendly_name:"Bagno Verde Temperatura" } },
+    "sensor.sensore_bagno_blu_temperature": { entity_id:"sensor.sensore_bagno_blu_temperature", state:"21.4", attributes:{ device_class:"temperature", friendly_name:"Bagno Blu temperatura" } },
+    "binary_sensor.finestra_matilde_contact": { entity_id:"binary_sensor.finestra_matilde_contact", state:"on", attributes:{ device_class:"window", friendly_name:"Finestra Matilde" } },
+    "binary_sensor.finestra_bagno_blu_contact": { entity_id:"binary_sensor.finestra_bagno_blu_contact", state:"off", attributes:{ device_class:"window", friendly_name:"Finestra Bagno Blu" } },
+    "sensor.presa_bagno_blu_power": { entity_id:"sensor.presa_bagno_blu_power", state:"0.0", attributes:{ device_class:"power", friendly_name:"Presa Bagno Blu Potenza" } },
     "climate.termostato": { entity_id:"climate.termostato", state:"heat", attributes:{ temperature:target, current_temperature:19.4, hvac_action:info.hvac_action } },
     "sensor.termostato_modo": { entity_id:"sensor.termostato_modo", state:mode, attributes:{ programmazione_attiva: info.schedule.enabled, timer_fino:info.timer_until, temperatura_timer:info.timer_temp, prossima_azione: info.next_event?"riscaldamento":null, prossimo_evento: info.next_event?.time ?? null, prossima_temperatura: info.next_event?.temp ?? null, assenza_attiva: away,
       regola_col_sensore: true, obiettivo: target, azione_termostato: idle ? "idle" : "heating",

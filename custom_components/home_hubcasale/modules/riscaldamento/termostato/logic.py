@@ -76,15 +76,22 @@ class Settings:
     floor_night_end: str = "05:00"
     floor_hysteresis: float = 1.0
     # stanze del termostato a muro (17/12/2026): il pannello calcola da se' la temperatura della casa leggendo questi
-    # sensori da MQTT. Ogni stanza: {"name", "entity", "weight", "kind"}; rooms_trim = scarta la piu' alta e la piu' bassa
+    # sensori da MQTT. Ogni stanza: {"name", "entity", "weight", "kind"} e, dal 24/12/2026, facoltativi "window" (sensore
+    # della finestra) e "plug" + "plug_watts" (una presa Shelly con la stufetta): mentre la finestra e' aperta o la presa
+    # supera la soglia la stanza esce dal calcolo, finche' la sua temperatura non torna quella di prima (al massimo 60 min).
+    # rooms_calc = come si calcola la casa: "media", "estremi" (media senza la piu' alta e la piu' bassa), "mediana"
     rooms: tuple = field(default_factory=tuple)
-    rooms_trim: bool = True
+    rooms_calc: str = "estremi"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "Settings":
         """Legge le preferenze ignorando le chiavi sconosciute e correggendo i tipi."""
         base = cls()
         values: dict[str, Any] = {}
+        if data and data.get("rooms_calc") is None and data.get("rooms_trim") is not None:
+            # preferenze salvate prima della 0.13.0: «scarta la piu' alta e la piu' bassa» acceso o spento
+            trim = data["rooms_trim"]
+            data = {**data, "rooms_calc": "estremi" if str(trim).lower() in ("1", "true", "on") else "media"}
         for f in fields(cls):
             if not data or f.name not in data or data[f.name] is None:
                 continue
@@ -130,6 +137,7 @@ class Settings:
             floor_night_start=_hhmm_or(self.floor_night_start, "22:00"),
             floor_night_end=_hhmm_or(self.floor_night_end, "05:00"),
             floor_hysteresis=min(max(round(self.floor_hysteresis, 1), 0.3), 3.0),
+            rooms_calc=self.rooms_calc if self.rooms_calc in ROOM_CALCS else "estremi",
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -140,6 +148,8 @@ class Settings:
 
 
 ROOM_KINDS = ("giorno", "notte", "bagno", "altro")
+ROOM_CALCS = ("media", "estremi", "mediana")
+PLUG_WATTS = 950.0      # la stufetta del Bagno Blu (1100 o 2100 W) supera la soglia, il phon (650-850 W) no
 MAX_ROOMS = 10
 
 
@@ -149,8 +159,8 @@ def _cut_utf8(text: str, max_bytes: int) -> str:
 
 
 def normalize_rooms(raw: Any) -> tuple:
-    """Le stanze come le vuole il pannello: nome (senza «|», al massimo 23 byte), sensore, peso 0-10 a mezzi punti, tipo.
-    Le voci senza nome o senza sensore si scartano; al massimo 10."""
+    """Le stanze come le vuole il pannello: nome (senza «|», al massimo 23 byte), sensore, peso 0-10 a mezzi punti, tipo,
+    e se ci sono la finestra (binary_sensor) e la presa (sensore di potenza, con la soglia in W). Le voci senza nome o senza sensore si scartano; al massimo 10."""
     out: list[dict[str, Any]] = []
     if not isinstance(raw, (list, tuple)):
         return ()
@@ -172,6 +182,17 @@ def normalize_rooms(raw: Any) -> tuple:
         topic = str(item.get("topic") or "").strip()
         if topic and "+" not in topic and "#" not in topic and len(topic.encode("utf-8")) <= 95:
             room["topic"] = topic
+        window = str(item.get("window") or "").strip()
+        if window.startswith("binary_sensor."):
+            room["window"] = window
+        plug = str(item.get("plug") or "").strip()
+        if plug.startswith("sensor."):
+            room["plug"] = plug
+            try:
+                watts = float(item.get("plug_watts") or PLUG_WATTS)
+            except (TypeError, ValueError):
+                watts = PLUG_WATTS
+            room["plug_watts"] = float(min(max(round(watts / 10) * 10, 50), 5000))
         out.append(room)
         if len(out) >= MAX_ROOMS:
             break

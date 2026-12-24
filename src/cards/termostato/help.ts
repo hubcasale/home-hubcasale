@@ -168,15 +168,26 @@ export const HELP: Record<string, HelpText> = {
   },
   block_rooms: {
     title: "Stanze",
-    what: "Le stanze di cui il termostato a muro fa la media per decidere quando scaldare. Il pannello legge i sensori da solo, direttamente da Zigbee2MQTT (MQTT), anche senza Home Assistant; l'elenco lo tiene in memoria. Il peso dice quanto conta una stanza: 0 la mostra ma non la conta (per esempio un bagno). Un sensore che tace da più di 3 ore non conta.",
+    what: "Le stanze di cui il termostato a muro fa la media per decidere quando scaldare. Il pannello legge i sensori da solo, direttamente da Zigbee2MQTT (MQTT), anche senza Home Assistant; l'elenco lo tiene in memoria. Il peso dice quanto conta una stanza: 0 la mostra ma non la conta (per esempio un bagno). Un sensore che tace da più di 3 ore non conta. A ogni stanza si possono collegare la sua finestra e la presa di una stufetta: mentre sono aperte o accese la stanza non conta.",
     when: "Mettici le stanze dove stai di più. Per i sensori Zigbee2MQTT l'argomento MQTT lo trova la scheda; per un altro sensore che pubblica su MQTT (per esempio uno Shelly con lo stato su MQTT acceso) scrivilo a mano nella stanza.",
-    suggested: "Le stanze abitate con peso 1, i bagni con peso 0, «scarta la più alta e la più bassa» acceso.",
+    suggested: "Le stanze abitate con peso 1, con la loro finestra. Un bagno con peso 0, oppure con peso 1 se colleghi la presa della stufetta.",
   },
-  rooms_trim: {
-    title: "Scarta la più alta e la più bassa",
-    what: "Con almeno 4 sensori validi il pannello toglie la stanza più calda e quella più fredda prima di fare la media: una stufa accesa in una stanza o una finestra aperta in un'altra non spostano il riscaldamento di tutta la casa. Con meno sensori fa la media semplice.",
-    when: "Quasi sempre. Spegnila se hai poche stanze e vuoi che contino tutte.",
-    suggested: "Accesa.",
+  rooms_calc: {
+    title: "Come calcola la temperatura della casa",
+    what: "Mediana: mette in fila le stanze dalla più fredda alla più calda e prende quella di mezzo (con un numero pari, la media delle due centrali); il peso conta come se la stanza ci fosse più volte. Senza estremi: con almeno 4 sensori validi toglie la più calda e la più fredda e fa la media delle altre. Media: conta tutte.",
+    when: "La mediana e la media senza estremi non si fanno spostare da una stanza sola molto calda o molto fredda. Con la mediana le stanze fredde pesano meno: se la zona notte resta indietro, prova «Senza estremi».",
+    suggested: "Mediana o senza estremi.",
+  },
+  room_window: {
+    title: "Finestra della stanza",
+    what: "Il sensore di apertura della finestra (Zigbee2MQTT). Mentre è aperta la stanza esce dal calcolo; dopo la chiusura resta fuori almeno 10 minuti e finché la sua temperatura torna entro 0,3 °C da quella di prima, al massimo 60 minuti. Il pannello legge il sensore da solo, anche senza Home Assistant; se il sensore tace da più di 3 ore la finestra vale come chiusa.",
+    when: "In ogni stanza che ha il sensore: arieggiare una stanza non fa partire il riscaldamento di tutta la casa.",
+  },
+  room_plug: {
+    title: "Presa con la stufetta",
+    what: "Il sensore di potenza della presa Shelly a cui è collegata una stufetta. Mentre la potenza supera la soglia la stanza esce dal calcolo; dopo lo spegnimento resta fuori almeno 10 minuti e finché la sua temperatura torna entro 0,3 °C da quella di prima, al massimo 60 minuti. Il pannello legge la potenza direttamente dallo Shelly, ogni 15 secondi.",
+    when: "In un bagno con la stufetta: scalda solo quella stanza e farebbe credere che la casa è calda. La soglia separa la stufetta dagli altri apparecchi (il phon sta di solito sotto 950 W).",
+    suggested: "950 W.",
   },
   block_floor: {
     title: "Temperature minime",

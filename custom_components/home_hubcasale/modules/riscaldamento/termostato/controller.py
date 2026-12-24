@@ -26,7 +26,7 @@ from .logic import (
     HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, drive_setpoint, floor_at,
     format_minutes, format_temp, is_idle, pump_wait, room_call_confirmed, timer_target, valid_temp,
 )
-from .pannello import PANEL_ENTITIES, days_to_schedule, panel_mode, rooms_hash, rooms_text, schedule_to_days, settings_to_panel
+from .pannello import CALC_MODES, PANEL_ENTITIES, days_to_schedule, panel_mode, rooms_hash, rooms_text, schedule_to_days, shelly_power_url, settings_to_panel
 from .schedule import Schedule
 
 _LOGGER = logging.getLogger(__name__)
@@ -88,7 +88,9 @@ class TermoController:
         self.panel: dict[str, str] | None = None
         self.panel_prefix: str | None = None
         self._panel_unsub: Any = None
-        self._rooms_sent: tuple[str, datetime] | None = None    # ultimo elenco di stanze mandato al pannello, e quando
+        self._rooms_sent: tuple[tuple[str, str], datetime] | None = None    # ultimo elenco di stanze (testo e calcolo) mandato al pannello, e quando
+        self._rooms_wait: datetime | None = None    # da quando si aspetta che MQTT ritrovi i sensori delle stanze
+        self._rooms_lost: set[str] = set()          # ... e quelli dati per persi
 
     # ------------------------------------------------------------------ entità collegate
     @property
@@ -851,6 +853,7 @@ class TermoController:
             "panel": None if self.panel is None else {"entities": dict(self.panel), "state": self._panel_state("stato"),
                                                       "reason": self._panel_state("motivo"),
                                                       "rooms": self._panel_state("stanze"),
+                                                      "rooms_modes": self._panel_rooms_modes(),
                                                       "rooms_temp": valid_temp(self._panel_state("casa_stanze"))},
             "rooms": self.rooms_info() if self.panel is not None else [],
         }
@@ -1040,9 +1043,10 @@ class TermoController:
         self._rooms_sent = None             # preferenze nuove: le stanze si ricontrollano subito
         self._panel_push_rooms(dt_util.now())
 
-    def _topic_of(self, entity_id: str) -> str | None:
+    def _topic_of(self, entity_id: str, contact: bool = False) -> str | None:
         """L'argomento MQTT su cui il sensore di una stanza riceve i suoi valori (dalla discovery di Zigbee2MQTT); None
-        se il sensore non e' MQTT: il pannello non puo' leggerlo da se'."""
+        se il sensore non e' MQTT: il pannello non puo' leggerlo da se'. Con `contact` vale solo un sensore di apertura
+        che usa la chiave «contact» di Zigbee2MQTT, l'unica che il pannello capisce per le finestre."""
         ent = er.async_get(self.hass).async_get(entity_id)
         if ent is None or ent.platform != "mqtt" or ent.device_id is None:
             return None
@@ -1055,22 +1059,96 @@ class TermoController:
             if e.get("entity_id") == entity_id:
                 payload = (e.get("discovery_data") or {}).get("payload") or {}
                 topic = payload.get("state_topic") or payload.get("stat_t")
+                if contact and "contact" not in str(payload.get("value_template") or payload.get("val_tpl") or ""):
+                    return None
                 return topic if isinstance(topic, str) and topic else None
         return None
 
+    def _window_topic_of(self, entity_id: str) -> str | None:
+        return self._topic_of(entity_id, contact=True)
+
+    def _rooms_missing(self) -> tuple[set[str], bool]:
+        """I sensori delle stanze e le finestre che sono MQTT ma non si ritrovano, e se se n'e' ritrovato almeno uno. Dopo
+        un riavvio di Home Assistant la discovery arriva un po' alla volta, e un elenco monco farebbe dimenticare le
+        stanze al pannello."""
+        reg = er.async_get(self.hass)
+        missing: set[str] = set()
+        found = False
+        for r in self.settings.rooms:
+            for ent_id in (None if r.get("topic") else r["entity"], r.get("window")):
+                ent = reg.async_get(ent_id) if ent_id else None
+                if ent is None or ent.platform != "mqtt" or ent.disabled_by is not None:
+                    continue
+                if self._topic_of(ent_id) is None:
+                    missing.add(ent_id)
+                else:
+                    found = True
+        return missing, found
+
+    def _rooms_unready(self, now: datetime) -> bool:
+        """Da aspettare? Un sensore che non si ritrova si aspetta 5 minuti, poi si da' per perso (se MQTT funziona: se non
+        se ne ritrova nessuno l'elenco resta quello del pannello)."""
+        missing, found = self._rooms_missing()
+        self._rooms_lost &= missing             # ritrovato: la prossima volta si aspetta di nuovo
+        if missing <= self._rooms_lost:
+            self._rooms_wait = None
+            return bool(missing) and not found
+        self._rooms_wait = self._rooms_wait or now
+        if not found or (now - self._rooms_wait).total_seconds() < 300:
+            return True
+        self._rooms_lost = missing
+        self._rooms_wait = None
+        return False
+
+    def _plug_url_of(self, entity_id: str) -> str | None:
+        """L'indirizzo HTTP della potenza di una presa Shelly, per il pannello (dal 24/12/2026); None se il sensore non
+        e' di uno Shelly o l'indirizzo non si conosce."""
+        ent = er.async_get(self.hass).async_get(entity_id)
+        if ent is None or ent.platform != "shelly" or ent.config_entry_id is None:
+            return None
+        entry = self.hass.config_entries.async_get_entry(ent.config_entry_id)
+        if entry is None:
+            return None
+        return shelly_power_url(entry.data.get("host"), entry.data.get("gen"), ent.unique_id)
+
     def rooms_info(self) -> list[dict[str, Any]]:
-        """Le stanze per la scheda, ognuna con l'argomento MQTT (None = il pannello non la puo' leggere)."""
-        return [{**r, "topic": r.get("topic") or self._topic_of(r["entity"]), "manual": bool(r.get("topic"))} for r in self.settings.rooms]
+        """Le stanze per la scheda, ognuna con l'argomento MQTT (None = il pannello non la puo' leggere) e, se ci sono,
+        l'argomento della finestra e l'indirizzo della presa (None = il pannello non li puo' leggere)."""
+        out = []
+        for r in self.settings.rooms:
+            info = {**r, "topic": r.get("topic") or self._topic_of(r["entity"]), "manual": bool(r.get("topic"))}
+            if r.get("window"):
+                info["window_topic"] = self._window_topic_of(r["window"])
+            if r.get("plug"):
+                info["plug_url"] = self._plug_url_of(r["plug"])
+            out.append(info)
+        return out
+
+    def _panel_rooms_modes(self) -> bool:
+        """Il firmware del pannello conosce mediana, finestre e stufetta (dal 24/12/2026)?"""
+        return self.hass.services.has_service("esphome", f"{self.panel_prefix}imposta_stanze_modo")
 
     def _panel_push_rooms(self, now: datetime) -> None:
         """Manda al pannello l'elenco delle stanze se la sua impronta e' diversa (al massimo una volta ogni 10 minuti
-        per lo stesso elenco: il pannello aggiorna l'impronta subito dopo l'azione, ma puo' essere scollegato)."""
-        if self.panel is None or self.panel_prefix is None or "impronta" not in self.panel:
+        per lo stesso elenco: il pannello aggiorna l'impronta subito dopo l'azione, ma puo' essere scollegato). Un
+        pannello col firmware vecchio non ha imposta_stanze_modo: niente finestre, prese e mediana (vale senza estremi)."""
+        if self.panel is None or self.panel_prefix is None or self._panel_state("impronta") is None:
             return
-        text, _missing = rooms_text(self.settings.rooms, self._topic_of)
-        if self._panel_state("impronta") == rooms_hash(text, self.settings.rooms_trim):
+        if self._rooms_unready(now):
             return
-        if self._rooms_sent is not None and self._rooms_sent[0] == text and (now - self._rooms_sent[1]).total_seconds() < 600:
+        new = self._panel_rooms_modes()
+        calc = self.settings.rooms_calc
+        if not new and calc == "mediana":
+            calc = "estremi"
+        text, _missing = rooms_text(self.settings.rooms, self._topic_of, self._window_topic_of, self._plug_url_of, extras=new)
+        if not text and self.settings.rooms:
+            return                          # nessuna stanza leggibile (MQTT assente): al pannello resta il suo elenco
+        if self._panel_state("impronta") == rooms_hash(text, calc):
             return
-        self._rooms_sent = (text, now)
-        self._panel_call("imposta_stanze", {"stanze": text, "scarta": self.settings.rooms_trim})
+        if self._rooms_sent is not None and self._rooms_sent[0] == (text, calc) and (now - self._rooms_sent[1]).total_seconds() < 600:
+            return
+        self._rooms_sent = ((text, calc), now)
+        if new:
+            self._panel_call("imposta_stanze_modo", {"stanze": text, "modo": CALC_MODES[calc]})
+        else:
+            self._panel_call("imposta_stanze", {"stanze": text, "scarta": calc == "estremi"})

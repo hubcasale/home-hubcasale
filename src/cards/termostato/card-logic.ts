@@ -1,5 +1,5 @@
 // Logica pura della scheda del termostato: nessuna dipendenza da Lit o da Home Assistant, si prova con node:test.
-import type { FloorInfo, ScheduleData, SlotData, TermoMode, TermoSettings } from "./types";
+import type { FloorInfo, ScheduleData, SlotData, TermoMode, TermoSettings, RoomsCalc } from "./types";
 
 export const MODE_LABEL: Record<TermoMode, string> = {
   programma: "Programma",
@@ -250,6 +250,25 @@ export function tempColor(temp: number): string {
 }
 
 // ---- preferenze
+/** I modi di calcolo delle stanze, nell'ordine dei bottoni. */
+export const ROOMS_CALCS: [RoomsCalc, string, string][] = [
+  ["mediana", "Mediana", "La stanza di mezzo: metà delle stanze è più calda, metà più fredda."],
+  ["estremi", "Senza estremi", "La media senza la stanza più calda e la più fredda (con almeno 4 sensori validi)."],
+  ["media", "Media", "La media di tutte le stanze."],
+];
+
+/** La soglia scritta a mano, da 50 a 5000 W a passi di 10 («1.100» = 1100); null se non è un numero: resta quella di prima. */
+export function parseWatts(text: string): number | null {
+  const t = text.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
+  const n = Number(t);
+  if (t === "" || !Number.isFinite(n)) return null;
+  return Math.min(5000, Math.max(50, Math.round(n / 10) * 10));
+}
+
+export function roomsCalcLabel(c: RoomsCalc | undefined): string {
+  return c === "mediana" ? "mediana" : c === "media" ? "media di tutte" : "media senza estremi";
+}
+
 export function validateSettings(s: TermoSettings): string[] {
   const errs: string[] = [];
   if (!(s.antigelo < s.min_target)) errs.push("L'antigelo deve stare sotto l'obiettivo minimo.");
@@ -266,6 +285,8 @@ export function validateSettings(s: TermoSettings): string[] {
       else if (r.name.includes("|")) errs.push(`Stanza «${r.name}»: il nome non può contenere «|».`);
       if (!/^sensor\.[a-z0-9_]+$/.test(r.entity.trim())) errs.push(`Stanza «${r.name || i + 1}»: il sensore va scritto come sensor.nome.`);
       if (r.topic && /[+#]/.test(r.topic)) errs.push(`Stanza «${r.name || i + 1}»: l'argomento MQTT non può contenere + o #.`);
+      if (r.window && !/^binary_sensor\.[a-z0-9_]+$/.test(r.window)) errs.push(`Stanza «${r.name || i + 1}»: la finestra va scritta come binary_sensor.nome.`);
+      if (r.plug && !/^sensor\.[a-z0-9_]+$/.test(r.plug)) errs.push(`Stanza «${r.name || i + 1}»: la presa va scritta come sensor.nome (il sensore della potenza).`);
     });
   }
   if (s.floor_enabled) {

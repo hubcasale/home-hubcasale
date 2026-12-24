@@ -97,7 +97,7 @@ async def _pannello(hass: HomeAssistant) -> tuple[dict[str, str], list[tuple]]:
     async def _stanze(call):
         from custom_components.home_hubcasale.modules.riscaldamento.termostato.pannello import rooms_hash
         calls.append(("stanze", call.data["stanze"], call.data["scarta"]))
-        hass.states.async_set(ids["impronta"], rooms_hash(call.data["stanze"], call.data["scarta"]))
+        hass.states.async_set(ids["impronta"], rooms_hash(call.data["stanze"], "estremi" if call.data["scarta"] else "media"))
 
     hass.services.async_register("esphome", "termostato_muro_imposta_stanze", _stanze)
     for s in ("set_hvac_mode", "set_temperature", "set_preset_mode"):
@@ -214,7 +214,7 @@ async def test_stanze_mandate_al_pannello_solo_se_cambiano(hass: HomeAssistant, 
     topics = {"sensor.s": "zigbee2mqtt/Sensore Soggiorno", "sensor.c": "zigbee2mqtt/Sensore Cucina"}
     from custom_components.home_hubcasale.modules.riscaldamento.termostato.controller import TermoController
     orig = TermoController._topic_of
-    TermoController._topic_of = lambda self, e: topics.get(e)
+    TermoController._topic_of = lambda self, e, contact=False: topics.get(e)
     try:
         ctl, ids, calls = await _setup(hass, {"rooms": rooms, "rooms_trim": True})
         stanze = [c for c in calls if c[0] == "stanze"]
@@ -226,3 +226,72 @@ async def test_stanze_mandate_al_pannello_solo_se_cambiano(hass: HomeAssistant, 
         assert [r["topic"] for r in info["rooms"]] == ["zigbee2mqtt/Sensore Soggiorno", "zigbee2mqtt/Sensore Cucina", None]
     finally:
         TermoController._topic_of = orig
+
+
+async def test_stanze_con_finestre_presa_e_mediana(hass: HomeAssistant, monkeypatch) -> None:
+    rooms = [{"name": "Matilde", "entity": "sensor.m", "window": "binary_sensor.fm"},
+             {"name": "Bagno Blu", "entity": "sensor.b", "plug": "sensor.presa"}]
+    topics = {"sensor.m": "z/m", "sensor.b": "z/b", "binary_sensor.fm": "z/fm"}
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.controller import TermoController
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.pannello import rooms_hash
+    monkeypatch.setattr(TermoController, "_topic_of", lambda self, e, contact=False: topics.get(e))
+    monkeypatch.setattr(TermoController, "_plug_url_of", lambda self, e: "http://192.0.2.66/status" if e == "sensor.presa" else None)
+    nuove = []
+
+    async def _modo(call):
+        nuove.append((call.data["stanze"], call.data["modo"]))
+        hass.states.async_set("text_sensor.finta", "x")
+
+    hass.services.async_register("esphome", "termostato_muro_imposta_stanze_modo", _modo)
+    ctl, ids, calls = await _setup(hass, {"rooms": rooms, "rooms_calc": "mediana"})
+    testo = "Matilde|1|z/m|z/fm\nBagno Blu|1|z/b||http://192.0.2.66/status|950"
+    assert nuove == [(testo, 2)] and not [c for c in calls if c[0] == "stanze"]
+    info = ctl.info()["rooms"]
+    assert info[0]["window_topic"] == "z/fm" and info[1]["plug_url"] == "http://192.0.2.66/status" and info[1]["plug_watts"] == 950
+    hass.states.async_set(ids["impronta"], rooms_hash(testo, "mediana"))
+    ctl._panel_push_rooms(datetime(2030, 10, 21, 13, 0, tzinfo=ROME))
+    await hass.async_block_till_done()
+    assert len(nuove) == 1
+
+
+async def test_pannello_vecchio_senza_mediana(hass: HomeAssistant, monkeypatch) -> None:
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.controller import TermoController
+    monkeypatch.setattr(TermoController, "_topic_of", lambda self, e, contact=False: "z/" + e.split(".")[1])
+    ctl, ids, calls = await _setup(hass, {"rooms": [{"name": "Matilde", "entity": "sensor.m", "window": "binary_sensor.fm"}],
+                                          "rooms_calc": "mediana"})
+    assert [c for c in calls if c[0] == "stanze"] == [("stanze", "Matilde|1|z/m", True)]
+
+
+async def test_elenco_non_parte_finche_mqtt_non_ritrova_i_sensori(hass: HomeAssistant, freezer, monkeypatch) -> None:
+    """Dopo un riavvio di HA la discovery arriva a pezzi: niente elenchi monchi (visti nella cronologia fino al 24/12)."""
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.controller import TermoController
+    reg = er.async_get(hass)
+    s = reg.async_get_or_create("sensor", "mqtt", "s1", suggested_object_id="soggiorno").entity_id
+    f = reg.async_get_or_create("binary_sensor", "mqtt", "f1", suggested_object_id="finestra").entity_id
+    topics: dict[str, str] = {s: "z/s"}
+    monkeypatch.setattr(TermoController, "_topic_of", lambda self, e, contact=False: topics.get(e))
+    nuove = []
+
+    async def _modo(call):
+        nuove.append(call.data["stanze"])
+
+    hass.services.async_register("esphome", "termostato_muro_imposta_stanze_modo", _modo)
+    ctl, ids, calls = await _setup(hass, {"rooms": [{"name": "Soggiorno", "entity": s, "window": f}], "rooms_calc": "mediana"})
+    assert nuove == [] and ctl.info()["panel"]["rooms_modes"] is True
+    topics[f] = "z/f"
+    t0 = datetime(2030, 10, 21, 12, 30, tzinfo=ROME)
+    ctl._panel_push_rooms(t0)
+    await hass.async_block_till_done()
+    assert nuove == ["Soggiorno|1|z/s|z/f"]
+    # un sensore sparito per sempre: dopo 5 minuti l'elenco parte lo stesso
+    del topics[f]
+    ctl._panel_push_rooms(t0 + timedelta(minutes=20))
+    ctl._panel_push_rooms(t0 + timedelta(minutes=26))
+    await hass.async_block_till_done()
+    assert nuove == ["Soggiorno|1|z/s|z/f", "Soggiorno|1|z/s"]
+    # giorni dopo MQTT si ricarica e per un momento manca anche il sensore: niente elenco vuoto o monco
+    del topics[s]
+    ctl._panel_push_rooms(t0 + timedelta(days=2))
+    ctl._panel_push_rooms(t0 + timedelta(days=2, minutes=30))
+    await hass.async_block_till_done()
+    assert len(nuove) == 2

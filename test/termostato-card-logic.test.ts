@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canAdjustTarget, clampStep, externalPumpBlock, externalPumpBlockText, crossesMidnight, dayIntervals, defaultSlot, describeDays, fmtTemp, formatDuration, gaugeModel, modeLine, scheduleErrors, slotError, statusPill, roomRate, roomRateText, tempColor, toNumber, validateSettings, whenText } from "../src/cards/termostato/card-logic";
+import { canAdjustTarget, clampStep, externalPumpBlock, externalPumpBlockText, crossesMidnight, dayIntervals, defaultSlot, describeDays, fmtTemp, formatDuration, gaugeModel, modeLine, scheduleErrors, slotError, statusPill, roomRate, roomRateText, tempColor, toNumber, parseWatts, validateSettings, whenText } from "../src/cards/termostato/card-logic";
 import { gaugeSvg } from "../src/cards/termostato/gauge";
 import { HELP } from "../src/cards/termostato/help";
 import type { SlotData, TermoSettings } from "../src/cards/termostato/types";
@@ -252,5 +252,13 @@ test("validateSettings: stanze del termostato a muro", () => {
   assert.match(validateSettings({ ...S, rooms: [{ ...room, name: " " }] })[0], /manca il nome/);
   assert.match(validateSettings({ ...S, rooms: [{ ...room, name: "A|B" }] })[0], /non può contenere/);
   assert.match(validateSettings({ ...S, rooms: [{ ...room, entity: "light.cucina" }] })[0], /sensor\.nome/);
+  assert.deepEqual(validateSettings({ ...S, rooms: [{ ...room, window: "binary_sensor.f", plug: "sensor.p", plug_watts: 950 }] }), []);
+  assert.match(validateSettings({ ...S, rooms: [{ ...room, window: "sensor.f" }] })[0], /binary_sensor\.nome/);
+  assert.match(validateSettings({ ...S, rooms: [{ ...room, plug: "switch.p" }] })[0], /sensore della potenza/);
   assert.match(validateSettings({ ...S, rooms: Array.from({ length: 11 }, (_, i) => ({ ...room, name: `S${i}` })) })[0], /al massimo 10/);
+});
+
+test("soglia della stufetta scritta a mano", () => {
+  assert.deepEqual(["950", "1.100", "1100,4", " 2000 ", "20", "9999"].map(parseWatts), [950, 1100, 1100, 2000, 50, 5000]);
+  assert.deepEqual(["", "  ", "abc"].map(parseWatts), [null, null, null]);
 });
