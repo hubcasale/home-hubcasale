@@ -3,6 +3,7 @@
 # comanda programma, timer e pulsante), interruttore della presa (solo stato) e contatore di energia.
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -15,6 +16,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from ..part import controllers
+from ..partenza import AFTERS
 from .const import CONF_ENERGY, CONF_PLUG, CONF_POWER, CONF_SWITCH, DOMAIN
 from .controller import StufaController, sources_of
 from .logic import Settings, suggest_thresholds, valid_power
@@ -140,11 +142,12 @@ async def ws_suggest(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "stufa_pellet/schedule", vol.Optional("entry_id"): str, vol.Required("schedule"): dict}
+    {vol.Required("type"): "stufa_pellet/schedule", vol.Optional("entry_id"): str, vol.Optional("schedule"): dict, vol.Optional("enabled"): bool}
 )
 @callback
 def ws_schedule(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Salva la programmazione settimanale (fasce e attivazione); i dati non validi si scartano."""
+    """Salva la programmazione settimanale (fasce e attivazione); i dati non validi si scartano. Col solo `enabled` ferma o
+    riprende il programma con le fasce che ha il server, senza riscriverle con quelle (forse vecchie) della scheda."""
     c = _controller(hass, msg.get("entry_id"))
     if c is None:
         connection.send_error(msg["id"], "not_found", "Nessuna stufa configurata")
@@ -152,7 +155,8 @@ def ws_schedule(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     if not c.switch_entity:
         connection.send_error(msg["id"], "no_switch", "Per programmare serve l'interruttore della stufa")
         return
-    c.set_schedule(Schedule.from_dict(msg["schedule"]))
+    new = Schedule.from_dict(msg["schedule"]) if "schedule" in msg else c.schedule
+    c.set_schedule(replace(new, enabled=msg["enabled"]) if "enabled" in msg else new)
     connection.send_result(msg["id"], {"schedule": c.schedule.to_dict()})
 
 
@@ -161,11 +165,17 @@ def ws_schedule(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         vol.Required("type"): "stufa_pellet/timer",
         vol.Optional("entry_id"): str,
         vol.Required("minutes"): vol.All(int, vol.Range(min=0, max=24 * 60)),
+        # «HH:MM» = parte a quell'ora (entro 24 ore); senza, adesso
+        vol.Optional("start"): vol.Any(None, vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")),
+        # cosa fare alla fine: «programma» o «riposo» (resta spenta); senza, si torna com'era
+        vol.Optional("after"): vol.Any(None, vol.In(AFTERS)),
+        # con 0 minuti: toglie solo una prenotazione, non ferma un timer che intanto è partito
+        vol.Optional("only_booked"): bool,
     }
 )
 @callback
 def ws_timer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Accende ora e spegne dopo il tempo indicato; 0 annulla il timer."""
+    """Accende adesso o all'orario indicato e spegne dopo il tempo scelto; 0 annulla la prenotazione o ferma il timer."""
     c = _controller(hass, msg.get("entry_id"))
     if c is None:
         connection.send_error(msg["id"], "not_found", "Nessuna stufa configurata")
@@ -173,8 +183,11 @@ def ws_timer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
     if not c.switch_entity:
         connection.send_error(msg["id"], "no_switch", "Per il timer serve l'interruttore della stufa")
         return
-    c.start_timer(msg["minutes"])
-    connection.send_result(msg["id"], {"timer_until": c.timer_until.isoformat() if c.timer_until else None})
+    if msg["minutes"] == 0 and msg.get("only_booked") and c.timer_running:
+        connection.send_error(msg["id"], "gia_partito", "Il timer è già partito: per fermarlo apri Timer e tocca «Ferma adesso».")
+        return
+    c.start_timer(msg["minutes"], msg.get("start"), msg.get("after"))
+    connection.send_result(msg["id"], {"timer_until": c.timer_until.isoformat() if c.timer_until else None, "timer": c.timer_info()})
 
 
 COMMANDS = (ws_info, ws_update, ws_suggest, ws_schedule, ws_timer)

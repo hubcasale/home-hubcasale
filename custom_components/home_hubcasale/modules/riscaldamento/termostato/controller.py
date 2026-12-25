@@ -8,6 +8,7 @@ da telecomando (vedi pannello.py e i metodi _panel_*), e la casa vuota diventa i
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from typing import Any
@@ -21,16 +22,30 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from ..avviso import async_alert
+from ..partenza import AFTER_AS_BEFORE, resolve_start, utc
 from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN, ROOM_STARTUP_GRACE_SECONDS, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
 from .logic import (
     HVAC_ACTIVE, MODE_MANUAL, MODE_OFF, MODE_PROGRAM, Settings, clamp_target, decide_mode, drive_setpoint, floor_at,
     format_minutes, format_temp, is_idle, pump_wait, room_call_confirmed, timer_target, valid_temp,
 )
-from .pannello import CALC_MODES, PANEL_ENTITIES, days_to_schedule, panel_mode, rooms_hash, rooms_text, schedule_to_days, shelly_power_url, settings_to_panel
+from .pannello import (
+    CALC_MODES, PANEL_AFTER, PANEL_ENTITIES, TIMER_SKIPPED, PanelTimer, days_to_schedule, panel_mode, parse_panel_timer, rooms_hash,
+    rooms_text, schedule_to_days, settings_to_panel, shelly_power_url,
+)
 from .schedule import Schedule
 
 _LOGGER = logging.getLogger(__name__)
 OWN_CHANGE_SECONDS = 20     # una variazione del termostato entro tanti secondi da un nostro comando è nostra
+BOILER_RETRY = timedelta(minutes=3)      # se il cloud della caldaia sbaglia si riprova dopo tanto...
+BOILER_TRIES = 5                         # ... al massimo tante volte
+BOILER_IDLE_SECONDS = 30
+PANEL_CONFIRM_SECONDS = 8   # quanto si aspetta che il pannello confermi un timer
+PANEL_CONFIRM_SKEW = 120    # differenza ammessa fra l'orologio del pannello e quello di Home Assistant
+
+
+class TimerError(HomeAssistantError):
+    """Il timer chiesto non si può impostare (o il termostato non l'ha confermato): il messaggio è per l'utente."""
 
 
 def sources_of(data: Any) -> tuple[Any, Any, Any, Any]:
@@ -64,6 +79,10 @@ class TermoController:
         self._last_cmd: datetime | None = None
         self.boiler_paused: str | None = None     # l'interruttore del programma della caldaia che abbiamo spento per il timer
         self.boiler_started: str | None = None    # la caldaia (climate) che abbiamo acceso noi all'avvio del timer
+        self._boiler_tried = False                # in questo timer la caldaia era già accesa o l'abbiamo già accesa: non si insiste
+        self._boiler_fails = 0                    # accensioni non riuscite in questo timer (il cloud ogni tanto sbaglia)
+        self._boiler_retry: datetime | None = None
+        self._boiler_idle: datetime | None = None    # da quando il termostato non ha più bisogno della caldaia accesa dal timer
         self._boiler_busy = False
         # il vecchio blocco del puffer (tolto con la 0.8.23) aveva lasciato il termostato spento: va riacceso una volta
         self._old_gate_held = False
@@ -88,6 +107,10 @@ class TermoController:
         self.panel: dict[str, str] | None = None
         self.panel_prefix: str | None = None
         self._panel_unsub: Any = None
+        self._timer_text: str | None = None          # il sensore del timer com'era all'ultimo comando nostro: finché non cambia è vecchio
+        self.timer_replaced: str | None = None       # l'inizio della prenotazione tolta dall'ultimo timer avviato senza scheda (per la voce)
+        self._timer_last: PanelTimer | None = None   # l'ultimo timer raccontato dal pannello, per quando non risponde
+        self._skipped_told: str | None = None        # l'inizio dell'ultimo timer saltato già segnalato
         self._rooms_sent: tuple[tuple[str, str], datetime] | None = None    # ultimo elenco di stanze (testo e calcolo) mandato al pannello, e quando
         self._rooms_wait: datetime | None = None    # da quando si aspetta che MQTT ritrovi i sensori delle stanze
         self._rooms_lost: set[str] = set()          # ... e quelli dati per persi
@@ -122,12 +145,15 @@ class TermoController:
         self.timer_temp = valid_temp(saved.get("timer_temp"))
         self.last_action = saved.get("last_action") if isinstance(saved.get("last_action"), dict) else None
         self._last_sched_check = _parse_dt(saved.get("last_sched_check"))
+        told = saved.get("timer_saltato")
+        self._skipped_told = told if isinstance(told, str) else None
         self.away_applied = saved.get("away_applied") is True
         self.away_override_until = _parse_dt(saved.get("away_override_until"))
         paused = saved.get("boiler_paused")
         self.boiler_paused = paused if isinstance(paused, str) and paused else None
         started = saved.get("boiler_started")
         self.boiler_started = started if isinstance(started, str) and started else None
+        self._boiler_tried = saved.get("boiler_tried") is True or self.boiler_started is not None
         self._old_gate_held = saved.get("gate_held") is True
         self.desired = valid_temp(saved.get("room_desired"))
         self.calling = saved.get("room_calling") is True
@@ -169,12 +195,14 @@ class TermoController:
                 "away_override_until": self.away_override_until.isoformat() if self.away_override_until else None,
                 "boiler_paused": self.boiler_paused,
                 "boiler_started": self.boiler_started,
+                "boiler_tried": self._boiler_tried,
                 "room_desired": self.desired,
                 "room_calling": self.calling,
                 "room_reached": self._reached,
                 "room_last_sent": self._sent[-1][1] if self._sent else None,
                 "floor_calling": self.floor_calling,
                 "floor_until": self._floor_until,
+                "timer_saltato": self._skipped_told,
             }
         )
 
@@ -288,6 +316,8 @@ class TermoController:
         if self.panel is not None:
             if self.available:
                 self._panel_run(now)
+            elif self.timer_until is not None and now >= self.timer_until:
+                self._cancel_timer_quiet()      # pannello scollegato: il timer che si conosceva è finito lo stesso
             self._run_boiler_program(now)
             self._run_pump_wait()
             async_dispatcher_send(self.hass, self.signal)
@@ -475,6 +505,8 @@ class TermoController:
         s = self.settings
         timer_on = self.timer_until is not None and now < self.timer_until
         if self.boiler_paused is None:
+            if not timer_on and self.boiler_started is not None:
+                self._run_boiler_stop(now)
             if timer_on and s.boiler_program_pause and s.boiler_program_switch:
                 st = self.hass.states.get(s.boiler_program_switch)
                 if st is not None and st.state == "on":
@@ -487,11 +519,17 @@ class TermoController:
                 return                                  # non risponde: si riprova al prossimo giro
             self._boiler_busy = True
             self.hass.async_create_task(self._resume_boiler_program(switch, st))
+        elif not self._boiler_tried and (self._boiler_retry is None or now >= self._boiler_retry) and self.available \
+                and self._climate()[2] is not None and (self._boiler_cold(s.boiler_climate) or self._boiler_fails):
+            # il timer è partito a stanza calda e la caldaia era rimasta spenta: ora serve (una volta sola per timer)
+            self._boiler_busy = True
+            self.hass.async_create_task(self._start_boiler_later(s.boiler_climate))
 
     async def _pause_boiler_program(self, switch: str, climate: str) -> None:
         try:
             await self.hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
             self.boiler_paused = switch
+            self._boiler_tried, self._boiler_fails, self._boiler_retry = False, 0, None
             self._save_soon()
             await self._start_boiler(climate)
         except HomeAssistantError as err:
@@ -503,17 +541,70 @@ class TermoController:
     async def _start_boiler(self, climate: str) -> None:
         """Senza programma la caldaia non parte da sola: se è spenta e la stanza è sotto l'obiettivo del timer, la accende."""
         st = self.hass.states.get(climate) if climate else None
-        if st is None or st.state != "off":
+        if st is not None and st.state not in ("off", "unavailable", "unknown"):
+            self._boiler_tried = True          # già accesa: se poi la si spegne a mano, resta spenta
+            if self._boiler_fails:             # ... accesa da un comando nostro che era sembrato fallito
+                self.boiler_started = climate
+                self._save_soon()
+        if not self._boiler_cold(climate):
             return
-        _mode, _target, current, _action = self._climate()
-        if current is not None and self.timer_temp is not None and current >= self.timer_temp:
+        try:
+            await self.hass.services.async_call("climate", "set_hvac_mode", {"entity_id": climate, "hvac_mode": "heat"}, blocking=True)
+        except HomeAssistantError as err:
+            self._boiler_fails += 1
+            self._boiler_retry = dt_util.now() + BOILER_RETRY
+            _LOGGER.warning("Caldaia non accesa per il timer (tentativo %d): %s", self._boiler_fails, err)
+            if self._boiler_fails >= BOILER_TRIES:
+                self._boiler_tried = True
+                self._alert("La caldaia non si è accesa", "Il timer del riscaldamento è in corso ma la caldaia non risponde ai comandi: "
+                            "controllala.", "termostato_caldaia_non_accesa")
             return
-        await self.hass.services.async_call("climate", "set_hvac_mode", {"entity_id": climate, "hvac_mode": "heat"}, blocking=True)
+        self._boiler_tried = True
         self.boiler_started = climate
         self._save_soon()
 
+    def _boiler_cold(self, climate: str) -> bool:
+        """La caldaia è spenta e la stanza è sotto la temperatura del timer."""
+        st = self.hass.states.get(climate) if climate else None
+        if st is None or st.state != "off":
+            return False
+        current = self._climate()[2]
+        return current is None or self.timer_temp is None or current < self.timer_temp
+
+    async def _start_boiler_later(self, climate: str) -> None:
+        try:
+            await self._start_boiler(climate)
+        finally:
+            self._boiler_busy = False
+
+    def _run_boiler_stop(self, now: datetime) -> None:
+        """A timer finito la caldaia accesa dal timer si spegne quando il termostato torna a riposo: subito, o a fine fascia
+        se il programma (o il modo manuale) scalda ancora."""
+        if not self.available:
+            return
+        hvac, target, _current, action = self._climate()
+        needed = not self.away_applied and (self.expected is not None or action == "heating" or not is_idle(hvac, target, self.settings))
+        if needed:
+            self._boiler_idle = None
+            return
+        self._boiler_idle = self._boiler_idle or now
+        # il pannello applica il «dopo» qualche secondo dopo la fine: si aspetta un attimo prima di credergli
+        if self.panel is not None and (now - self._boiler_idle).total_seconds() < BOILER_IDLE_SECONDS:
+            return
+        self._boiler_idle = None
+        self._boiler_busy = True
+        self.hass.async_create_task(self._stop_boiler())
+
     async def _stop_boiler(self) -> None:
-        """A fine timer spegne la caldaia che aveva acceso il timer: riattivare il programma fuori fascia non la ferma."""
+        """Spegne la caldaia che aveva acceso il timer: riattivare il programma fuori fascia non la ferma."""
+        try:
+            await self._stop_boiler_now()
+        except HomeAssistantError as err:
+            _LOGGER.warning("Caldaia non spenta a fine timer: %s", err)
+        finally:
+            self._boiler_busy = False
+
+    async def _stop_boiler_now(self) -> None:
         climate, self.boiler_started = self.boiler_started, None
         self._save_soon()
         if not climate or not self.settings.boiler_stop_after_timer:
@@ -529,7 +620,6 @@ class TermoController:
                 await self.hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
             self.boiler_paused = None
             self._save_soon()
-            await self._stop_boiler()
         except HomeAssistantError as err:
             _LOGGER.warning("Programma della caldaia non riattivato (%s): %s", switch, err)
         finally:
@@ -719,6 +809,7 @@ class TermoController:
         now = dt_util.now()
         s = self.settings
         if self.panel is not None:
+            self._panel_connected()
             self._panel_timer(minutes, temperature, now)
             return
         if minutes <= 0:
@@ -843,6 +934,8 @@ class TermoController:
             "schedule": self.schedule.to_dict(),
             "timer_until": self.timer_until.isoformat() if self.timer_until else None,
             "timer_temp": self.timer_temp,
+            "timer": self.timer_info(),
+            "timer_plan": self.timer_plan,
             "next_event": None if nxt is None else {"kind": nxt[0], "time": nxt[1].isoformat(), "temp": nxt[2]},
             "away_applied": self.away_applied,
             "boiler_program_paused": self.boiler_paused is not None,
@@ -889,6 +982,22 @@ class TermoController:
         _LOGGER.info("Termostato a muro collegato (%s): il programma sta nel pannello", self.climate_entity)
         self._panel_push_settings()
 
+    def _panel_find_timer(self) -> None:
+        """Il pannello aggiornato dopo l'avvio di Home Assistant porta il sensore del timer: lo si aggancia senza riavviare."""
+        if self.panel is None or "timer" in self.panel or not self.hass.services.has_service("esphome", f"{self.panel_prefix}programma_timer"):
+            return
+        reg = er.async_get(self.hass)
+        ent = reg.async_get(self.climate_entity)
+        if ent is None or ent.device_id is None:
+            return
+        for e in er.async_entries_for_device(reg, ent.device_id):
+            if PANEL_ENTITIES.get((e.original_name or "").strip()) == "timer":
+                self.panel = {**self.panel, "timer": e.entity_id}
+                if self._panel_unsub is not None:
+                    self._panel_unsub()
+                self._panel_unsub = async_track_state_change_event(self.hass, list(self.panel.values()), self._on_event)
+                return
+
     def _panel_state(self, key: str) -> str | None:
         ent = self.panel.get(key) if self.panel else None
         st = self.hass.states.get(ent) if ent else None
@@ -905,12 +1014,62 @@ class TermoController:
         if sch is not None and sch != self.schedule:
             self.schedule = sch
             self._save_soon()
-        if self.timer_until is not None and (now >= self.timer_until or (
+        self._panel_find_timer()
+        if self.timer_plan:
+            self._panel_sync_timer(now)
+        elif self.timer_until is not None and (now >= self.timer_until or (
                 not self._own_change(now) and self.mode != "timer")):
             self._cancel_timer_quiet()
             self._save_soon()
         self._panel_away(now)
         self._panel_push_rooms(now)
+
+    @property
+    def timer_plan(self) -> bool:
+        """Il termostato sa programmare la partenza del timer e il «dopo» (pannello col firmware dal 25/12/2026)."""
+        return self.panel is not None and "timer" in self.panel
+
+    def _panel_timer_now(self) -> PanelTimer | None:
+        return parse_panel_timer(self._panel_state("timer"))
+
+    def timer_info(self) -> dict[str, Any] | None:
+        """Il timer prenotato o in corso per la scheda (None se non c'è o se il termostato non lo racconta)."""
+        if self.panel is None or "timer" not in self.panel:
+            return None
+        silent = self._panel_state("timer") is None
+        t = self._timer_last if silent else self._panel_timer_now()
+        if t is None or t.state == TIMER_SKIPPED or t.end <= dt_util.utcnow():
+            return None
+        return {"start": t.start.isoformat(), "end": t.end.isoformat(), "minutes": round((t.end - t.start).total_seconds() / 60),
+                "after": t.after, "running": t.running, "temp": t.temp, "stale": silent}
+
+    def _panel_sync_timer(self, now: datetime) -> None:
+        """Col firmware nuovo il timer lo racconta il pannello, anche quello messo dal suo schermo."""
+        text = self._panel_state("timer")
+        until, temp = self.timer_until, self.timer_temp
+        if text is not None:
+            self._timer_last = parse_panel_timer(text)
+        if text is None:                                                    # pannello scollegato: vale l'ultima cosa saputa
+            if until is not None and now >= until:
+                self._cancel_timer_quiet()
+        elif not (self._own_change(now) and text == self._timer_text):      # appena comandato: il testo di prima non vale
+            t = parse_panel_timer(text)
+            if t is not None and t.running and t.end > utc(now):
+                self.timer_until, self.timer_temp = dt_util.as_local(t.end), t.temp
+            else:
+                self._cancel_timer_quiet()
+            if t is not None and t.state == TIMER_SKIPPED and self._skipped_told != t.start.isoformat():
+                self._skipped_told = t.start.isoformat()
+                self._alert("Timer del riscaldamento saltato", f"Il timer delle {dt_util.as_local(t.start):%H:%M} non è partito: "
+                            "il termostato a muro era spento.", "termostato_timer_saltato")
+                self._save_soon()
+        if (until, temp) != (self.timer_until, self.timer_temp):
+            self._save_soon()
+
+    def _alert(self, title: str, message: str, tag: str) -> None:
+        """Un avviso importante: evento sul bus, un'automazione lo manda ai telefoni scelti."""
+        _LOGGER.warning("%s: %s", title, message)
+        async_alert(self.hass, self.entry.entry_id, title, message, tag)
 
     def _panel_preset(self, preset: str) -> None:
         self._call_many([("climate", "set_preset_mode", {"entity_id": self.climate_entity, "preset_mode": preset})])
@@ -926,10 +1085,12 @@ class TermoController:
                 if (now - self._away_since).total_seconds() >= s.away_minutes * 60:
                     self.away_applied = True
                     self.away_override_until = None
-                    self._cancel_timer_quiet()
+                    if not self.timer_plan:
+                        self._cancel_timer_quiet()
                     self._panel_preset("away")
                     self._remember("antigelo", "assenza", now, s.antigelo)
-                    self._announce("Casa vuota: il riscaldamento è stato portato all'antigelo.")
+                    self._announce("Casa vuota: finito il timer, il riscaldamento va all'antigelo." if self.timer_until is not None
+                                   else "Casa vuota: il riscaldamento è stato portato all'antigelo.")
             elif self.away_override_until is not None and now >= self.away_override_until:
                 self.away_override_until = None
                 self._panel_preset("away")
@@ -942,7 +1103,11 @@ class TermoController:
             self.away_override_until = None
             self._panel_preset("home")
             self._remember("riscaldamento", "rientro", now, None)
-            self._announce("Bentornato: il riscaldamento segue di nuovo il programma.")
+            hvac = self._device()[0]
+            self._announce("Bentornato: il timer del riscaldamento continua." if self.timer_until is not None
+                           else "Bentornato: il riscaldamento segue di nuovo il programma." if hvac == "auto"
+                           else "Bentornato: il riscaldamento torna alla temperatura scelta." if hvac == "heat"
+                           else "Bentornato: il riscaldamento resta in antigelo, il programma è fermo.")
             self._save_soon()
 
     def _panel_leave_away(self, now: datetime) -> None:
@@ -952,7 +1117,9 @@ class TermoController:
             self._start_override(now)
 
     def _panel_target(self, value: float, now: datetime) -> None:
-        self._panel_leave_away(now)
+        if not (self.timer_plan and self.timer_until is not None):       # il timer scalda anche a casa vuota: resta vuota
+            self._panel_leave_away(now)
+        self._timer_text = self._panel_state("timer")
         if self.timer_until is not None:
             self.timer_temp = value
         self._call_many([("climate", "set_temperature", {"entity_id": self.climate_entity, "temperature": value})])
@@ -963,6 +1130,7 @@ class TermoController:
         hvac = {MODE_PROGRAM: "auto", MODE_MANUAL: "heat", MODE_OFF: "off"}.get(mode)
         if hvac is None:
             return
+        self._timer_text = self._panel_state("timer")
         if mode != MODE_OFF:
             self._panel_leave_away(now)
         self._call_many([("climate", "set_hvac_mode", {"entity_id": self.climate_entity, "hvac_mode": hvac})])
@@ -987,24 +1155,110 @@ class TermoController:
         self._remember("programma", "programma cambiato", now, None)
         self._evaluate(now)
 
+    def _panel_timer_temp(self, temperature: float | None) -> float:
+        mode, target, _, _ = self._device()
+        return clamp_target(temperature, self.settings) if temperature is not None else timer_target(target, mode, self.settings)
+
     def _panel_timer(self, minutes: int, temperature: float | None, now: datetime) -> None:
-        s = self.settings
+        """Timer da adesso, senza aspettare la conferma (servizi e voce); la scheda usa async_timer."""
+        self._timer_text = self._panel_state("timer")
+        booked = self.timer_info()
+        self.timer_replaced = booked["start"] if booked is not None and not booked["running"] else None
         if minutes <= 0:
             self._panel_call("annulla_timer", {})
-            self._cancel_timer_quiet()
-            self._remember("riscaldamento", "timer annullato", now, None)
+            self._panel_timer_cancelled(now)
         else:
-            minutes = min(minutes, s.timer_max_hours * 60)
-            mode, target, _, _ = self._device()
-            temp = clamp_target(temperature, s) if temperature is not None else timer_target(target, mode, s)
-            self._panel_leave_away(now)
+            minutes = min(minutes, self.settings.timer_max_hours * 60)
+            temp = self._panel_timer_temp(temperature)
+            if not self.timer_plan:
+                self._panel_leave_away(now)      # col firmware nuovo il timer scalda anche a casa vuota, senza toglierla
             self._panel_call("avvia_timer", {"temperatura": temp, "minuti": minutes})
-            self.timer_until = now + timedelta(minutes=minutes)
-            self.timer_temp = temp
-            self._remember("riscaldamento", "timer", now, temp)
-            self._announce(f"Riscaldamento acceso. Temperatura impostata a {format_temp(temp)} gradi per {format_minutes(minutes)}.")
+            self._panel_timer_begun(minutes, temp, now)
+            if self.timer_replaced is not None:
+                self._announce(f"Il timer prenotato per le {dt_util.as_local(datetime.fromisoformat(self.timer_replaced)):%H:%M} è stato annullato.")
         self._save_soon()
         self._evaluate(now)
+
+    def _panel_timer_cancelled(self, now: datetime) -> None:
+        self._cancel_timer_quiet()
+        self._remember("riscaldamento", "timer annullato", now, None)
+
+    def _panel_timer_begun(self, minutes: int, temp: float, now: datetime) -> None:
+        self.timer_until = dt_util.as_local(utc(now) + timedelta(minutes=minutes))
+        self.timer_temp = temp
+        self._remember("riscaldamento", "timer", now, temp)
+        self._announce(f"Riscaldamento acceso. Temperatura impostata a {format_temp(temp)} gradi per {format_minutes(minutes)}.")
+
+    async def async_timer(self, minutes: int, temperature: float | None = None, start: str | None = None, after: str | None = None) -> None:
+        """Il timer della scheda, con la partenza («HH:MM», None = adesso) e il «dopo». Col pannello aggiornato aspetta la
+        sua conferma: se non arriva solleva TimerError, così la scheda non dice «fatto» per un timer che non c'è."""
+        if not self.timer_plan:
+            if start is not None or after not in (None, AFTER_AS_BEFORE):
+                raise TimerError("Questo termostato non sa programmare la partenza del timer: va aggiornato.")
+            self.start_timer(minutes, temperature)
+            return
+        self._panel_connected()
+        now = dt_util.now()
+        self._timer_text = self._panel_state("timer")
+        if minutes <= 0:
+            if not await self._panel_confirm("annulla_timer", {}, lambda text: text == "-"):
+                raise TimerError("Il termostato non ha risposto: il timer potrebbe essere ancora attivo.")
+            self._panel_timer_cancelled(now)
+        else:
+            minutes = min(minutes, self.settings.timer_max_hours * 60)
+            temp = self._panel_timer_temp(temperature)
+            after = after or AFTER_AS_BEFORE
+            begin = resolve_start(start, now)
+            expected = begin or utc(now)
+
+            def _confirmed(text: str) -> bool:
+                t = parse_panel_timer(text)
+                return (t is not None and t.state != TIMER_SKIPPED and t.after == after and abs(t.temp - temp) < 0.06
+                        and abs((t.start - expected).total_seconds()) <= PANEL_CONFIRM_SKEW
+                        and round((t.end - t.start).total_seconds() / 60) == minutes)
+
+            data = {"temperatura": temp, "minuti": minutes, "inizio": int(begin.timestamp()) if begin else 0, "dopo": PANEL_AFTER[after]}
+            if not await self._panel_confirm("programma_timer", data, _confirmed):
+                raise TimerError("Il termostato non ha risposto: timer non confermato.")
+            t = self._panel_timer_now()
+            if t is not None and t.running:
+                self._panel_timer_begun(minutes, temp, now)
+            else:
+                self._cancel_timer_quiet()       # prenotato: se ne sostituiva uno in corso, quello è finito
+                self._remember("riscaldamento", "timer prenotato", now, temp)
+        self._save_soon()
+        self._evaluate(dt_util.now())
+
+    def _panel_connected(self) -> None:
+        if not self.available:
+            raise TimerError("Il termostato a muro non è collegato: il timer non è stato cambiato.")
+
+    async def _panel_confirm(self, action: str, data: dict[str, Any], ok: Any) -> bool:
+        """Manda un'azione al pannello e aspetta che il sensore del timer dica quello che ci si aspetta."""
+        done = asyncio.Event()
+
+        @callback
+        def _changed(_event: Event[EventStateChangedData]) -> None:
+            text = self._panel_state("timer")
+            if text is not None and ok(text):
+                done.set()
+
+        unsub = async_track_state_change_event(self.hass, [self.panel["timer"]], _changed)
+        self._last_cmd = dt_util.now()
+        try:
+            async with asyncio.timeout(PANEL_CONFIRM_SECONDS):
+                await self.hass.services.async_call("esphome", f"{self.panel_prefix}{action}", data, blocking=True)
+                text = self._panel_state("timer")
+                if text is None or not ok(text):     # il testo può essere già quello giusto (nessun cambio da aspettare)
+                    await done.wait()
+            return True
+        except TimeoutError:
+            return False
+        except Exception as err:  # noqa: BLE001 - pannello scollegato: gli errori di ESPHome non sono HomeAssistantError
+            _LOGGER.warning("Azione %s del termostato a muro non riuscita: %s", action, err)
+            return False
+        finally:
+            unsub()
 
     def _panel_floor_info(self) -> dict[str, Any] | None:
         """Le minime le applica il pannello (fuori fascia, in Programma): qui solo cosa vale adesso, per la scheda."""

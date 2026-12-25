@@ -38,6 +38,9 @@ class Settings:
     shutdown_needs_switch_off: bool = True
     confirm_seconds: int = 10
     grace_seconds: int = 15
+    # l'interruttore si spegne solo dopo tanti secondi DI FILA sotto la soglia «spenta»: il 22/12/2026 un calo di 3 secondi
+    # a 2,99 W durante l'accensione l'aveva spento, e la fascia del mattino era saltata
+    off_confirm_seconds: int = 180
     restore_delay_seconds: int = 30
     sync_switch_on: bool = True
     sync_switch_off: bool = True
@@ -46,6 +49,10 @@ class Settings:
     notify_service: str = ""
     tile_color: str = "rosso"
     show_switch_button: bool = True
+    # sensore «casa vuota» (acceso = non c'e' nessuno): il timer con partenza programmata non accende la stufa a casa vuota
+    away_entity: str = ""
+    # interruttore «ospiti in casa»: acceso, la casa non conta come vuota
+    guests_entity: str = ""
     # potenza assorbita (W) a ogni livello P col ventilatore al minimo e al massimo: servono a stimare P1-P3 e la percentuale del
     # ventilatore dalla sola presa (misurati su Edilkamin: 57/72 W a P1, 67/104 W a P2, 106/141 W a P3; i massimi di P1 e P3 sono alzati di qualche watt
     # perche' col tempo la potenza al massimo sale: 72-75 W a P1, fino a 143-151 W a P3)
@@ -99,6 +106,7 @@ class Settings:
             ignition_above=max(self.ignition_above, hi + 1.0),
             confirm_seconds=max(0, self.confirm_seconds),
             grace_seconds=max(0, self.grace_seconds),
+            off_confirm_seconds=max(0, self.off_confirm_seconds),
             restore_delay_seconds=max(0, self.restore_delay_seconds),
             tile_color=color,
         )
@@ -262,6 +270,26 @@ class StateTracker:
         )
 
 
+#: dopo uno spegnimento l'accenditore resta caldo e la ventola raffredda (10-11 minuti misurati): una potenza alta in questo
+#: tempo non e' una nuova accensione. Senza questa attesa «spegni» durante l'accensione faceva riaccendere la stufa.
+RELIGHT_GUARD_SECONDS = 900
+
+
+@dataclass
+class LowPower:
+    """Da quanto la potenza e' di fila sotto la soglia «spenta»; una lettura mancante o piu' alta azzera il conto."""
+
+    since: datetime | None = None
+
+    def update(self, now: datetime, power: float | None, off_below: float) -> float:
+        if power is None or power >= off_below:
+            self.since = None
+            return 0.0
+        if self.since is None:
+            self.since = now
+        return (now - self.since).total_seconds()
+
+
 def decide_switch_action(
     power: float | None,
     state: str,
@@ -269,23 +297,29 @@ def decide_switch_action(
     seconds_since_switch_on: float | None,
     blocked: bool,
     s: Settings,
+    low_seconds: float | None = None,
+    seconds_since_switch_off: float | None = None,
 ) -> str | None:
     """Azione sull'interruttore della stufa: "turn_on", "turn_off" oppure None.
 
-    - Interruttore spento ma la stufa si sta accendendo (potenza oltre la soglia): lo accende, cosi' resta allineato.
-    - Interruttore acceso ma la potenza e' sotto la soglia "spenta": lo spegne, solo dopo il periodo di grazia
-      dall'ultima accensione dell'interruttore (la stufa non ha ancora cominciato ad assorbire).
+    - Interruttore spento ma la stufa si sta accendendo (potenza oltre la soglia): lo accende, cosi' resta allineato; non nei
+      primi 15 minuti dopo uno spegnimento (RELIGHT_GUARD_SECONDS), quando la potenza alta e' ancora quella di prima.
+    - Interruttore acceso ma la potenza e' sotto la soglia "spenta" da `off_confirm_seconds` di fila (`low_seconds`): lo
+      spegne, solo dopo il periodo di grazia dall'ultima accensione dell'interruttore.
     - Nessuna azione se le azioni sono bloccate (sensore non disponibile da poco) o la potenza non e' nota.
     """
     if blocked or power is None or switch_on is None:
         return None
     if s.sync_switch_on and switch_on is False and power >= s.ignition_above:
+        if seconds_since_switch_off is not None and seconds_since_switch_off < RELIGHT_GUARD_SECONDS:
+            return None
         return "turn_on"
     if (
         s.sync_switch_off
         and switch_on is True
         and power < s.off_below
         and (seconds_since_switch_on is None or seconds_since_switch_on > s.grace_seconds)
+        and (low_seconds is None or low_seconds >= s.off_confirm_seconds)
     ):
         return "turn_off"
     return None

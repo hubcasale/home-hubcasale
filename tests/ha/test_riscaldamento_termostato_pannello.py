@@ -1,13 +1,16 @@
 """Prove dentro Home Assistant col termostato a muro (pannello ESPHome) come termostato collegato: il modulo lo riconosce,
 legge e scrive il programma per giorno, comanda modo, obiettivo e timer, mette la casa vuota col preset «away» e copia
 nel pannello isteresi, antigelo e minime."""
+import asyncio
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events, async_fire_time_changed
 
 from custom_components.home_hubcasale.modules.riscaldamento.part import controllers
 from custom_components.home_hubcasale.modules.riscaldamento.termostato.schedule import Schedule
@@ -109,9 +112,47 @@ async def _pannello(hass: HomeAssistant) -> tuple[dict[str, str], list[tuple]]:
     return ids, calls
 
 
-async def _setup(hass: HomeAssistant, options: dict | None = None):
+def _aggiorna_pannello(hass: HomeAssistant, ids: dict[str, str], calls: list[tuple], risponde: bool = True) -> None:
+    """Il firmware dal 25/12/2026: azione programma_timer e sensore «Termostato: timer»."""
+    reg = er.async_get(hass)
+    clima = reg.async_get(ids["climate"])
+    ids["timer"] = reg.async_get_or_create(
+        "sensor", "esphome", "timer", suggested_object_id="muro_timer", device_id=clima.device_id,
+        config_entry=hass.config_entries.async_get_entry(clima.config_entry_id), original_name="Termostato: timer").entity_id
+    hass.states.async_set(ids["timer"], "-")
+
+    def _scrivi(t: float, minuti: int, inizio: int, dopo: int) -> None:
+        adesso = int(dt_util.utcnow().timestamp())
+        da = inizio or adesso
+        hass.states.async_set(ids["timer"], f"{'corso' if da <= adesso else 'attesa'}|{da}|{da + minuti * 60}|{t:.1f}|{dopo}")
+        if da <= adesso:
+            hass.states.async_set(ids["stato"], "Timer fino alle ...")
+
+    async def _programma(call):
+        calls.append(("programma_timer", call.data["temperatura"], call.data["minuti"], call.data["inizio"], call.data["dopo"]))
+        if risponde:
+            _scrivi(call.data["temperatura"], call.data["minuti"], call.data["inizio"], call.data["dopo"])
+
+    async def _avvia(call):
+        calls.append(("timer", call.data["temperatura"], call.data["minuti"]))
+        _scrivi(call.data["temperatura"], call.data["minuti"], 0, 0)
+
+    async def _annulla(call):
+        calls.append(("annulla_timer",))
+        if risponde:
+            hass.states.async_set(ids["timer"], "-")
+            hass.states.async_set(ids["stato"], "Programma: alle 20:00 19.5°")
+
+    hass.services.async_register("esphome", "termostato_muro_programma_timer", _programma)
+    hass.services.async_register("esphome", "termostato_muro_avvia_timer", _avvia)
+    hass.services.async_register("esphome", "termostato_muro_annulla_timer", _annulla)
+
+
+async def _setup(hass: HomeAssistant, options: dict | None = None, nuovo: bool = False, risponde: bool = True):
     await hass.config.async_set_time_zone("Europe/Rome")
     ids, calls = await _pannello(hass)
+    if nuovo:
+        _aggiorna_pannello(hass, ids, calls, risponde)
     hass.states.async_set(AWAY, "off")
     entry = make_part(hass, "termostato", "Termostato", {"climate": ids["climate"], "away_entity": AWAY}, options or {})
     assert await hass.config_entries.async_setup(entry.hub_id)
@@ -295,3 +336,291 @@ async def test_elenco_non_parte_finche_mqtt_non_ritrova_i_sensori(hass: HomeAssi
     ctl._panel_push_rooms(t0 + timedelta(days=2, minutes=30))
     await hass.async_block_till_done()
     assert len(nuove) == 2
+
+
+# ---------------------------------------------------------------- timer con partenza e «dopo» (firmware dal 25/12/2026)
+def _epoch(*a: int) -> int:
+    return int(datetime(*a, tzinfo=ROME).timestamp())
+
+
+async def _ws(client, i: int, **msg):
+    await client.send_json({"id": i, "type": "termostato_riscaldamento/timer", **msg})
+    return await client.receive_json()
+
+
+async def test_timer_prenotato_dalla_scheda(hass: HomeAssistant, hass_ws_client, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, nuovo=True)
+    client = await hass_ws_client(hass)
+    assert ctl.info()["timer_plan"] is True and ctl.info()["timer"] is None
+    res = await _ws(client, 1, minutes=120, temperature=20.5, start="17:30", after="riposo")
+    assert res["success"], res
+    assert ("programma_timer", 20.5, 120, _epoch(2030, 10, 21, 17, 30), 2) in calls
+    t = res["result"]["timer"]
+    assert t["running"] is False and t["after"] == "riposo" and t["minutes"] == 120 and t["temp"] == 20.5
+    assert ctl.timer_until is None and ctl.mode == "programma"           # in attesa non cambia niente
+    # un orario già passato vale per domani
+    assert (await _ws(client, 2, minutes=60, temperature=21, start="06:00", after="programma"))["success"]
+    assert calls[-1] == ("programma_timer", 21.0, 60, _epoch(2030, 10, 22, 6, 0), 1)
+    # il pannello lo fa partire: la scheda lo vede in corso
+    da = _epoch(2030, 10, 22, 6, 0)
+    freezer.move_to(datetime(2030, 10, 22, 6, 0, 5, tzinfo=ROME))
+    hass.states.async_set(ids["stato"], "Timer fino alle 07:00")
+    hass.states.async_set(ids["timer"], f"corso|{da}|{da + 3600}|21.0|1")
+    await hass.async_block_till_done()
+    assert ctl.timer_until == datetime(2030, 10, 22, 7, 0, tzinfo=ROME) and ctl.timer_temp == 21.0 and ctl.mode == "timer"
+    assert ctl.timer_info()["running"] is True
+    assert (await _ws(client, 3, minutes=0))["success"]
+    assert calls[-1] == ("annulla_timer",) and ctl.timer_until is None and ctl.timer_info() is None
+
+
+async def test_timer_adesso_con_dopo(hass: HomeAssistant, hass_ws_client) -> None:
+    ctl, ids, calls = await _setup(hass, nuovo=True)
+    client = await hass_ws_client(hass)
+    res = await _ws(client, 1, minutes=90, temperature=21, start=None, after="programma")
+    assert res["success"] and calls[-1] == ("programma_timer", 21.0, 90, 0, 1)
+    assert datetime.fromisoformat(res["result"]["timer_until"]) == datetime(2030, 10, 21, 13, 30, tzinfo=ROME)
+    await _ws(client, 2, minutes=120, temperature=21, start="18:00", after="programma")     # prenotarne uno chiude quello in corso
+    assert ctl.timer_until is None and ctl.timer_info()["running"] is False
+
+
+async def test_timer_senza_conferma_e_un_errore(hass: HomeAssistant, hass_ws_client, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, nuovo=True, risponde=False)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "termostato_riscaldamento/timer", "minutes": 90, "temperature": 21,
+                            "start": "18:00", "after": "programma"})
+    for _ in range(50):                      # il comando arriva al pannello, che tace...
+        await asyncio.sleep(0)
+        if [c for c in calls if c[0] == "programma_timer"]:
+            break
+    freezer.tick(10)                         # ... e l'orologio finto va spinto a mano oltre l'attesa della conferma
+    res = await client.receive_json()
+    assert not res["success"] and "non ha risposto" in res["error"]["message"]
+    assert ctl.timer_until is None and ctl.timer_info() is None
+
+
+async def test_firmware_vecchio_niente_partenza(hass: HomeAssistant, hass_ws_client) -> None:
+    ctl, ids, calls = await _setup(hass)
+    client = await hass_ws_client(hass)
+    assert ctl.info()["timer_plan"] is False
+    res = await _ws(client, 1, minutes=90, temperature=21, start="18:00", after="programma")
+    assert not res["success"] and not [c for c in calls if c[0] in ("timer", "programma_timer")]
+    assert (await _ws(client, 2, minutes=90, temperature=21))["success"] and ("timer", 21.0, 90) in calls
+    # il pannello si aggiorna mentre Home Assistant è acceso: si aggancia da solo
+    _aggiorna_pannello(hass, ids, calls)
+    ctl._evaluate(dt_util.now())
+    assert ctl.timer_plan is True
+
+
+async def test_timer_dal_pannello_e_servizio_vocale(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, nuovo=True)
+    ctl.start_timer(60, 21.0)
+    assert ctl.timer_until == datetime(2030, 10, 21, 13, 0, tzinfo=ROME)      # subito, prima della conferma
+    await hass.async_block_till_done()
+    assert ("timer", 21.0, 60) in calls and ctl.mode == "timer"
+    ctl.start_timer(0)
+    await hass.async_block_till_done()
+    assert ctl.timer_until is None
+    # messo dallo schermo del pannello, più lungo del limite della scheda: si vede lo stesso
+    da = _epoch(2030, 10, 21, 12, 0)
+    hass.states.async_set(ids["stato"], "Timer fino alle 22:00")
+    hass.states.async_set(ids["timer"], f"corso|{da}|{da + 36000}|22.0|0")
+    await hass.async_block_till_done()
+    assert ctl.timer_until == datetime(2030, 10, 21, 22, 0, tzinfo=ROME)
+    # pannello scollegato: vale l'ultima cosa saputa fino alla fine
+    hass.states.async_set(ids["timer"], "unavailable")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 13, 0, tzinfo=ROME))
+    assert ctl.timer_until is not None
+    await _tick(hass, freezer, datetime(2030, 10, 21, 22, 1, tzinfo=ROME))
+    assert ctl.timer_until is None
+
+
+async def test_timer_a_casa_vuota_non_la_toglie(hass: HomeAssistant, hass_ws_client, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, {"away_minutes": 1}, nuovo=True)
+    hass.states.async_set(AWAY, "on")
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, datetime(2030, 10, 21, 12, 2, tzinfo=ROME))
+    assert ctl.away_applied
+    client = await hass_ws_client(hass)
+    assert (await _ws(client, 1, minutes=60, temperature=21, start="18:00", after="programma"))["success"]
+    assert (await _ws(client, 2, minutes=60, temperature=21, after="programma"))["success"]
+    ctl.set_target(22.0)
+    await hass.async_block_till_done()
+    assert ctl.away_applied and ("preset", "home") not in calls
+
+
+async def test_timer_saltato_avvisa_una_volta(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, nuovo=True)
+    avvisi = async_capture_events(hass, "home_hubcasale_avviso")
+    da = _epoch(2030, 10, 21, 6, 0)
+    hass.states.async_set(ids["timer"], f"saltato|{da}|{da + 3600}|21.0|1")
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, datetime(2030, 10, 21, 12, 5, tzinfo=ROME))
+    assert len(avvisi) == 1 and "06:00" in avvisi[0].data["message"] and ctl.timer_info() is None
+
+
+def test_testo_del_timer() -> None:
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.pannello import parse_panel_timer
+    t = parse_panel_timer("attesa|1798231500|1798238700|20.5|2")
+    assert t is not None and not t.running and t.after == "riposo" and (t.end - t.start) == timedelta(hours=2)
+    for x in (None, "-", "", "boh|1|2|3|0", "corso|2|1|20|0", "corso|1|2|nan|0", "corso|1|2|20|7", "corso|a|2|20|0"):
+        assert parse_panel_timer(x) is None
+
+
+# ---------------------------------------------------------------- difetti trovati dalla revisione del 25/12/2026
+async def test_avviso_saltato_aspetta_la_fine_dell_avvio(hass: HomeAssistant) -> None:
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    from homeassistant.core import CoreState
+    ctl, ids, calls = await _setup(hass, nuovo=True)
+    avvisi = async_capture_events(hass, "home_hubcasale_avviso")
+    hass.set_state(CoreState.not_running)
+    da = _epoch(2030, 10, 21, 6, 0)
+    hass.states.async_set(ids["timer"], f"saltato|{da}|{da + 3600}|21.0|1")
+    await hass.async_block_till_done()
+    assert not avvisi                                    # le automazioni non ascoltano ancora
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert len(avvisi) == 1
+
+
+async def test_voce_dice_che_toglie_la_prenotazione(hass: HomeAssistant, hass_ws_client) -> None:
+    ctl, ids, calls = await _setup(hass, nuovo=True)
+    client = await hass_ws_client(hass)
+    assert (await _ws(client, 1, minutes=120, temperature=20.5, start="17:30", after="programma"))["success"]
+    res = await hass.services.async_call("impianto_riscaldamento", "avvia_timer", {"minuti": 60}, blocking=True, return_response=True)
+    assert datetime.fromisoformat(res["prenotazione_sostituita"]) == datetime(2030, 10, 21, 17, 30, tzinfo=ROME)
+    await hass.async_block_till_done()
+    res = await hass.services.async_call("impianto_riscaldamento", "avvia_timer", {"minuti": 90}, blocking=True, return_response=True)
+    assert res["prenotazione_sostituita"] is None
+
+
+async def test_pannello_scollegato_lo_dice(hass: HomeAssistant, hass_ws_client, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, nuovo=True)
+    client = await hass_ws_client(hass)
+    assert (await _ws(client, 1, minutes=120, temperature=20.5, start="17:30", after="programma"))["success"]
+    for e in ("climate", "timer", "stato"):
+        hass.states.async_set(ids[e], "unavailable")
+    await hass.async_block_till_done()
+    t = ctl.timer_info()
+    assert t is not None and t["stale"] is True and t["running"] is False      # la prenotazione resta in vista
+    res = await _ws(client, 2, minutes=0, only_booked=True)
+    assert not res["success"] and "non è collegato" in res["error"]["message"]
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("impianto_riscaldamento", "avvia_timer", {"minuti": 60}, blocking=True, return_response=True)
+
+
+async def test_annulla_non_ferma_un_timer_partito(hass: HomeAssistant, hass_ws_client) -> None:
+    ctl, ids, calls = await _setup(hass, nuovo=True)
+    client = await hass_ws_client(hass)
+    assert (await _ws(client, 1, minutes=60, temperature=21, after="riposo"))["success"]
+    res = await _ws(client, 2, minutes=0, only_booked=True)
+    assert not res["success"] and res["error"]["code"] == "gia_partito" and ("annulla_timer",) not in calls
+
+
+def _caldaia(hass: HomeAssistant, caldaia: str = "off") -> list[tuple[str, str]]:
+    log: list[tuple[str, str]] = []
+    hass.states.async_set("switch.prog_caldaia", "on")
+    hass.states.async_set("climate.caldaia", caldaia)
+
+    def srv(domain, name, fn):
+        hass.services.async_register(domain, name, fn)
+
+    async def _sw(call):
+        log.append(("programma", call.service))
+        hass.states.async_set("switch.prog_caldaia", call.service[5:])
+
+    async def _hvac(call):
+        log.append(("caldaia", call.data["hvac_mode"]))
+        hass.states.async_set("climate.caldaia", call.data["hvac_mode"])
+    srv("switch", "turn_on", _sw)
+    srv("switch", "turn_off", _sw)
+    srv("climate", "set_hvac_mode", _hvac)
+    return log
+
+
+CALDAIA = {"boiler_program_pause": True, "boiler_program_switch": "switch.prog_caldaia", "boiler_climate": "climate.caldaia"}
+
+
+def _corso(hass: HomeAssistant, ids: dict[str, str], da: datetime, ore: int, temp: float, casa: float, dopo: int = 1) -> None:
+    st = hass.states.get(ids["climate"])
+    hass.states.async_set(ids["climate"], "auto", {**st.attributes, "current_temperature": casa})
+    hass.states.async_set(ids["stato"], "Timer fino alle ...")
+    e = int(da.timestamp())
+    hass.states.async_set(ids["timer"], f"corso|{e}|{e + ore * 3600}|{temp}|{dopo}")
+
+
+async def test_caldaia_accesa_piu_tardi_se_la_stanza_si_raffredda(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, _ = await _setup(hass, CALDAIA, nuovo=True)
+    log = _caldaia(hass)
+    _corso(hass, ids, datetime(2030, 10, 21, 12, 0, tzinfo=ROME), 4, 20.5, 20.6)
+    await hass.async_block_till_done()
+    assert log == [("programma", "turn_off")]
+    st = hass.states.get(ids["climate"])
+    hass.states.async_set(ids["climate"], "auto", {**st.attributes, "current_temperature": 19.9})
+    await _tick(hass, freezer, datetime(2030, 10, 21, 13, 0, tzinfo=ROME))
+    assert log[-1] == ("caldaia", "heat")
+    hass.states.async_set("climate.caldaia", "off")                # spenta a mano: non si insiste
+    await _tick(hass, freezer, datetime(2030, 10, 21, 13, 5, tzinfo=ROME))
+    assert len(log) == 2
+
+
+async def test_caldaia_resta_accesa_se_dopo_il_timer_c_e_una_fascia(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(datetime(2030, 10, 21, 18, 0, tzinfo=ROME))
+    ctl, ids, _ = await _setup(hass, CALDAIA, nuovo=True)
+    log = _caldaia(hass)
+    _corso(hass, ids, datetime(2030, 10, 21, 18, 0, tzinfo=ROME), 2, 20.5, 18.0)
+    await hass.async_block_till_done()
+    assert log[-1] == ("caldaia", "heat")
+    freezer.move_to(datetime(2030, 10, 21, 20, 0, 5, tzinfo=ROME))    # la fascia comincia alle 20
+    hass.states.async_set(ids["stato"], "Programma fino alle 01:00")
+    hass.states.async_set(ids["timer"], "-")
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, datetime(2030, 10, 21, 21, 0, tzinfo=ROME))
+    assert log[2:] == [("programma", "turn_on")] and hass.states.get("climate.caldaia").state == "heat"
+    # finita la fascia del termostato si spegne: quella della caldaia puo' essere gia' passata a programma sospeso
+    st = hass.states.get(ids["climate"])
+    freezer.move_to(datetime(2030, 10, 22, 1, 0, 5, tzinfo=ROME))
+    hass.states.async_set(ids["climate"], "auto", {**st.attributes, "temperature": 5.0, "hvac_action": "idle"})
+    await _tick(hass, freezer, datetime(2030, 10, 22, 1, 0, 20, tzinfo=ROME))
+    await _tick(hass, freezer, datetime(2030, 10, 22, 1, 1, 0, tzinfo=ROME))
+    assert log[-1] == ("caldaia", "off")
+
+
+async def test_caldaia_resta_accesa_in_manuale(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, _ = await _setup(hass, CALDAIA, nuovo=True)
+    log = _caldaia(hass)
+    _corso(hass, ids, datetime(2030, 10, 21, 12, 0, tzinfo=ROME), 1, 20.5, 18.0, 0)
+    await hass.async_block_till_done()
+    st = hass.states.get(ids["climate"])
+    freezer.move_to(datetime(2030, 10, 21, 13, 0, 5, tzinfo=ROME))
+    hass.states.async_set(ids["climate"], "heat", {**st.attributes, "temperature": 20.5, "hvac_action": "heating"})
+    hass.states.async_set(ids["timer"], "-")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 14, 0, tzinfo=ROME))
+    assert log[-1] == ("programma", "turn_on") and hass.states.get("climate.caldaia").state == "heat"
+
+
+async def test_pannello_che_sparisce_non_accende_la_caldaia(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, _ = await _setup(hass, CALDAIA, nuovo=True)
+    log = _caldaia(hass)
+    _corso(hass, ids, datetime(2030, 10, 21, 12, 0, tzinfo=ROME), 4, 20.5, 21.0)
+    await hass.async_block_till_done()
+    hass.states.async_set(ids["climate"], "unavailable")
+    await _tick(hass, freezer, datetime(2030, 10, 21, 12, 5, tzinfo=ROME))
+    assert log == [("programma", "turn_off")]
+
+
+async def test_caldaia_ritenta_se_il_cloud_sbaglia(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, _ = await _setup(hass, CALDAIA, nuovo=True)
+    _caldaia(hass)
+    avvisi = async_capture_events(hass, "home_hubcasale_avviso")
+    volte: list[int] = []
+
+    async def _rotto(call):
+        volte.append(1)
+        raise HomeAssistantError("cloud")
+    hass.services.async_register("climate", "set_hvac_mode", _rotto)
+    _corso(hass, ids, datetime(2030, 10, 21, 12, 0, tzinfo=ROME), 4, 20.5, 18.0)
+    await hass.async_block_till_done()
+    for m in range(1, 40):
+        await _tick(hass, freezer, datetime(2030, 10, 21, 12, m, tzinfo=ROME))
+    assert len(volte) == 5 and [e.data["tag"] for e in avvisi] == ["termostato_caldaia_non_accesa"]

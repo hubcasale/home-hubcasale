@@ -8,9 +8,11 @@ più giorni insieme: qui la conversione nei due sensi. Logica pura, senza Home A
 from __future__ import annotations
 
 import re
-
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
+from ..partenza import AFTER_AS_BEFORE, AFTER_IDLE, AFTER_PROGRAM
 from .logic import MODE_MANUAL, MODE_OFF, MODE_OFF_PROGRAM, MODE_PROGRAM, MODE_TIMER, valid_temp
 from .schedule import Schedule, Slot, fmt_hhmm, parse_hhmm
 
@@ -21,6 +23,7 @@ PANEL_ENTITIES = {
     **{f"Programma {d}": f"day{i}" for i, d in enumerate(DAY_NAMES)},
     "Termostato: stato": "stato",
     "Termostato: motivo": "motivo",
+    "Termostato: timer": "timer",
     "Isteresi": "isteresi",
     "Ripartenza: conferma": "conferma",
     "Antigelo": "antigelo",
@@ -108,6 +111,39 @@ def panel_mode(hvac: str | None, stato: str | None) -> str:
     if hvac == "auto":
         return MODE_OFF_PROGRAM if s.startswith("fuori programma") else MODE_PROGRAM
     return MODE_OFF
+
+
+#: il «dopo» del timer come lo vuole l'azione programma_timer del pannello
+PANEL_AFTER = {AFTER_AS_BEFORE: 0, AFTER_PROGRAM: 1, AFTER_IDLE: 2}
+TIMER_WAITING, TIMER_RUNNING, TIMER_SKIPPED = "attesa", "corso", "saltato"
+
+
+@dataclass(frozen=True)
+class PanelTimer:
+    """Il timer come lo racconta il pannello col sensore «Termostato: timer»."""
+
+    state: str                         # attesa, corso o saltato
+    start: datetime                    # UTC
+    end: datetime
+    temp: float
+    after: str
+
+    @property
+    def running(self) -> bool:
+        return self.state == TIMER_RUNNING
+
+
+def parse_panel_timer(text: str | None) -> PanelTimer | None:
+    """«stato|inizio|fine|temperatura|dopo» (ore in secondi epoch); None senza timer o con un testo che non si capisce."""
+    parts = (text or "").split("|")
+    if len(parts) != 5 or parts[0] not in (TIMER_WAITING, TIMER_RUNNING, TIMER_SKIPPED):
+        return None
+    try:
+        start, end = (datetime.fromtimestamp(int(x), timezone.utc) for x in parts[1:3])
+        temp, after = float(parts[3]), {v: k for k, v in PANEL_AFTER.items()}[int(parts[4])]
+    except (ValueError, KeyError, OverflowError, OSError):
+        return None
+    return PanelTimer(parts[0], start, end, temp, after) if end > start and temp == temp else None
 
 
 def _topic_ok(topic: Any) -> bool:

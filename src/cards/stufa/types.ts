@@ -1,3 +1,5 @@
+import type { PlanInfo } from "../timer-comune/plan-logic";
+
 export interface HassEntity {
   entity_id: string;
   state: string;
@@ -20,6 +22,7 @@ export interface StufaSettings {
   shutdown_needs_switch_off: boolean;
   confirm_seconds: number;
   grace_seconds: number;
+  off_confirm_seconds: number;
   restore_delay_seconds: number;
   sync_switch_on: boolean;
   sync_switch_off: boolean;
@@ -28,6 +31,10 @@ export interface StufaSettings {
   notify_service: string;
   tile_color: "rosso" | "arancio" | "avorio";
   show_switch_button: boolean;
+  /** sensore «casa vuota»: il timer con partenza programmata non accende la stufa se non c'è nessuno */
+  away_entity: string;
+  /** interruttore «ospiti in casa»: acceso, la casa non conta come vuota */
+  guests_entity: string;
   p1_min: number;
   p1_max: number;
   p2_min: number;
@@ -48,6 +55,8 @@ export interface StufaInfo {
   schedule: ScheduleData;
   mode: StufaMode;
   timer_until: string | null;
+  /** timer prenotato o in corso, con la partenza e il «dopo» */
+  timer?: PlanInfo | null;
   next_event: { kind: "on" | "off"; time: string } | null;
   last_action: { azione: string; motivo: string; quando: string } | null;
 }

@@ -11,8 +11,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from ..part import controllers
+from ..partenza import AFTERS
 from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN
-from .controller import TermoController, sources_of
+from .controller import TermoController, TimerError, sources_of
 from .logic import MODE_OFF, MODES, Settings
 from .schedule import Schedule
 from .pannello import PanelScheduleError
@@ -122,17 +123,29 @@ def ws_schedule(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         vol.Optional("entry_id"): str,
         vol.Required("minutes"): vol.All(int, vol.Range(min=0, max=24 * 60)),
         vol.Optional("temperature"): vol.Coerce(float),
+        vol.Optional("start"): vol.Any(None, vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")),
+        vol.Optional("after"): vol.Any(None, vol.In(AFTERS)),
+        # con 0 minuti: toglie solo una prenotazione, non ferma un timer che intanto è partito
+        vol.Optional("only_booked"): bool,
     }
 )
-@callback
-def ws_timer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Scalda per il tempo indicato (alla temperatura scelta o a quella attuale); 0 annulla il timer."""
+@websocket_api.async_response
+async def ws_timer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Scalda per il tempo indicato (alla temperatura scelta o a quella attuale); 0 annulla il timer.
+    `start` («HH:MM», senza = adesso) e `after` (cosa fare alla fine) solo col termostato a muro aggiornato."""
     c = _controller(hass, msg.get("entry_id"))
     if c is None:
         _missing(connection, msg)
         return
-    c.start_timer(msg["minutes"], msg.get("temperature"))
-    connection.send_result(msg["id"], {"timer_until": c.timer_until.isoformat() if c.timer_until else None})
+    if msg["minutes"] == 0 and msg.get("only_booked") and (c.timer_info() or {}).get("running"):
+        connection.send_error(msg["id"], "gia_partito", "Il timer è già partito: per fermarlo apri Timer e tocca «Ferma adesso».")
+        return
+    try:
+        await c.async_timer(msg["minutes"], msg.get("temperature"), msg.get("start"), msg.get("after"))
+    except TimerError as err:
+        connection.send_error(msg["id"], "timer_non_impostato", str(err))
+        return
+    connection.send_result(msg["id"], {"timer_until": c.timer_until.isoformat() if c.timer_until else None, "timer": c.timer_info()})
 
 
 @websocket_api.websocket_command(

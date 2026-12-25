@@ -429,3 +429,9 @@ export function roomRateText(r: RoomRate | null): string {
   const v = Math.abs(r.rate).toFixed(1).replace(".", ",");
   return r.trend === "up" ? `sale di ${v} °C/h` : `perde ${v} °C/h`;
 }
+
+/** Il sensore della temperatura che conta: col termostato a muro quello con cui regola lui (le sue stanze), non quello
+ *  scelto nelle preferenze al tempo del Beca: mostrare l'altro fa sembrare che scaldi oltre l'obiettivo. */
+export function roomSensor(info: { panel?: { entities: Record<string, string> } | null; sources: { temperature_sensor: string | null } }): string | null {
+  return info.panel ? info.panel.entities.casa_stanze ?? null : info.sources.temperature_sensor;
+}

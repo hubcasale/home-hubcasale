@@ -137,6 +137,8 @@ class ModeSensor(StufaEntity, SensorEntity):
         return {
             "programmazione_attiva": c.schedule.enabled,
             "timer_fino": c.timer_until.isoformat() if c.timer_until else None,
+            # partenza prenotata e «dopo» (None senza timer): {"start", "end", "minutes", "after", "running"}
+            "timer": c.timer_info(),
             "prossima_azione": None if nxt is None else ("accensione" if nxt[0] == "on" else "spegnimento"),
             "prossimo_evento": None if nxt is None else nxt[1].isoformat(),
             "ultima_azione": c.last_action,

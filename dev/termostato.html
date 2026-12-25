@@ -37,6 +37,8 @@ function mk(mode, i) {
     schedule: mode==="manuale"||mode==="spento" ? { ...SCHEDULE, enabled:false } : SCHEDULE,
     timer_until: mode==="timer" ? iso(72) : null, timer_temp: mode==="timer" ? 21.5 : null,
     next_event: mode==="programma"||mode==="fuori_programma" ? { kind:"set", time: iso(95), temp:20.5 } : null, away_applied: away, last_action:null,
+    timer_plan: params.get("vecchio")!=="1",
+    timer: params.get("timer")==="attesa" ? (() => { const d=new Date(now+86400000); d.setHours(6,0,0,0); return { start:d.toISOString(), end:new Date(+d+7200000).toISOString(), minutes:120, after:"programma", running:false, temp:20.5 }; })() : mode==="timer" ? { start:iso(-48), end:iso(72), minutes:120, after:"riposo", running:true, temp:21.5 } : null,
     entities:{ modo:"sensor.termostato_modo", sta_scaldando:"binary_sensor.sta_scaldando" } };
   // pannello=1: il termostato a muro con le sue stanze (blocco «Stanze» nelle preferenze)
   if (params.get("pannello") === "1") {
@@ -60,7 +62,7 @@ function mk(mode, i) {
     "binary_sensor.finestra_bagno_blu_contact": { entity_id:"binary_sensor.finestra_bagno_blu_contact", state:"off", attributes:{ device_class:"window", friendly_name:"Finestra Bagno Blu" } },
     "sensor.presa_bagno_blu_power": { entity_id:"sensor.presa_bagno_blu_power", state:"0.0", attributes:{ device_class:"power", friendly_name:"Presa Bagno Blu Potenza" } },
     "climate.termostato": { entity_id:"climate.termostato", state:"heat", attributes:{ temperature:target, current_temperature:19.4, hvac_action:info.hvac_action } },
-    "sensor.termostato_modo": { entity_id:"sensor.termostato_modo", state:mode, attributes:{ programmazione_attiva: info.schedule.enabled, timer_fino:info.timer_until, temperatura_timer:info.timer_temp, prossima_azione: info.next_event?"riscaldamento":null, prossimo_evento: info.next_event?.time ?? null, prossima_temperatura: info.next_event?.temp ?? null, assenza_attiva: away,
+    "sensor.termostato_modo": { entity_id:"sensor.termostato_modo", state:mode, attributes:{ programmazione_attiva: info.schedule.enabled, timer: info.timer, timer_fino:info.timer_until, temperatura_timer:info.timer_temp, prossima_azione: info.next_event?"riscaldamento":null, prossimo_evento: info.next_event?.time ?? null, prossima_temperatura: info.next_event?.temp ?? null, assenza_attiva: away,
       regola_col_sensore: true, obiettivo: target, azione_termostato: idle ? "idle" : "heating",
       minima: floor?.temp ?? null, minima_tipo: floor?.kind ?? null, minima_fino_a: floor?.until ?? null, minima_scalda: !!floor?.calling } },
     "media_player.soggiorno": { entity_id:"media_player.soggiorno", state:"idle", attributes:{ friendly_name:"Soggiorno" } },
@@ -71,6 +73,7 @@ function mk(mode, i) {
     "binary_sensor.sta_scaldando": { entity_id:"binary_sensor.sta_scaldando", state: idle ? "off" : "on", last_changed: new Date(Date.now() - 20 * 60000).toISOString(), attributes:{} } };
   const storia = Array.from({ length: 9 }, (_, k) => { const min = 40 - k * 5; const v = idle ? 19.4 + min * 0.005 : (min > 20 ? 19.2 - (min - 20) * 0.005 : 19.4 - min * 0.01); return { s: v.toFixed(2), lu: (Date.now() - min * 60000) / 1000 }; });
   return { states, callService: async () => {}, callWS: async (m) => {
+    if (m.type === "termostato_riscaldamento/timer" && params.get("errore")) { await new Promise((r) => setTimeout(r, 600)); throw { message: "Il termostato non ha risposto: timer non confermato." }; }
     if (m.type === "termostato_riscaldamento/info") return info;
     if (m.type === "history/history_during_period") {
       const t0 = Date.parse(m.start_time), t1 = Date.parse(m.end_time);

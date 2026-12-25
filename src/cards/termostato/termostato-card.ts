@@ -1,11 +1,12 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
-import { MODE_LABEL, canAdjustTarget, clampStep, fmtTemp, gaugeModel, modeLine, roomRate, roomRateText, statusPill, toNumber } from "./card-logic";
+import { MODE_LABEL, canAdjustTarget, clampStep, fmtTemp, gaugeModel, modeLine, roomRate, roomRateText, roomSensor, statusPill, toNumber } from "./card-logic";
 import { parseNumeric, type Pt, type RawState } from "../impianto/charts-logic";
 import { gaugeSvg } from "./gauge";
 import "./schedule-dialog";
 import "./timer-dialog";
+import { liveTimer, scheduleActive, waitingText } from "../timer-comune/plan-logic";
 import "./settings-dialog";
 import "./history-dialog";
 import type { HomeAssistant, TermoInfo, TermoMode } from "./types";
@@ -40,6 +41,9 @@ export class TermostatoCard extends LitElement {
   private _tick?: number;
   private _writeTimer?: number;
   private _syncers = new Set<() => void>();
+  /** errore dell'ultimo comando: la rilettura delle info non lo cancella, sparisce da solo dopo un minuto */
+  @state() private _cmdError: { text: string; until: number } | null = null;
+  @state() private _cancelling = false;
 
   setConfig(config: CardConfig): void {
     this._config = { ...config };
@@ -72,12 +76,12 @@ export class TermostatoCard extends LitElement {
 
   protected updated(): void {
     if (this.hass && !this._loading && (!this._info || Date.now() - this._loadedAt > 5 * 60000)) void this._loadInfo();
-    if (this.hass && this._info?.sources.temperature_sensor && !this._rateBusy && Date.now() - this._rateAt > 3 * 60000) void this._loadRate();
+    if (this.hass && this._info && roomSensor(this._info) && !this._rateBusy && Date.now() - this._rateAt > 3 * 60000) void this._loadRate();
   }
 
   /** Storia recente del sensore delle stanze: senza storia niente freccia, la scheda funziona lo stesso. */
   private async _loadRate(): Promise<void> {
-    const id = this._info?.sources.temperature_sensor;
+    const id = this._info ? roomSensor(this._info) : null;
     if (!id) return;
     this._rateBusy = true;
     this._rateAt = Date.now();
@@ -126,15 +130,22 @@ export class TermostatoCard extends LitElement {
   private async _ws(msg: Record<string, unknown>): Promise<boolean> {
     try {
       await this.hass.callWS({ ...msg, entry_id: this._info?.entry_id });
-      this._error = "";
+      this._cmdError = null;
       return true;
     } catch (err) {
       const m = err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err);
-      this._error = `Comando non riuscito: ${m}`;
+      this._cmdError = { text: `Comando non riuscito: ${m}`, until: Date.now() + 60000 };
       return false;
     } finally {
       this._refreshSoon();
     }
+  }
+
+  /** «Annulla» toglie solo la prenotazione: se intanto è partita, il server lo dice. */
+  private async _cancelPlan(): Promise<void> {
+    this._cancelling = true;
+    await this._ws({ type: "termostato_riscaldamento/timer", minutes: 0, only_booked: true });
+    this._cancelling = false;
   }
 
   private async _open(tag: DialogTag): Promise<void> {
@@ -146,6 +157,11 @@ export class TermostatoCard extends LitElement {
     el.hass = this.hass;
     el.info = this._info;
     el.addEventListener("saved", () => this._refreshSoon());
+    // finestra chiusa mentre si aspettava la conferma: l'errore si dice qui
+    el.addEventListener("failed", (e) => {
+      this._cmdError = { text: (e as CustomEvent<string>).detail, until: Date.now() + 60000 };
+      this._refreshSoon();
+    });
     document.body.appendChild(el);
     const sync = () => {
       if (el.isConnected) el.hass = this.hass;
@@ -164,7 +180,8 @@ export class TermostatoCard extends LitElement {
     const ma = (mo?.attributes ?? {}) as Record<string, unknown>;
     const modeNow = (["programma", "fuori_programma", "manuale", "timer", "spento"].includes(String(mo?.state)) ? mo!.state : info.mode) as TermoMode;
     let current = toNumber(a.current_temperature);
-    const ts = info.sources.temperature_sensor ? toNumber(this.hass.states[info.sources.temperature_sensor]?.state) : null;
+    // col termostato a muro la temperatura giusta è già quella del suo climate (quella con cui regola)
+    const ts = !info.panel && info.sources.temperature_sensor ? toNumber(this.hass.states[info.sources.temperature_sensor]?.state) : null;
     if (ts !== null) current = ts;
     const nextRaw = (ma.prossimo_evento as string | null | undefined) ?? info.next_event?.time ?? null;
     const nextKind = ma.prossima_azione ? (ma.prossima_azione === "riscaldamento" ? "set" : "idle") : info.next_event?.kind ?? "idle";
@@ -182,6 +199,8 @@ export class TermostatoCard extends LitElement {
       next: nextRaw ? { kind: nextKind as "set" | "idle", time: Date.parse(nextRaw), temp: toNumber(ma.prossima_temperatura) ?? info.next_event?.temp ?? null } : null,
       timerUntil: timerRaw ? Date.parse(timerRaw) : null,
       timerTemp: toNumber(ma.temperatura_timer) ?? info.timer_temp,
+      plan: liveTimer(ma, info.timer),
+      scheduleOn: scheduleActive(ma, info.schedule.enabled),
       away: ma.assenza_attiva === true || (mo === undefined && info.away_applied),
       waitPuffer: ma.puffer_in_attesa === true || (mo === undefined && info.puffer?.waiting === true),
       // la temperatura minima di adesso (dal sensore «modo», che si aggiorna da solo; altrimenti da `info`)
@@ -237,7 +256,7 @@ export class TermostatoCard extends LitElement {
     // gradi all'ora: dall'ultimo passaggio fra «scalda» e «fermo» (o dagli ultimi 30 minuti)
     const sw = info.entities.sta_scaldando ? this.hass.states[info.entities.sta_scaldando] : undefined;
     const since = sw?.last_changed ? Date.parse(sw.last_changed) : null;
-    const rate = info.sources.temperature_sensor ? roomRate(this._ratePts, this._now, lv.current, Number.isFinite(since) ? since : null) : null;
+    const rate = roomSensor(info) ? roomRate(this._ratePts, this._now, lv.current, Number.isFinite(since) ? since : null) : null;
     const pill = statusPill({ available: lv.available, waitPuffer: lv.waitPuffer, heating, mode: lv.mode, target: lv.target }, s.antigelo, lv.floor);
     const isProgram = lv.mode === "programma" || lv.mode === "fuori_programma";
     const canAdjust = canAdjustTarget(lv.mode, lv.available);
@@ -282,7 +301,17 @@ export class TermostatoCard extends LitElement {
           <button class="btn icon" aria-label="Modifica il programma settimanale" @click=${() => void this._open("termostato-schedule-dialog")}><ha-icon icon="mdi:calendar-edit"></ha-icon></button>
           <button class="btn icon" aria-label="Preferenze del termostato" @click=${() => void this._open("termostato-settings-dialog")}><ha-icon icon="mdi:cog"></ha-icon></button>
         </div>
-        ${this._error ? html`<div class="errbox">${this._error}</div>` : nothing}
+        <div class="rows">
+        ${lv.plan && !lv.plan.running
+          ? html`<div class="plan"><ha-icon icon="mdi:timer-outline"></ha-icon><span>${waitingText("termostato", lv.plan, this._now, lv.plan.temp != null ? fmtTemp(lv.plan.temp) : null)}${lv.plan.stale ? " · il termostato a muro non risponde" : ""}</span>
+              <button class="btn" ?disabled=${this._cancelling} @click=${() => void this._cancelPlan()}>${this._cancelling ? "Aspetto la conferma…" : "Annulla"}</button></div>`
+          : nothing}
+        ${lv.available && lv.mode === "spento" && !lv.scheduleOn && info.schedule.slots.length
+          ? html`<div class="plan warn"><ha-icon icon="mdi:calendar-remove"></ha-icon><span>Antigelo: il programma è fermo, le fasce non partono.</span>
+              <button class="btn" @click=${() => void this._setMode("programma")}>Riprendi il programma</button></div>`
+          : nothing}
+        ${this._cmdError && this._cmdError.until > this._now ? html`<div class="errbox" role="alert">${this._cmdError.text}</div>` : this._error ? html`<div class="errbox">${this._error}</div>` : nothing}
+        </div>
       </div>
     `);
   }
@@ -326,6 +355,14 @@ export class TermostatoCard extends LitElement {
     .mb ha-icon { --mdc-icon-size: 24px; }
     .mb.on { background: rgba(96, 165, 250, 0.2); border-color: #60a5fa; font-weight: 600; }
     .mb.on.warn { background: rgba(245, 158, 11, 0.2); border-color: #f59e0b; }
+    .plan { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 8px 6px 12px; border-radius: 12px; background: rgba(96, 165, 250, 0.16); font-size: 0.88rem; line-height: 1.3; }
+    .rows { display: flex; flex-wrap: wrap; gap: 0 8px; }
+    .rows > * { flex: 1 1 340px; min-width: 0; box-sizing: border-box; }
+    .rows > .errbox { flex-basis: 100%; }
+    .plan.warn { background: rgba(245, 158, 11, 0.18); }
+    .plan span { flex: 1; min-width: 0; }
+    .plan ha-icon { flex: none; --mdc-icon-size: 20px; }
+    .plan .btn { flex: none; min-height: 48px; padding: 6px 14px; border: 1px solid var(--divider-color, #ccc); border-radius: 12px; background: var(--card-background-color, #fff); color: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
     .lrow { display: flex; align-items: stretch; gap: 6px; margin-top: 10px; }
     .line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; font-size: 0.85rem; line-height: 1.25; background: rgba(127, 127, 127, 0.1); }
     .line ha-icon { --mdc-icon-size: 18px; flex: none; }
@@ -359,7 +396,7 @@ export class TermostatoCard extends LitElement {
       .hintline { display: none; }
       .modes { grid-area: modi; justify-content: flex-start; }
       .lrow { grid-area: riga; margin-top: 0; }
-      .errbox { grid-area: errore; }
+      .rows { grid-area: errore; }
     }
     /* striscia larga (sotto le altre schede): tre colonne - quadrante | obiettivo e modalita' | stato, calendario e preferenze */
     @container (min-width: 900px) {
@@ -383,7 +420,7 @@ export class TermostatoCard extends LitElement {
       .lrow { grid-area: riga; margin-top: 0; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
       .lrow .line { flex: 1 1 100%; padding: 4px 10px; font-size: 0.8rem; }
       .lrow .btn { min-height: 38px; min-width: 38px; padding: 2px 8px; }
-      .errbox { grid-area: errore; }
+      .rows { grid-area: errore; }
       .modes { gap: 10px; }
       .mb { width: 40px; height: 40px; }
       .mb ha-icon { --mdc-icon-size: 20px; }

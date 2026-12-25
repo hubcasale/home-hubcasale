@@ -16,7 +16,7 @@ const TOGGLES: Record<string, { key: BoolKey; label: string; hint: string }[]> =
   soglie: [{ key: "shutdown_needs_switch_off", label: "Spegnimento solo con l'interruttore spento", hint: "La fascia di spegnimento vale solo se l'interruttore della stufa è spento; con l'interruttore acceso la stessa potenza vuol dire 'in funzione'." }],
   comportamento: [
     { key: "sync_switch_on", label: "Accendi l'interruttore quando la stufa parte", hint: "Se la stufa si accende da sola, l'interruttore della stufa si allinea." },
-    { key: "sync_switch_off", label: "Spegni l'interruttore a stufa spenta", hint: "Dopo il periodo di grazia l'interruttore della stufa si spegne quando la stufa risulta spenta." },
+    { key: "sync_switch_off", label: "Spegni l'interruttore a stufa spenta", hint: "L'interruttore della stufa si spegne quando la stufa risulta spenta per il tempo di conferma qui sopra." },
     { key: "show_switch_button", label: "Pulsante di accensione sulla scheda", hint: "Mostra il pulsante per accendere e spegnere la stufa con il suo interruttore." },
   ],
   notifiche: [
@@ -218,6 +218,19 @@ export class StufaSettingsDialog extends LitElement {
             <div class="sec">Comportamento</div>
             ${BEHAVIOUR_FIELDS.map((f) => this._numRow(f))}
             ${this._toggleRows("comportamento")}
+            <div class="row col">
+              <div class="lab">Casa vuota <span class="hint">facoltativo</span></div>
+              <input class="txt" list="dl-stufa-away" .value=${this._s.away_entity ?? ""} placeholder="binary_sensor.nome" @change=${(e: Event) => this._set("away_entity", (e.target as HTMLInputElement).value.trim())} />
+              <datalist id="dl-stufa-away">${Object.keys(this.hass.states).filter((id) => /^(binary_sensor|input_boolean)\./.test(id)).map((o) => html`<option value=${o}></option>`)}</datalist>
+              <div class="hint">Acceso = in casa non c'è nessuno. Un timer con partenza programmata non accende la stufa a casa vuota, e ti avvisa.</div>
+              ${this._s.away_entity && !this.hass.states[this._s.away_entity] ? html`<div class="err">Entità non trovata in Home Assistant.</div>` : nothing}
+            </div>
+            <div class="row col">
+              <div class="lab">Ospiti in casa <span class="hint">facoltativo</span></div>
+              <input class="txt" list="dl-stufa-away" .value=${this._s.guests_entity ?? ""} placeholder="input_boolean.nome" @change=${(e: Event) => this._set("guests_entity", (e.target as HTMLInputElement).value.trim())} />
+              <div class="hint">Acceso = ci sono ospiti: la casa non conta come vuota, il timer parte lo stesso.</div>
+              ${this._s.guests_entity && !this.hass.states[this._s.guests_entity] ? html`<div class="err">Entità non trovata in Home Assistant.</div>` : nothing}
+            </div>
 
             <div class="sec">Notifiche</div>
             ${this._toggleRows("notifiche")}

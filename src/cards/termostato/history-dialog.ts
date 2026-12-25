@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing, svg } from "lit";
 import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
-import { fmtTemp } from "./card-logic";
+import { fmtTemp, roomSensor } from "./card-logic";
 import { parseNumeric, parseStates, type Pt, type RawState, type StatePt } from "../impianto/charts-logic";
 import { HISTORY_RANGES, floorAt, futureMs, onBands, scheduleTargetAt, segAt, stepSegments, timeTicks, valueAt, yRange, type Seg } from "./history-logic";
 import type { HomeAssistant, TermoInfo } from "./types";
@@ -77,7 +77,7 @@ export class TermostatoHistoryDialog extends LitElement {
 
   /** L'entità della temperatura: il sensore delle stanze se c'è, altrimenti la sonda del termostato (attributo). */
   private async _load(): Promise<void> {
-    const temp = this.info.sources.temperature_sensor;
+    const temp = roomSensor(this.info);
     const heat = this.info.entities?.sta_scaldando;
     this._busy = true;
     this._error = "";

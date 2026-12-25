@@ -1445,19 +1445,34 @@ export class ImpiantoOverviewCard extends LitElement {
     if (!panel || !box || !card) return;
     const avail = panel.clientHeight;
     // altezza del contenuto: se sta nel pannello e' uguale all'altezza del pannello (le sezioni si distribuiscono), altrimenti e' maggiore
-    const pad = card.shadowRoot?.querySelector<HTMLElement>(".pad");
+    const pad = this._stufaPad();
+    // si rimisura solo se cambia qualcosa: larghezza, altezza disponibile o le sezioni della scheda (righe che vanno e vengono)
+    const key = () => `${avail}|${panel.clientWidth}|${pad ? Array.from(pad.children, (c) => (c as HTMLElement).offsetHeight).join(",") : card.offsetHeight}`;
+    if (!avail || key() === this._fitKey) return;
+    // la misura si fa a grandezza vera, altrimenti la scala non potrebbe piu' tornare a 1
+    this._fit = 1;
+    box.style.setProperty("--fit", "1");
     const natural = pad ? pad.scrollHeight : card.offsetHeight;
-    if (!avail || !natural) return;
+    if (!natural) return;
     const fit = Math.max(0.6, Math.min(1, avail / natural));
     if (Math.abs(fit - this._fit) > 0.005) {
       this._fit = fit;
       box.style.setProperty("--fit", String(fit));
     }
+    this._fitKey = key();
   };
+  private _fitKey = "";
+
+  /** Il contenuto della scheda della stufa: l'elemento messo nella pagina e' il segnaposto del caricatore, la scheda vera e' dentro. */
+  private _stufaPad(): HTMLElement | null {
+    const card = this._stufaCard;
+    const real = card?.shadowRoot ? card : (card?.firstElementChild as HTMLElement | null | undefined);
+    return real?.shadowRoot?.querySelector<HTMLElement>(".pad") ?? null;
+  }
 
   /** Rimisura quando cambiano la scheda della caldaia, la scheda della stufa o il pannello. */
   private _observeFit(): void {
-    const targets = [this.renderRoot.querySelector(".stove"), this.renderRoot.querySelector(".stufapanel.fit"), this._stufaCard].filter((x): x is Element => !!x);
+    const targets = [this.renderRoot.querySelector(".stove"), this.renderRoot.querySelector(".stufapanel.fit"), this._stufaCard, ...Array.from(this._stufaPad()?.children ?? [])].filter((x): x is Element => !!x);
     const same = targets.length === this._fitTargets.length && targets.every((t, i) => t === this._fitTargets[i]);
     if (!same) {
       this._fitRO?.disconnect();

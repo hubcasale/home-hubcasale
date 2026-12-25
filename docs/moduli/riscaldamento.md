@@ -74,7 +74,7 @@ La fascia agisce **solo ai cambi**: alle ore indicate accende o spegne l'interru
 ## Termostato riscaldamento
 
 - **Manuale**: scegli l'obiettivo con + e −, il termostato lo mantiene.
-- **Timer**: scalda alla temperatura scelta per un tempo, poi torna al programma (se attivo) o all'antigelo.
+- **Timer**: scalda alla temperatura scelta per un tempo, poi torna al programma (se attivo) o all'antigelo. Col termostato a muro si scelgono anche la partenza e cosa fare dopo (vedi «Timer con partenza»).
 - **Programma settimanale**: più fasce al giorno, ognuna con giorni, inizio, fine e **temperatura**; fuori fascia va all'antigelo. Dove due fasce si sovrappongono vale la temperatura più alta.
 - **Spento**: nessun programma, il termostato resta all'antigelo (o si spegne, a scelta).
 
@@ -102,9 +102,27 @@ embedded: true  # senza cornice, per metterla dentro un'altra scheda
 
 Quadrante con l'ago, + e −, modalità Programma / Manuale / Timer / Spento, programma settimanale e preferenze in sei blocchi (Temperature, Timer, Casa vuota, Annunci vocali, Programma della caldaia, Collegamenti), ciascuno con la sua spiegazione. Con un servizio `notify.*` (per esempio `notify.alexa_media`) annuncia a voce inizio e fine del timer, i cambi del programma, la casa vuota e il rientro.
 
-**Col termostato a muro (dalla 0.10.0).** Se il termostato collegato è il pannello ESPHome di `hubcasale-impianto` (componente `termostato_muro`), il modulo lo riconosce da solo (dalle sue entità «Programma lunedì»…«Programma domenica» e dall'azione `imposta_programma`) e fa solo da **telecomando**: il programma, la regolazione e le minime stanno nel pannello, che va anche senza Home Assistant. La scheda resta la stessa: il programma che mostra è quello del pannello, e le fasce salvate dalla scheda vanno al pannello (al massimo **6 fasce per giorno**: con più fasce il salvataggio dà un errore). Programma, Manuale e Spento diventano i modi `auto`, `heat` e `off` del pannello, il timer usa le sue azioni `avvia_timer` e `annulla_timer`, la **casa vuota** il suo preset `away` (stesso ritardo di prima; un comando a mano con la casa vuota lo toglie per le ore del timer). Isteresi, conferma, antigelo e minime scelti nelle preferenze vengono copiati nel pannello. Le voci che servivano solo col Beca (sensore che regola, «resta acceso all'antigelo») non compaiono.
+**Col termostato a muro (dalla 0.10.0).** Se il termostato collegato è il pannello ESPHome di `hubcasale-impianto` (componente `termostato_muro`), il modulo lo riconosce da solo (dalle sue entità «Programma lunedì»…«Programma domenica» e dall'azione `imposta_programma`) e fa solo da **telecomando**: il programma, la regolazione e le minime stanno nel pannello, che va anche senza Home Assistant. La scheda resta la stessa: il programma che mostra è quello del pannello, e le fasce salvate dalla scheda vanno al pannello (al massimo **6 fasce per giorno**: con più fasce il salvataggio dà un errore). Programma, Manuale e Spento diventano i modi `auto`, `heat` e `off` del pannello, il timer usa le sue azioni `programma_timer` (o `avvia_timer`) e `annulla_timer`, la **casa vuota** il suo preset `away` (stesso ritardo di prima; un comando a mano con la casa vuota lo toglie per le ore del timer, un timer no: scalda lo stesso e poi torna la casa vuota). Isteresi, conferma, antigelo e minime scelti nelle preferenze vengono copiati nel pannello. La temperatura della scheda, la freccia e il grafico sono quelli con cui regola il pannello (dalla 0.14.0), non quelli del sensore scelto in «Collegamenti». Le voci che servivano solo col Beca (sensore che regola, «resta acceso all'antigelo») non compaiono.
 
 **Le stanze del termostato a muro (dalla 0.11.0).** Col termostato a muro le preferenze hanno il blocco **«Stanze»**: per ogni stanza un nome, il sensore di temperatura, il tipo (giorno, notte, bagno, altro) e un **peso** (0 = si mostra ma non conta nella media). Home Hubcasale trova da solo l'argomento MQTT di ogni sensore Zigbee2MQTT e manda l'elenco al pannello (azione `imposta_stanze`, solo quando cambia: lo riconosce dall'impronta che il pannello pubblica). Il pannello legge i sensori **direttamente da MQTT**, anche senza Home Assistant, e calcola la temperatura della casa in uno di tre modi: **mediana** (la stanza di mezzo; con un numero pari la media delle due centrali), **senza estremi** (con almeno 4 sensori validi la media senza la stanza più calda e la più fredda) o **media** di tutte. Un sensore che tace da più di 3 ore non conta. Se risponde meno del 60 % delle stanze che contano il pannello usa la temperatura della casa da Home Assistant, e se manca anche quella la sua sonda. Un sensore che non è Zigbee2MQTT (per esempio uno Shelly) il pannello non lo può leggere: la scheda lo segnala. Al massimo 10 stanze.
+
+**Timer con partenza (dalla 0.14.0).** Il timer del termostato a muro e quello della stufa a pellet partono **adesso** o **a un orario** (entro 24 ore: un orario già passato vale per domani) e alla fine fanno quello che scegli:
+
+- **Programma**: si segue il programma settimanale. Se era fermo, si riaccende.
+- **Antigelo** (stufa: **Resta spenta**): il programma resta fermo finché non lo riaccendi tu. La scheda lo ricorda con una riga e il pulsante «Riprendi il programma».
+
+In attesa non cambia niente: il programma va avanti come sempre, e la scheda mostra il timer prenotato con «Annulla». Cambiare modalità non cancella un timer prenotato, ferma solo quello in corso. I due timer sono separati, uno per apparecchio.
+
+| | Termostato a muro | Stufa a pellet |
+|---|---|---|
+| Chi lo fa partire | il pannello, anche senza Home Assistant | Home Assistant |
+| Casa vuota all'ora prevista | parte lo stesso; finito il timer torna la casa vuota | non parte e avvisa (se nelle preferenze c'è il sensore «Casa vuota»; con «Ospiti in casa» acceso parte) |
+| Spento all'ora prevista | appena torna parte per il tempo rimasto; se è passato tutto è «saltato» e avvisa | appena torna parte per il tempo rimasto, se sono almeno 30 minuti; altrimenti è saltato e avvisa |
+| Corrente via a timer in corso | riprende da solo fino alla fine prevista | se al ritorno la stufa è spenta non la riaccende: il timer finisce e avvisa |
+
+Col termostato la scheda aspetta la conferma del pannello: se non arriva dice che il timer non è confermato. Serve il firmware del pannello con l'azione `programma_timer` e il sensore «Termostato: timer» (25/12/2026); con uno precedente, o con un termostato qualsiasi, resta il timer di prima.
+
+**Avvisi importanti.** Quando un timer salta, la stufa non parte o non si spegne, il modulo lancia l'evento `home_hubcasale_avviso` con `title`, `message`, `tag` ed `entry_id`: un'automazione lo manda ai telefoni che vuoi.
 
 **Finestre e stufetta (dalla 0.13.0).** A ogni stanza si possono collegare la sua **finestra** (un sensore di apertura Zigbee2MQTT) e la **presa Shelly di una stufetta** con una soglia di potenza (950 W all'inizio, così un phon non conta). Mentre la finestra è aperta o la potenza supera la soglia la stanza **esce dal calcolo**; dopo, resta fuori almeno 10 minuti e finché la sua temperatura torna entro 0,3 °C da quella di prima, al massimo 60 minuti. Se più di metà delle stanze che contano sono fuori insieme (casa arieggiata tutta) il pannello non regola con le poche rimaste: tiene l'ultima temperatura buona, al massimo per 3 ore. Un sensore della finestra che tace da più di 3 ore vale come chiuso; perché il pannello conosca le finestre aperte anche subito dopo un suo riavvio conviene accendere `retain` in Zigbee2MQTT su quei sensori. Il pannello fa tutto da solo: la finestra la legge da MQTT, la potenza direttamente dallo Shelly in HTTP ogni 15 secondi (una presa che non risponde non toglie la stanza). Nella riga «Adesso» le stanze fuori sono tra parentesi col motivo, per esempio «Bagno Blu (21.4 dopo stufetta)». Serve il firmware del pannello con l'azione `imposta_stanze_modo` (24/12/2026): con uno precedente restano i soli sensori di temperatura e la mediana diventa «senza estremi».
 
@@ -118,7 +136,7 @@ Il timer del termostato si usa anche fuori dalla scheda, con la stessa logica: t
 
 | Servizio | Campi | Risposta |
 |---|---|---|
-| `impianto_riscaldamento.avvia_timer` | `minuti` (0 annulla), `temperatura` facoltativa, `entry_id` solo con più termostati | `timer_fino_a`, `temperatura`, `modalita` |
+| `impianto_riscaldamento.avvia_timer` | `minuti` (0 annulla), `temperatura` facoltativa, `entry_id` solo con più termostati | `timer_fino_a`, `temperatura`, `modalita`, `prenotazione_sostituita` (l'inizio della prenotazione tolta, se c'era) |
 | `impianto_riscaldamento.annulla_timer` | `entry_id` facoltativo | come sopra |
 
 Per Assist basta uno script esposto che chiama il servizio e restituisce una frase pronta:

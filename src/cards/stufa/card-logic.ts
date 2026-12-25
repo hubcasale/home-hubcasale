@@ -320,7 +320,7 @@ export function summaryLines(i: SummaryInput, nowMs: number): SummaryLine[] {
   if (i.switchOn !== null) {
     lines.push({ icon: "mdi:toggle-switch", text: `L'interruttore della stufa è ${i.switchOn ? "acceso" : "spento"}.`, tone: "info" });
     if (i.switchOn && i.state === "spenta" && !i.blocked)
-      lines.push({ icon: "mdi:timer-sand", text: `Interruttore acceso con la stufa spenta: si spegne dopo il periodo di grazia (${s.grace_seconds} s).`, tone: "info" });
+      lines.push({ icon: "mdi:timer-sand", text: `Interruttore acceso con la stufa spenta: se la potenza non sale si spegne entro ${Math.max(1, Math.round(Math.max(s.off_confirm_seconds, s.grace_seconds) / 60))} min.`, tone: "info" });
     if (!i.switchOn && i.state === "accensione")
       lines.push({ icon: "mdi:sync", text: "La stufa è partita da sola: l'interruttore si accende per restare allineato.", tone: "info" });
   }
@@ -346,6 +346,7 @@ export interface NumberField {
     | "ignition_above"
     | "confirm_seconds"
     | "grace_seconds"
+    | "off_confirm_seconds"
     | "restore_delay_seconds"
     | "p1_min"
     | "p1_max"
@@ -401,6 +402,7 @@ export function levelText(level: string | null, fan: number | null): string {
 export const BEHAVIOUR_FIELDS: NumberField[] = [
   { key: "confirm_seconds", label: "Conferma del cambio di stato", hint: "Un nuovo stato deve durare tanti secondi prima di essere accettato (filtra i picchi).", unit: "s", min: 0, max: 600, step: 1 },
   { key: "grace_seconds", label: "Periodo di grazia dell'interruttore", hint: "Dopo aver acceso l'interruttore della stufa si aspetta tanti secondi prima di spegnerlo se la stufa risulta spenta.", unit: "s", min: 0, max: 600, step: 1 },
+  { key: "off_confirm_seconds", label: "Conferma di stufa spenta", hint: "L'interruttore si spegne solo se la potenza resta sotto la soglia «spenta» per tanti secondi di fila: un calo di pochi secondi durante l'accensione non conta.", unit: "s", min: 0, max: 900, step: 10 },
   { key: "restore_delay_seconds", label: "Ripresa dopo guasto del sensore", hint: "Dopo il ritorno del sensore le azioni sull'interruttore restano bloccate per tanti secondi.", unit: "s", min: 0, max: 900, step: 1 },
 ];
 
@@ -514,7 +516,7 @@ export interface ModeView {
   detail: string;
 }
 
-export function modeView(mode: StufaMode, scheduleEnabled: boolean, next: { kind: "on" | "off"; time: number } | null, timerUntil: number | null, now: number): ModeView {
+export function modeView(mode: StufaMode, scheduleEnabled: boolean, next: { kind: "on" | "off"; time: number } | null, timerUntil: number | null, now: number, stays: string | null = null): ModeView {
   const nextText = next ? `${next.kind === "on" ? "prossima accensione" : "spegnimento"} ${whenText(next.time, now)}` : "";
   switch (mode) {
     case "timer":
@@ -522,7 +524,7 @@ export function modeView(mode: StufaMode, scheduleEnabled: boolean, next: { kind
         label: "Timer",
         tone: "accent",
         icon: "mdi:timer-outline",
-        detail: timerUntil !== null ? `si spegne ${whenText(timerUntil, now)} (tra ${formatDuration(timerUntil - now)})` : "",
+        detail: timerUntil !== null ? `${stays ? "finisce" : "si spegne"} ${whenText(timerUntil, now)} (tra ${formatDuration(timerUntil - now)})${stays ? `, poi ${stays}` : ""}` : "",
       };
     case "programma":
       return { label: "Programma attivo", tone: "success", icon: "mdi:calendar-check", detail: nextText };

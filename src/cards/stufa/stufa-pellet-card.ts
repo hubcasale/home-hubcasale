@@ -9,6 +9,7 @@ import "./charts-dialog";
 import "./settings-dialog";
 import "./schedule-dialog";
 import "./timer-dialog";
+import { liveTimer, scheduleActive, staysOnText, waitingText } from "../timer-comune/plan-logic";
 import type { HomeAssistant, RawState, StufaInfo, StufaMode } from "./types";
 
 const TIMELINE_MS = 24 * 3600000;
@@ -117,6 +118,12 @@ export class StufaPelletCard extends LitElement {
       this._timelineAt = 0;
       void this._loadInfo();
     });
+    // finestra chiusa mentre si aspettava la risposta: l'errore si dice qui
+    el.addEventListener("failed", (e) => {
+      this._cmdError = { text: (e as CustomEvent<string>).detail, until: Date.now() + 60000 };
+      this._loadedAt = 0;
+      void this._loadInfo();
+    });
     document.body.appendChild(el);
     const sync = () => {
       if (el.isConnected) el.hass = this.hass;
@@ -125,9 +132,23 @@ export class StufaPelletCard extends LitElement {
     el.addEventListener("closed", () => this._syncers.delete(sync));
   }
   private _syncers = new Set<() => void>();
+  /** errore dell'ultimo comando: la rilettura delle info non lo cancella, sparisce da solo dopo un minuto */
+  @state() private _cmdError: { text: string; until: number } | null = null;
 
   protected willUpdate(): void {
     for (const s of this._syncers) s();
+  }
+
+  private async _send(msg: Record<string, unknown>): Promise<void> {
+    try {
+      await this.hass.callWS({ entry_id: this._info?.entry_id, ...msg });
+      this._cmdError = null;
+    } catch (err) {
+      const m = err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err);
+      this._cmdError = { text: `Comando non riuscito: ${m}`, until: Date.now() + 60000 };
+    }
+    this._loadedAt = 0;
+    void this._loadInfo();
   }
 
   private _toggleSwitch(): void {
@@ -155,9 +176,11 @@ export class StufaPelletCard extends LitElement {
     const timerRaw = (ma.timer_fino as string | null | undefined) ?? info.timer_until;
     return {
       mode,
-      scheduleEnabled: ma.programmazione_attiva === true || (mo === undefined && info.schedule.enabled),
+      scheduleEnabled: scheduleActive(ma, info.schedule.enabled),
+      modeKnown: mo !== undefined && mo.state !== "unavailable" && mo.state !== "unknown",
       next: nextRaw ? { kind: nextKind as "on" | "off", time: Date.parse(nextRaw) } : null,
       timerUntil: timerRaw ? Date.parse(timerRaw) : null,
+      plan: liveTimer(ma, info.timer),
       state,
       power,
       sinceMs: sinceRaw ? Date.parse(sinceRaw) : null,
@@ -193,6 +216,7 @@ export class StufaPelletCard extends LitElement {
     const pct = (t: number) => Math.min(100, Math.max(0, ((t - t0) / TIMELINE_MS) * 100));
 
     const compact = this._config.compact === true;
+    const stopped = !!info.sources.switch && lv.modeKnown && !lv.scheduleEnabled && lv.mode !== "timer" && info.schedule.slots.length > 0;
     return html`
       <ha-card class=${compact ? "compact-host" : ""}>
         <div class=${compact ? "pad compact" : "pad"}>
@@ -203,10 +227,20 @@ export class StufaPelletCard extends LitElement {
 
           ${info.sources.switch
             ? (() => {
-                const mv = modeView(lv.mode, lv.scheduleEnabled, lv.next, lv.timerUntil, this._now);
-                return html`<div class="mode ${mv.tone}"><ha-icon icon=${mv.icon}></ha-icon><span class="ml">${mv.label}</span>${mv.detail ? html`<span class="md">· ${mv.detail}</span>` : nothing}</div>`;
+                const mv = modeView(lv.mode, lv.scheduleEnabled, lv.next, lv.timerUntil, this._now, lv.plan ? staysOnText("stufa", lv.plan.after, lv.scheduleEnabled, info.schedule.slots, Date.parse(lv.plan.end), this._now) : null);
+                // «Manuale · programmazione non attiva» direbbe la stessa cosa dell'avviso del programma fermo
+                return stopped && lv.mode === "manuale" ? nothing : html`<div class="mode ${mv.tone}"><ha-icon icon=${mv.icon}></ha-icon><span class="ml">${mv.label}</span>${mv.detail ? html`<span class="md">· ${mv.detail}</span>` : nothing}</div>`;
               })()
             : nothing}
+          ${info.sources.switch && lv.plan && !lv.plan.running
+            ? html`<div class="plan"><ha-icon icon="mdi:timer-outline"></ha-icon><span>${waitingText("stufa", lv.plan, this._now, null)}</span>
+                <button class="btn" @click=${() => void this._send({ type: "stufa_pellet/timer", minutes: 0, only_booked: true })}>Annulla</button></div>`
+            : nothing}
+          ${stopped
+            ? html`<div class="plan warn"><ha-icon icon="mdi:calendar-remove"></ha-icon><span>Il programma è fermo: le fasce non partono.</span>
+                <button class="btn" @click=${() => void this._send({ type: "stufa_pellet/schedule", enabled: true })}>Riprendi il programma</button></div>`
+            : nothing}
+          ${this._cmdError && this._cmdError.until > this._now ? html`<div class="errbox cmd" role="alert">${this._cmdError.text}</div>` : nothing}
 
           <div class="main">
             <div class="stove">${unsafeSVG(stoveSvg(lv.state, s.tile_color))}</div>
@@ -289,6 +323,7 @@ export class StufaPelletCard extends LitElement {
     .compact .lg { width: 66px; }
     .compact .fanicon { width: 28px; height: 28px; }
     .compact .fv { font-size: 0.95rem; }
+    .errbox.cmd { margin: 0 0 12px; }
     .errbox { margin-top: 8px; padding: 10px; border-radius: 10px; background: rgba(220, 38, 38, 0.1); color: #b91c1c; font-size: 0.9rem; }
     .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: var(--secondary-background-color, #eee); }
     .pill i { width: 9px; height: 9px; border-radius: 50%; background: #9aa1ad; }
@@ -333,6 +368,11 @@ export class StufaPelletCard extends LitElement {
     .grow { flex: 1; }
     .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--divider-color, #ccc); background: var(--secondary-background-color, #f4f4f4); color: inherit; border-radius: 12px; padding: 8px 14px; font-size: 0.88rem; cursor: pointer; }
     .btn ha-icon { --mdc-icon-size: 18px; }
+    .plan { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 6px 8px 6px 12px; border-radius: 12px; background: rgba(96, 165, 250, 0.16); font-size: 0.88rem; line-height: 1.3; }
+    .plan.warn { background: rgba(245, 158, 11, 0.18); }
+    .plan span { flex: 1; min-width: 0; }
+    .plan ha-icon { flex: none; --mdc-icon-size: 20px; }
+    .plan .btn { flex: none; min-height: 48px; font-weight: 600; }
     .btn.plug.on { background: rgba(22, 163, 74, 0.16); border-color: #16a34a; color: #166534; }
     .btn.icon { padding: 8px 10px; }
     /* versione compatta: stessa informazione in poco piu' di meta' altezza */
@@ -344,6 +384,7 @@ export class StufaPelletCard extends LitElement {
     .compact .title { font-size: 1.1rem; }
     .compact .pill { padding: 4px 12px; font-size: 0.84rem; }
     .compact .mode { padding: 6px 12px; margin-bottom: 6px; font-size: 0.88rem; }
+    .compact .plan { margin-bottom: 6px; padding: 4px 6px 4px 12px; font-size: 0.85rem; }
     .compact .main { gap: 10px; }
     .compact .stove { flex: 0 0 26%; max-width: 124px; min-width: 84px; align-self: center; }
     .compact .side { gap: 8px; }
@@ -361,6 +402,7 @@ export class StufaPelletCard extends LitElement {
     .compact .tlbar { height: 16px; }
     .compact .actions { margin-top: 8px; gap: 8px; }
     .compact .btn { padding: 8px 12px; font-size: 0.88rem; border-radius: 12px; }
+    .compact .plan .btn { min-height: 42px; }
     .compact .btn ha-icon { --mdc-icon-size: 18px; }
     @media (max-width: 420px) {
       .main { flex-direction: column; align-items: center; }

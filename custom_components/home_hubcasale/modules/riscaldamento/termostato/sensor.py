@@ -67,6 +67,7 @@ class ModeSensor(TermoEntity, SensorEntity):
             "programmazione_attiva": c.schedule.enabled,
             "timer_fino": c.timer_until.isoformat() if c.timer_until else None,
             "temperatura_timer": c.timer_temp,
+            "timer": c.timer_info(),
             "obiettivo": target,
             "temperatura": current,
             "atteso": c.expected,

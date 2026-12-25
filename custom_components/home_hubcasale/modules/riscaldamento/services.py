@@ -48,6 +48,8 @@ def _esito(c: TermoController) -> dict[str, Any]:
         "timer_fino_a": c.timer_until.isoformat() if c.timer_until else None,
         "temperatura": c.timer_temp,
         "modalita": c.mode,
+        # una prenotazione che c'era e che questo comando ha tolto (inizio), così lo script vocale lo può dire
+        "prenotazione_sostituita": c.timer_replaced,
     }
 
 

@@ -262,3 +262,12 @@ test("soglia della stufetta scritta a mano", () => {
   assert.deepEqual(["950", "1.100", "1100,4", " 2000 ", "20", "9999"].map(parseWatts), [950, 1100, 1100, 2000, 50, 5000]);
   assert.deepEqual(["", "  ", "abc"].map(parseWatts), [null, null, null]);
 });
+
+import { roomSensor } from "../src/cards/termostato/card-logic";
+test("col termostato a muro conta la temperatura con cui regola lui", () => {
+  const sources = { temperature_sensor: "sensor.media_vecchia" };
+  assert.equal(roomSensor({ sources }), "sensor.media_vecchia");
+  assert.equal(roomSensor({ panel: null, sources }), "sensor.media_vecchia");
+  assert.equal(roomSensor({ panel: { entities: { casa_stanze: "sensor.muro_casa" } }, sources }), "sensor.muro_casa");
+  assert.equal(roomSensor({ panel: { entities: {} }, sources }), null);
+});

@@ -266,7 +266,10 @@ if (sm) {
     schedule: { enabled: true, slots: [{ days: [0,1,2,3,4], start: "06:30", end: "08:30" }] }, mode: sm === "accesa" ? "programma" : "manuale", timer_until: null,
     next_event: { kind: "off", time: next }, last_action: null, entities: { modo: "sensor.stufa_modo", stato: "sensor.stufa_stato", accensioni_oggi: "sensor.acc", ore_in_funzione_oggi: "sensor.ore" } };
   set("sensor.stufa_stato", sm, { potenza: pot, da, interruttore: sm === "spenta" ? "spento" : "acceso", presa: "accesa", azioni_bloccate: sm === "non_disponibile" });
-  set("sensor.stufa_modo", sinfo.mode, { programmazione_attiva: true, timer_fino: null, prossima_azione: "spegnimento", prossimo_evento: next });
+  // stufa_fermo=1: programma fermo; stufa_timer=1: timer prenotato per domani alle 6
+  const sdom = new Date(Date.now() + 86400000); sdom.setHours(6, 0, 0, 0);
+  if (q.get("stufa_fermo")) { sinfo.schedule.enabled = false; sinfo.mode = "manuale"; }
+  set("sensor.stufa_modo", sinfo.mode, { programmazione_attiva: !q.get("stufa_fermo"), timer: q.get("stufa_timer") ? { start: sdom.toISOString(), end: new Date(+sdom + 7200000).toISOString(), minutes: 120, after: "programma", running: false } : null, timer_fino: null, prossima_azione: "spegnimento", prossimo_evento: next });
   set("sensor.acc", 2); set("sensor.ore", 3.4);
   set("sensor.presa_power", pot === null ? "unavailable" : pot);
   set("switch.stufa", sm === "spenta" ? "off" : "on");

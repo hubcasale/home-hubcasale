@@ -1,3 +1,5 @@
+import type { PlanInfo } from "../timer-comune/plan-logic";
+
 export interface HassEntity {
   entity_id: string;
   state: string;
@@ -101,6 +103,10 @@ export interface TermoInfo {
   schedule: ScheduleData;
   timer_until: string | null;
   timer_temp: number | null;
+  /** timer prenotato o in corso, con la partenza e il «dopo» */
+  timer?: PlanInfo | null;
+  /** il termostato sa programmare la partenza e il «dopo» (firmware del termostato a muro dal 25/12/2026) */
+  timer_plan?: boolean;
   next_event: { kind: "set" | "idle"; time: string; temp: number | null } | null;
   away_applied: boolean;
   boiler_program_paused?: boolean;
