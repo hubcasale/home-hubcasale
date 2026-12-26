@@ -341,6 +341,9 @@
       },
       "termostato_programmazione": {
         "name": "Schedule"
+      },
+      "casa_ospiti": {
+        "name": "Guests at home"
       }
     },
     "binary_sensor": {
@@ -364,6 +367,12 @@
       },
       "termostato_puffer_in_attesa": {
         "name": "Waiting for the buffer tank"
+      },
+      "casa_nessuno": {
+        "name": "Nobody home"
+      },
+      "casa_finestre": {
+        "name": "Windows to close"
       }
     },
     "button": {

@@ -1,0 +1,132 @@
+"""Casa: chi c'è, finestre aperte e avvisi. Logica pura, senza Home Assistant, provata con pytest."""
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+from datetime import datetime, timedelta
+from typing import Any, Iterable
+
+#: dopo l'avvio di Home Assistant i telefoni arrivano uno alla volta: finché non si sa, resta quello che era prima
+STARTUP_GRACE = timedelta(minutes=5)
+#: una finestra col sensore muto da tanto non conta più come aperta
+SILENT = timedelta(hours=3)
+#: sopra questa temperatura in casa non si scalda: le finestre aperte d'estate non fanno avvisi
+WARM_HOUSE = 23.0
+
+
+def _names(raw: Any, domain: str) -> tuple[str, ...]:
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    out: list[str] = []
+    for x in raw:
+        if isinstance(x, str) and x.startswith(f"{domain}.") and x not in out:
+            out.append(x)
+    return tuple(out)
+
+
+def normalize_windows(raw: Any) -> tuple[dict[str, str], ...]:
+    """Le finestre: {"entity": binary_sensor, "room": sensore di temperatura della stanza in cui mostrarla, o ""}."""
+    out: list[dict[str, str]] = []
+    for w in raw if isinstance(raw, (list, tuple)) else ():
+        if not isinstance(w, dict):
+            continue
+        entity, room = w.get("entity"), w.get("room")
+        if isinstance(entity, str) and entity.startswith("binary_sensor.") and all(o["entity"] != entity for o in out):
+            out.append({"entity": entity, "room": room if isinstance(room, str) and room.startswith("sensor.") else ""})
+    return tuple(out)
+
+
+@dataclass(frozen=True)
+class Settings:
+    people: tuple[str, ...] = ()          # person.*: chi conta per dire «in casa non c'è nessuno»
+    empty_minutes: int = 5                # la casa è vuota dopo tanti minuti che sono tutti fuori
+    windows: tuple[dict[str, str], ...] = ()
+    window_minutes: int = 10              # oltre, la finestra è «da chiudere»
+    outdoor: str = ""                     # sensore della temperatura esterna
+    alert_people: tuple[str, ...] = ()    # person.*: chi riceve gli avvisi sul telefono
+    alert_windows: bool = True
+    alert_faults: bool = True             # timer saltati, stufa non partita, ...
+    window_delta: float = 8.0             # avvisa se fuori ci sono almeno tanti gradi in meno (o se il riscaldamento va)
+
+    @staticmethod
+    def from_dict(data: Any) -> "Settings":
+        d = data if isinstance(data, dict) else {}
+        base = Settings()
+
+        def num(key: str, lo: float, hi: float) -> float:
+            try:
+                v = float(d[key])
+            except (KeyError, TypeError, ValueError):
+                return float(getattr(base, key))
+            return min(max(v, lo), hi) if v == v else float(getattr(base, key))
+
+        def flag(key: str) -> bool:
+            return d[key] if isinstance(d.get(key), bool) else getattr(base, key)
+
+        outdoor = d.get("outdoor")
+        return Settings(
+            people=_names(d.get("people"), "person"),
+            empty_minutes=int(num("empty_minutes", 0, 120)),
+            windows=normalize_windows(d.get("windows")),
+            window_minutes=int(num("window_minutes", 1, 240)),
+            outdoor=outdoor if isinstance(outdoor, str) and outdoor.startswith("sensor.") else "",
+            alert_people=_names(d.get("alert_people"), "person"),
+            alert_windows=flag("alert_windows"),
+            alert_faults=flag("alert_faults"),
+            window_delta=num("window_delta", 1, 30),
+        )
+
+    def renamed(self, old: str, new: str) -> "Settings":
+        """Le stesse preferenze dopo che un'entità ha cambiato nome in Home Assistant."""
+        def sub(x: str) -> str:
+            return new if x == old else x
+        return Settings.from_dict({**self.to_dict(), "people": [sub(p) for p in self.people], "alert_people": [sub(p) for p in self.alert_people],
+                                   "windows": [{k: sub(v) for k, v in w.items()} for w in self.windows], "outdoor": sub(self.outdoor)})
+
+    def to_dict(self) -> dict[str, Any]:
+        out = {f.name: getattr(self, f.name) for f in fields(self)}
+        return {**out, "people": list(self.people), "alert_people": list(self.alert_people), "windows": [dict(w) for w in self.windows]}
+
+
+UNKNOWN = ("unknown", "unavailable", None)
+
+
+@dataclass
+class Presence:
+    """La casa è vuota? Si riempie subito al primo rientro, si svuota dopo qualche minuto che sono tutti fuori."""
+
+    empty: bool = False
+    out_since: datetime | None = None
+
+    def update(self, now: datetime, states: Iterable[str | None], guests: bool, minutes: int, starting: bool) -> bool:
+        """`states`: lo stato di ogni persona («home», una zona, «not_home», sconosciuto). Nel dubbio c'è qualcuno, tranne
+        nei primi minuti dopo un avvio: lì chi non si sa ancora lascia tutto com'era."""
+        states = list(states)
+        unsure = any(s in UNKNOWN for s in states)
+        if guests or not states or "home" in states or (unsure and not (starting and self.empty)):
+            self.empty, self.out_since = False, None
+        elif not self.empty:
+            self.out_since = self.out_since or now
+            self.empty = now - self.out_since >= timedelta(minutes=minutes)
+        return self.empty
+
+
+def duration_text(delta: timedelta) -> str:
+    m = max(0, int(delta.total_seconds() // 60))
+    if m < 60:
+        return f"{m} min"
+    if m < 48 * 60:
+        return f"{m // 60} h" if m % 60 == 0 or m >= 600 else f"{m // 60} h {m % 60} min"
+    return f"{m // 1440} giorni"
+
+
+def should_close(open_for: timedelta, minutes: int, indoor: float | None, outdoor: float | None) -> bool:
+    """Aperta da troppo e fuori fa più freddo che in casa (se non si sa, si considera di sì)."""
+    if open_for < timedelta(minutes=minutes):
+        return False
+    return indoor is None or outdoor is None or outdoor < indoor
+
+
+def worth_alert(heating: bool, indoor: float | None, outdoor: float | None, delta: float) -> bool:
+    """Un avviso sul telefono solo se conta: riscaldamento acceso, oppure fuori ci sono almeno `delta` gradi in meno e la
+    casa non è già calda (d'estate si apre apposta per rinfrescare)."""
+    return heating or (indoor is not None and outdoor is not None and indoor < WARM_HOUSE and indoor - outdoor >= delta)

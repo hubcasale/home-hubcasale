@@ -12,6 +12,8 @@ KINDS = (KIND_STUFA, KIND_TERMOSTATO)
 
 #: nelle impostazioni del modulo: preferenze di ogni parte, per id della sotto-voce
 CONF_PARTS = "parti"
+#: ... e quelle comuni: persone, finestre, avvisi
+CONF_CASA = "casa"
 #: dove stanno i controllori delle parti avviate (per id della sotto-voce)
 DATA_KEY = f"{DOMAIN}_{KEY}"
 

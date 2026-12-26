@@ -84,6 +84,22 @@ if (q.get("stanze")) {
     connectedCallback() { this.innerHTML = '<div style="height:372px;border:1px solid var(--divider-color);border-radius:20px;background:var(--secondary-background-color);display:grid;place-items:center;color:var(--secondary-text-color);font:14px Roboto,sans-serif">Termostato (segnaposto)</div>'; }
   });
 }
+// ?casa=1: persone, finestre e avvisi di Home Hubcasale; due finestre aperte (una da chiudere) e una senza stanza
+let casa = null;
+if (q.get("casa")) {
+  const fa = (m) => new Date(Date.now() - m * 60000).toISOString();
+  const P = [["anna", "Anna", "home"], ["luca", "Luca", "Nonna"], ["sara", "Sara", "home"], ["tablet", "Tablet", "home"]];
+  for (const [k, n, st] of P) { set("person." + k, st, { friendly_name: n }); S["person." + k].last_changed = fa(135); }
+  const W = [["finestra_cucina", "Finestra Cucina", "cucina", "on", 6], ["finestra_bagno_blu", "Finestra Bagno Blu", "bagno_blu", "on", 130], ["porta_finestra_camera", "Porta Finestra Camera Matrimoniale", "camera_matrimoniale", "off", 200], ["finestra_ingresso", "Finestra Ingresso", "", "on", 4]];
+  for (const [k, n, , st, m] of W) { set("binary_sensor." + k, st, { friendly_name: n, device_class: "window" }); S["binary_sensor." + k].last_changed = fa(m); }
+  const T = (r) => (r ? "sensor.sensore_" + r + "_temperature" : "");
+  const aperte = W.filter((w) => w[3] === "on").map(([k, n, r, , m]) => ({ entity: "binary_sensor." + k, nome: n, stanza: T(r), da: fa(m), da_chiudere: m >= 10 }));
+  set("binary_sensor.casa_finestre_da_chiudere", "on", { finestre_aperte: aperte, minuti: 10 });
+  casa = { settings: { people: ["person.anna", "person.luca", "person.sara"], empty_minutes: 5, windows: W.map(([k, , r]) => ({ entity: "binary_sensor." + k, room: T(r) })), window_minutes: 10, outdoor: "sensor.esterna", alert_people: ["person.anna"], alert_windows: true, alert_faults: true, window_delta: 8 },
+    vuota: false, ospiti: false, persone: P.map(([k, n]) => ({ entity: "person." + k, nome: n, fonte: k === "tablet" ? "Tablet" : "iPhone di " + n, telefoni: k === "sara" ? [] : ["mobile_app_" + k] })),
+    finestre: W.map(([k, n, r]) => ({ entity: "binary_sensor." + k, nome: n, stanza: T(r) })), stanze: [["cucina", "Cucina"], ["bagno_blu", "Bagno Blu"], ["camera_matrimoniale", "Camera matrimoniale"]].map(([k, n]) => ({ entity: T(k), nome: n })), aperte, fuori: 6.4, in_casa: 19.8, collegati: { "Termostato riscaldamento": true, "Stufa a pellet": false } };
+  set("sensor.esterna", 6.4, { friendly_name: "Temperatura esterna", device_class: "temperature" });
+}
 // caldaia
 set("sensor.casale_stato", q.get("stato") || "WORK");
 set("sensor.casale_temperatura_acqua", 56);
@@ -319,6 +335,13 @@ const hass = {
   // storico finto per la finestra dei grafici: curve plausibili ogni 5 minuti
   async callWS(msg) {
     if (msg.type === "stufa_pellet/info") return sinfo;
+    if (msg.type && msg.type.startsWith("riscaldamento_casa/")) {
+      if (!casa) throw { message: "Comando sconosciuto" };
+      if (msg.type.endsWith("/test")) return { telefoni: ["mobile_app_anna"] };
+      if (msg.settings) casa = { ...casa, settings: { ...casa.settings, ...msg.settings } };
+      if (msg.type.endsWith("/guests")) casa = { ...casa, ospiti: msg.on };
+      return casa;
+    }
     if (msg.type && msg.type.startsWith("termostato_riscaldamento/")) return msg.type.endsWith("/info") ? tinfo : { ok: true };
     if (msg.type === "recorder/statistics_during_period") {
       const a = Date.parse(msg.start_time), z = Date.parse(msg.end_time), out = {};

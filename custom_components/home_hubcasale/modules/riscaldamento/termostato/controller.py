@@ -36,6 +36,7 @@ from .pannello import (
 from .schedule import Schedule
 
 _LOGGER = logging.getLogger(__name__)
+AWAY_LOST = timedelta(hours=3)     # quanto resta l'antigelo a casa vuota se il sensore dell'assenza sparisce
 OWN_CHANGE_SECONDS = 20     # una variazione del termostato entro tanti secondi da un nostro comando è nostra
 BOILER_RETRY = timedelta(minutes=3)      # se il cloud della caldaia sbaglia si riprova dopo tanto...
 BOILER_TRIES = 5                         # ... al massimo tante volte
@@ -75,6 +76,7 @@ class TermoController:
         self.away_applied = False
         self.away_override_until: datetime | None = None
         self._away_since: datetime | None = None
+        self._away_lost_at: datetime | None = None      # da quando, a casa vuota, il sensore dell'assenza non si legge
         self._last_sched_check: datetime | None = None
         self._last_cmd: datetime | None = None
         self.boiler_paused: str | None = None     # l'interruttore del programma della caldaia che abbiamo spento per il timer
@@ -307,6 +309,18 @@ class TermoController:
             return False
         guests = self.hass.states.get(self.guests_entity) if self.guests_entity else None
         return not (guests is not None and guests.state == "on")
+
+    def _away_lost(self, now: datetime) -> bool:
+        """A casa vuota il sensore dell'assenza non si legge (ricarica, riavvio): non è un rientro, si lascia tutto com'è.
+        Dopo qualche ora invece si torna al programma: un sensore sparito non deve tenere la casa in antigelo."""
+        st = self.hass.states.get(self.away_entity) if self.away_entity else None
+        guests = self.hass.states.get(self.guests_entity) if self.guests_entity else None
+        if not self.away_applied or not self.away_entity or (guests is not None and guests.state == "on") \
+                or (st is not None and st.state not in ("unknown", "unavailable")):
+            self._away_lost_at = None
+            return False
+        self._away_lost_at = self._away_lost_at or now
+        return now - self._away_lost_at < AWAY_LOST
 
     # ------------------------------------------------------------------ valutazione
     @callback
@@ -628,6 +642,8 @@ class TermoController:
 
     def _run_away(self, now: datetime, startup: bool) -> None:
         s = self.settings
+        if self._away_lost(now):
+            return
         away = self._away_state()
         if away:
             if self._away_since is None:
@@ -1076,6 +1092,8 @@ class TermoController:
 
     def _panel_away(self, now: datetime) -> None:
         s = self.settings
+        if self._away_lost(now):
+            return
         if self._away_state():
             if self._away_since is None:
                 self._away_since = now

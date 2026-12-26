@@ -341,6 +341,9 @@
       },
       "termostato_programmazione": {
         "name": "Programmazione"
+      },
+      "casa_ospiti": {
+        "name": "Ospiti in casa"
       }
     },
     "binary_sensor": {
@@ -364,6 +367,12 @@
       },
       "termostato_puffer_in_attesa": {
         "name": "In attesa del puffer"
+      },
+      "casa_nessuno": {
+        "name": "Nessuno in casa"
+      },
+      "casa_finestre": {
+        "name": "Finestre da chiudere"
       }
     },
     "button": {

@@ -22,6 +22,7 @@ import {
   type HumClass,
   type RoomValue,
 } from "./rooms-logic";
+import { closeText, openFor, openWindows, windowName, type OpenWindow } from "./casa-logic";
 
 // nome della scheda: impianto-rooms-card (registrata da Home Hubcasale, src/cards.ts)
 
@@ -154,6 +155,26 @@ export class ImpiantoRoomsCard extends LitElement {
     return st && st.attributes?.regola_col_sensore === true ? st : undefined;
   }
 
+  private _winId = "";
+  private _winSought = 0;
+  /** Le finestre aperte: dal sensore «Finestre da chiudere» di Home Hubcasale (cercato una volta, poi ricordato). */
+  private _windows(): OpenWindow[] {
+    const states = this.hass?.states ?? {};
+    if ((!this._winId || !states[this._winId]) && Date.now() - this._winSought > 30000) {
+      this._winSought = Date.now();
+      this._winId = Object.keys(states).find((k) => k.startsWith("binary_sensor.") && Array.isArray(states[k].attributes?.finestre_aperte)) ?? "";
+    }
+    return openWindows(this._winId ? states[this._winId] : undefined);
+  }
+
+  /** Icona sulla stanza con una finestra aperta: arancione quando va chiusa. */
+  private _windowMark(wins: OpenWindow[]) {
+    if (!wins.length) return nothing;
+    const late = wins.some((w) => w.da_chiudere);
+    const text = wins.map((w) => `${windowName(w.nome)}: finestra aperta da ${openFor(w.da, Date.now())}`).join(", ");
+    return html`<span class=${late ? "win late" : "win"} title=${text} role="img" aria-label=${text}><ha-icon icon="mdi:window-open"></ha-icon></span>`;
+  }
+
   private _open(roomId: string): void {
     if (this._dialog) return;
     const d = document.createElement("impianto-charts-dialog") as ImpiantoChartsDialog;
@@ -168,7 +189,7 @@ export class ImpiantoRoomsCard extends LitElement {
     this._dialog = d;
   }
 
-  private _column(v: RoomValue) {
+  private _column(v: RoomValue, wins: OpenWindow[]) {
     const missing = v.t === null && v.h === null;
     const color = v.t === null ? "var(--secondary-text-color)" : TEMP_COLOR[tempClass(v.t)];
     const frac = v.t === null ? 0.04 : Math.max(0.1, barFraction(v.t));
@@ -182,6 +203,7 @@ export class ImpiantoRoomsCard extends LitElement {
           <div class="bar" style="height:${(frac * 100).toFixed(1)}%;background:${missing ? "var(--divider-color)" : color}">
             ${missing ? nothing : this._trendMark(v)}
             <span>${fmtNum(v.t)}</span>
+            ${this._windowMark(wins)}
           </div>
         </div>
         <div class="hum" style="color:${hcol}">${v.h === null ? "–" : `${Math.round(v.h)} %`}</div>
@@ -196,6 +218,11 @@ export class ImpiantoRoomsCard extends LitElement {
     const sum = summarize(values);
     const target = this._target();
     const embedded = this._config.embedded === true;
+    const wins = this._windows();
+    const shown = new Set(values.map((v) => v.room.temperature));
+    // aperte da poco in stanze che qui non ci sono (o senza stanza): si dicono con un'etichetta
+    const elsewhere = wins.filter((w) => !w.da_chiudere && !shown.has(w.stanza));
+    const close = closeText(wins, Date.now());
     const targetFrac = target === null || target < BAR_MIN || target > BAR_MAX ? null : barFraction(target);
     const body = html`
       <div class="rooms">
@@ -207,13 +234,15 @@ export class ImpiantoRoomsCard extends LitElement {
             ? html`<div class="chip">Fredda: <b style="color:${TEMP_COLOR.cool}">${shortName(sum.coolest.room)} ${fmtNum(sum.coolest.t)} °C</b></div>`
             : nothing}
           ${sum.humid.map((h) => html`<div class="chip bad">Umidità: <b>${shortName(h.room)} ${Math.round(h.h as number)} %</b></div>`)}
+          ${elsewhere.map((w) => html`<div class="chip">Aperta: <b>${windowName(w.nome)}</b></div>`)}
           </div>
         </div>
+        ${close ? html`<div class="close" role="alert"><ha-icon icon="mdi:window-open"></ha-icon><span>${close}</span></div>` : nothing}
         <div class="area" style="--n:${values.length}">
           ${targetFrac === null
             ? nothing
             : html`<div class="tline" style="bottom:calc(var(--below) + (100% - var(--below)) * ${targetFrac.toFixed(4)})"><span>obiettivo ${fmtNum(target)}</span></div>`}
-          ${values.map((v) => this._column(v))}
+          ${values.map((v) => this._column(v, wins.filter((w) => w.stanza && w.stanza === v.room.temperature)))}
         </div>
       </div>
     `;
@@ -281,6 +310,48 @@ export class ImpiantoRoomsCard extends LitElement {
     .chip.bad {
       background: rgba(248, 113, 113, 0.14);
       border-color: rgba(248, 113, 113, 0.55);
+    }
+    /* finestra aperta da troppo: una riga sola sopra le colonne */
+    .close {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 10px;
+      background: rgba(251, 146, 60, 0.18);
+      border: 1px solid rgba(251, 146, 60, 0.6);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--primary-text-color);
+    }
+    .close ha-icon {
+      flex: none;
+      --mdc-icon-size: 18px;
+      color: #fb923c;
+    }
+    /* finestra aperta: bollino sopra la colonna, accanto alla freccia (dentro coprirebbe il numero delle stanze fredde) */
+    .win {
+      position: absolute;
+      bottom: calc(100% + 1px);
+      right: -9px;
+      width: 20px;
+      height: 20px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: #e2e8f0;
+      color: #1e293b;
+      box-shadow: 0 0 0 2px var(--secondary-background-color);
+      z-index: 2;
+    }
+    .win.late {
+      background: #fb923c;
+      color: #111;
+    }
+    .win ha-icon {
+      --mdc-icon-size: 14px;
+      display: flex;
     }
     .area {
       position: relative;

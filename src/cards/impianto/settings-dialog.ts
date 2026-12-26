@@ -1,8 +1,10 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
+import { live } from "lit/directives/live.js";
 import type { HomeAssistant } from "./types";
 import type { ImpiantoConfirmDialog } from "./confirm-dialog";
 import "./confirm-dialog";
+import { alertsSummary, closeText, peopleSummary, personWhere, nudge, openFor, toggled, toggledWindow, windowName, unlinked, windowsSummary, type CasaInfo, type CasaSettings } from "./casa-logic";
 import { PENDING_MS, SETTINGS_GROUPS, applyPending, buildSettingsView, clampValue, selectService, stepValue, toggleService, writeService, type HelpDef, type PendingMap, type RowView, type SectionView } from "./settings-logic";
 
 const TAG = "impianto-settings-dialog";
@@ -20,6 +22,11 @@ export class ImpiantoSettingsDialog extends LitElement {
   /** la finestra delle preferenze del termostato aperta da qui: le si passa `hass` a ogni aggiornamento */
   private _thermoDialog?: HTMLElement & { hass: HomeAssistant };
   @state() private _error = "";
+  /** persone, finestre e avvisi: li tiene Home Hubcasale (null = versione senza, o modulo spento) */
+  @state() private _casa: CasaInfo | null = null;
+  @state() private _casaTest = "";
+  @state() private _casaEdits: Partial<CasaSettings> = {};
+  private _casaTimer?: number;
   private _pending: PendingMap = {};
   /** voce di un select appena scelta e non ancora confermata dalla caldaia (arriva dopo parecchi secondi) */
   @state() private _choicePending: Record<string, { option: string; until: number }> = {};
@@ -35,11 +42,86 @@ export class ImpiantoSettingsDialog extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener("keydown", this._onKey);
+    void this._casaCall({ type: "riscaldamento_casa/info" }, true);
+  }
+
+  /** Comando alla parte «Casa» di Home Hubcasale; la risposta sono i dati aggiornati. */
+  private async _casaCall(msg: Record<string, unknown>, quiet = false): Promise<boolean> {
+    const cw = this.hass?.callWS as unknown as ((m: Record<string, unknown>) => Promise<unknown>) | undefined;
+    if (!cw) return false;
+    try {
+      this._casa = (await cw.call(this.hass, msg)) as CasaInfo;
+      this._error = "";
+      return true;
+    } catch (err) {
+      const m = err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err);
+      if (!quiet) this._error = `Impossibile salvare: ${m}`;
+      return false;
+    }
+  }
+
+  /**
+   * Una modifica: si vede subito e parte dopo una breve pausa, così i tocchi veloci diventano una richiesta sola. Finché non
+   * è confermata sta sopra ai dati ricevuti; se non riesce si torna a quello che ha il server, e l'errore si dice.
+   */
+  private _casaSet(settings: Partial<CasaSettings>): void {
+    this._casaEdits = { ...this._casaEdits, ...settings };
+    if (this._casaTimer) window.clearTimeout(this._casaTimer);
+    this._casaTimer = window.setTimeout(() => void this._casaFlush(), 500);
+  }
+
+  private async _casaFlush(): Promise<void> {
+    if (this._casaTimer) window.clearTimeout(this._casaTimer);
+    this._casaTimer = undefined;
+    const sent = this._casaEdits;
+    if (!Object.keys(sent).length) return;
+    const ok = await this._casaCall({ type: "riscaldamento_casa/update", settings: sent });
+    // via solo quello che è partito: un tocco arrivato intanto resta in attesa
+    this._casaEdits = Object.fromEntries(Object.entries(this._casaEdits).filter(([k, v]) => ok && (sent as Record<string, unknown>)[k] !== v)) as Partial<CasaSettings>;
+    if (!ok) {
+      const err = this._error;
+      await this._casaCall({ type: "riscaldamento_casa/info" }, true);
+      this._error = err;
+    }
+  }
+
+  /** I dati della casa con sopra le modifiche non ancora confermate. */
+  private _casaView(): CasaInfo | null {
+    return this._casa ? { ...this._casa, settings: { ...this._casa.settings, ...this._casaEdits } } : null;
+  }
+
+  /** Solo un amministratore può cambiare le preferenze (il tablet a muro di solito non lo è). */
+  private get _readOnly(): boolean {
+    return (this.hass as unknown as { user?: { is_admin?: boolean } }).user?.is_admin === false;
+  }
+
+  /** Termostato e stufa prendono «Nessuno in casa» come casa vuota: Home Hubcasale si ricarica, poi si rileggono i dati. */
+  private async _casaLink(): Promise<void> {
+    try {
+      const cw = this.hass.callWS as unknown as (m: Record<string, unknown>) => Promise<unknown>;
+      await cw.call(this.hass, { type: "riscaldamento_casa/link" });
+      window.setTimeout(() => void this._casaCall({ type: "riscaldamento_casa/info" }, true), 5000);
+    } catch (err) {
+      this._error = `Non collegato: ${err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err)}`;
+    }
+  }
+
+  private async _testAlert(): Promise<void> {
+    this._casaTest = "Invio…";
+    try {
+      const cw = this.hass.callWS as unknown as (m: Record<string, unknown>) => Promise<{ telefoni: string[] }>;
+      await this._casaFlush();
+      const res = await cw.call(this.hass, { type: "riscaldamento_casa/test" });
+      this._casaTest = res.telefoni.length ? `Mandata a ${res.telefoni.length === 1 ? "un telefono" : `${res.telefoni.length} telefoni`}: controllate che arrivi.` : "Nessun telefono: scegli almeno una persona con l'app di Home Assistant.";
+    } catch (err) {
+      this._casaTest = `Non riuscita: ${err instanceof Error ? err.message : (err as { message?: string })?.message ?? String(err)}`;
+    }
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this._onKey);
+    void this._casaFlush();
     this._confirm?.remove();
     for (const t of this._timers.values()) window.clearTimeout(t);
     this._timers.clear();
@@ -281,6 +363,117 @@ export class ImpiantoSettingsDialog extends LitElement {
     `;
   }
 
+  private _casaToggle(label: string, hint: unknown, on: boolean, act: () => void, free = false) {
+    return html`<div class="row tog">
+      <div class="txt"><div class="lab">${label}</div>${hint ? html`<div class="hint">${hint}</div>` : nothing}</div>
+      <button class=${on ? "sw on" : "sw"} role="switch" aria-checked=${on ? "true" : "false"} aria-label=${label} ?disabled=${!free && this._readOnly} @click=${act}><span class="knob"></span></button>
+    </div>`;
+  }
+
+  private _casaNumber(label: string, hint: string, key: "empty_minutes" | "window_minutes" | "window_delta", unit: string, min: number, max: number, step: number) {
+    const v = this._casaView()!.settings[key];
+    const typed = (n: number) => this._casaSet({ [key]: Math.min(max, Math.max(min, Math.round(n))) });
+    return html`<div class="row">
+      <div class="txt"><div class="lab">${label}</div><div class="hint">${hint}</div></div>
+      <div class="num">
+        <button class="st" aria-label="Diminuisci" ?disabled=${v <= min || this._readOnly} @click=${() => this._casaSet({ [key]: nudge(this._casaView()!.settings[key], -1, step, min, max) })}>−</button>
+        <input type="text" inputmode="decimal" .value=${live(String(v))} ?disabled=${this._readOnly} aria-label=${label} @change=${(e: Event) => { const el = e.target as HTMLInputElement; const n = Number(el.value.replace(",", ".")); if (el.value.trim() && Number.isFinite(n)) typed(n); this.requestUpdate(); }} />
+        <span class="unit">${unit}</span>
+        <button class="st" aria-label="Aumenta" ?disabled=${v >= max || this._readOnly} @click=${() => this._casaSet({ [key]: nudge(this._casaView()!.settings[key], 1, step, min, max) })}>+</button>
+      </div>
+    </div>`;
+  }
+
+  private _casaBlock(id: string, icon: string, title: string, summary: string, help: HelpDef, body: () => unknown) {
+    const open = this._open === id;
+    return html`<section class="block ${open ? "open" : ""}">
+      <div class="bh" role="button" tabindex="0" aria-expanded=${open ? "true" : "false"} @click=${() => this._toggleBlock(id)} @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this._toggleBlock(id); } }}>
+        <ha-icon icon=${icon}></ha-icon>
+        <div class="bt"><div class="bn">${title}</div><div class="bs">${summary}</div></div>
+        <span class="chev">${open ? "▾" : "▸"}</span>
+      </div>
+      ${open ? html`<div class="bb"><p class="intro">${help.what} ${this._helpBtn(title, help)}</p>${body()}</div>` : nothing}
+    </section>`;
+  }
+
+  /** «Casa»: chi conta per dire che non c'è nessuno, e le finestre. */
+  private _renderCasaBlocks() {
+    const c = this._casaView();
+    if (!c) return nothing;
+    const s = c.settings;
+    const now = Date.now();
+    const since = (id: string) => { const t = this.hass.states[id]?.last_changed; return t ? ` da ${openFor(t, now)}` : ""; };
+    const nameOf = (id: string) => String(this.hass.states[id]?.attributes?.friendly_name ?? id);
+    // ordine fisso per nome: se cambiasse a ogni scelta la tendina mostrerebbe un'altra voce
+    const outdoors = Object.keys(this.hass.states)
+      .filter((id) => id.startsWith("sensor.") && this.hass.states[id].attributes?.device_class === "temperature")
+      .concat(s.outdoor && this.hass.states[s.outdoor]?.attributes?.device_class !== "temperature" ? [s.outdoor] : [])
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    const loose = unlinked(c);
+    const admin = this._readOnly ? html`<p class="note">Per cambiare queste preferenze serve un utente amministratore di Home Assistant.</p>` : nothing;
+    const late = closeText(c.aperte, now);
+    return html`
+      ${this._casaBlock("persone", "mdi:account-group-outline", "Persone in casa", peopleSummary(c, this.hass.states), {
+        what: "Chi conta per capire se in casa non c'è nessuno. A casa vuota il termostato va in antigelo e la stufa a pellet non parte col timer (e col programma, se lo scegli nelle sue preferenze).",
+        when: "Scegli chi porta sempre con sé il telefono. La posizione la dà l'app di Home Assistant su ogni telefono, che deve avere il permesso «Sempre». Se di qualcuno non si sa dov'è, la casa conta come occupata.",
+      }, () => html`
+        ${admin}
+        ${s.people.length && loose.length
+          ? html`<p class="note warn">Non usa ancora queste persone: ${loose.join(", ")}. ${this._readOnly ? "" : html`<button class="why" @click=${() => void this._casaLink()}>Collega</button>`}</p>`
+          : nothing}
+        ${c.persone.length === 0 ? html`<p class="note">Nessuna persona in Home Assistant: si creano in Impostazioni → Persone.</p>` : nothing}
+        ${c.persone.map((p) => this._casaToggle(p.nome, p.manca ? "Non esiste più in Home Assistant: toglila." : `${personWhere(this.hass.states[p.entity]?.state)}${since(p.entity)}${p.fonte ? ` · ${p.fonte}` : " · nessun telefono collegato"}`, s.people.includes(p.entity), () => this._casaSet({ people: toggled(s.people, p.entity) })))}
+        ${this._casaToggle("Ospiti in casa", "Acceso: la casa non conta mai come vuota, anche se uscite tutti.", c.ospiti, () => void this._casaCall({ type: "riscaldamento_casa/guests", on: !c.ospiti }), true)}
+        ${this._casaNumber("Vuota dopo", "Minuti da quando è uscito l'ultimo. Al primo rientro torna subito occupata.", "empty_minutes", "min", 0, 120, 5)}
+      `)}
+      ${this._casaBlock("finestre", "mdi:window-open", "Finestre", windowsSummary(c), {
+        what: "Le finestre da tenere d'occhio e la stanza in cui mostrarle. Nella scheda «Stanze» compare un'icona sulla stanza con la finestra aperta, e una riga che dice di chiuderla quando resta aperta troppo.",
+        when: "Quando aggiungi un sensore a una finestra. Per togliere una stanza dal calcolo della temperatura mentre la finestra è aperta usa le preferenze del termostato.",
+      }, () => html`
+        ${admin}
+        ${late ? html`<p class="note warn">${late}</p>` : nothing}
+        ${c.finestre.length === 0 ? html`<p class="note">Nessun sensore di finestra o porta in Home Assistant («Mostra come» deve essere Finestra o Porta).</p>` : nothing}
+        ${this._casaNumber("Da chiudere dopo", "Minuti di apertura. La riga non compare se fuori fa più caldo che in casa.", "window_minutes", "min", 1, 240, 5)}
+        ${c.finestre.map((w) => {
+          const chosen = s.windows.find((x) => x.entity === w.entity);
+          const st = this.hass.states[w.entity]?.state;
+          const hint = w.manca ? "Il sensore non esiste più in Home Assistant: toglilo." : `${st === "on" ? "aperta" : st === "off" ? "chiusa" : "sensore non disponibile"}${since(w.entity)}`;
+          return html`${this._casaToggle(windowName(w.nome), hint, !!chosen, () => this._casaSet({ windows: toggledWindow(s.windows, w) }))}
+            ${chosen
+              ? html`<div class="row sub"><div class="txt"><div class="hint">Mostrala nella stanza</div></div>
+                  <select aria-label="Stanza di ${w.nome}" .value=${live(chosen.room)} ?disabled=${this._readOnly} @change=${(e: Event) => { const room = (e.target as HTMLSelectElement).value; this._casaSet({ windows: s.windows.map((x) => (x.entity === w.entity ? { ...x, room } : x)) }); }}>
+                    <option value="" ?selected=${!chosen.room}>Nessuna: solo nella riga</option>
+                    ${c.stanze.map((r) => html`<option value=${r.entity} ?selected=${chosen.room === r.entity}>${r.nome}</option>`)}
+                  </select></div>`
+              : nothing}`;
+        })}
+        <div class="row sub"><div class="txt"><div class="lab">Temperatura esterna</div><div class="hint">${c.fuori === null ? "Non impostata: la riga e gli avvisi non ne tengono conto." : `Adesso ${String(c.fuori).replace(".", ",")} °C.`}</div></div>
+          <select aria-label="Temperatura esterna" .value=${live(s.outdoor)} ?disabled=${this._readOnly} @change=${(e: Event) => this._casaSet({ outdoor: (e.target as HTMLSelectElement).value })}>
+            <option value="" ?selected=${!s.outdoor}>Nessuna</option>
+            ${outdoors.map((id) => html`<option value=${id} ?selected=${s.outdoor === id}>${nameOf(id)}</option>`)}
+          </select></div>
+      `)}
+    `;
+  }
+
+  /** «Avvisi»: chi riceve sul telefono gli avvisi di finestre, timer e stufa. */
+  private _renderCasaAlerts() {
+    const c = this._casaView();
+    if (!c) return nothing;
+    const s = c.settings;
+    return this._casaBlock("avvisi_casa", "mdi:cellphone-message", "Finestre, timer e stufa", alertsSummary(c), {
+      what: "Chi riceve sul telefono gli avvisi delle finestre aperte, dei timer saltati e della stufa a pellet che non parte o non si spegne.",
+      when: "Serve l'app di Home Assistant sul telefono della persona. Quelli delle finestre arrivano a chi è in casa (a tutti gli scelti se non c'è nessuno), gli altri a tutti gli scelti, anche fuori casa.",
+    }, () => html`
+      ${this._readOnly ? html`<p class="note">Per cambiare queste preferenze serve un utente amministratore di Home Assistant.</p>` : nothing}
+      ${c.persone.map((p) => this._casaToggle(p.nome, p.manca ? "Non esiste più in Home Assistant: toglila." : p.telefoni.length ? "" : "Nessun telefono con l'app: non può riceverli.", s.alert_people.includes(p.entity), () => this._casaSet({ alert_people: toggled(s.alert_people, p.entity) })))}
+      ${this._casaToggle("Finestre aperte da troppo", "Solo quando conta: col riscaldamento acceso, o se fuori fa molto più freddo che in casa.", s.alert_windows, () => this._casaSet({ alert_windows: !s.alert_windows }))}
+      ${s.alert_windows ? this._casaNumber("Differenza con l'esterno", "Avvisa se fuori ci sono almeno tanti gradi in meno che in casa.", "window_delta", "°C", 1, 30, 1) : nothing}
+      ${this._casaToggle("Timer e stufa a pellet", "Timer saltato o interrotto, stufa non partita o non spenta.", s.alert_faults, () => this._casaSet({ alert_faults: !s.alert_faults }))}
+      <div class="row"><div class="txt"><div class="lab">Prova</div><div class="hint">${this._casaTest || "Manda subito un avviso di prova alle persone scelte."}</div></div><button class="btn" ?disabled=${this._readOnly} @click=${() => void this._testAlert()}>Manda</button></div>
+    `);
+  }
+
   private _renderHelp() {
     if (!this._help) return nothing;
     const { title, help } = this._help;
@@ -306,7 +499,7 @@ export class ImpiantoSettingsDialog extends LitElement {
     const built = applyPending(buildSettingsView(this.hass.states), this._pending, Date.now());
     for (const e of built.settled) delete this._pending[e];
     const thermo = this._renderThermostatBlock();
-    const groups = SETTINGS_GROUPS.map((g) => ({ g, secs: built.sections.filter((x) => x.group === g.id), extra: g.id === "termostato" ? thermo : nothing })).filter(
+    const groups = SETTINGS_GROUPS.map((g) => ({ g, secs: built.sections.filter((x) => x.group === g.id), extra: g.id === "termostato" ? thermo : g.id === "casa" ? this._renderCasaBlocks() : g.id === "avvisi" ? this._renderCasaAlerts() : nothing })).filter(
       (x) => x.secs.length || x.extra !== nothing,
     );
     return html`
@@ -330,8 +523,8 @@ export class ImpiantoSettingsDialog extends LitElement {
                     `,
                   )}
                 `}
-            ${this._error ? html`<div class="err">${this._error}</div>` : nothing}
           </div>
+          ${this._error ? html`<div class="err bar" role="alert">${this._error}</div>` : nothing}
           ${this._renderHelp()}
         </div>
       </div>
@@ -499,6 +692,20 @@ export class ImpiantoSettingsDialog extends LitElement {
     }
     .sw.on .knob {
       transform: translateX(24px);
+    }
+    .row.sub {
+      padding-top: 2px;
+    }
+    select {
+      min-height: 44px;
+      max-width: 260px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.5));
+      background: var(--card-background-color, #fff);
+      color: inherit;
+      font: inherit;
+      font-size: 15px;
     }
     .sw:disabled,
     .st:disabled,
@@ -681,6 +888,14 @@ export class ImpiantoSettingsDialog extends LitElement {
     }
     .err {
       color: var(--error-color, #db4437);
+    }
+    /* sotto al corpo che scorre: si vede sempre */
+    .err.bar {
+      margin: 0;
+      padding: 10px 18px;
+      border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
+      background: rgba(219, 68, 55, 0.16);
+      color: var(--primary-text-color, #212121);
     }
     @media (max-width: 480px) {
       .row:not(.tog) {

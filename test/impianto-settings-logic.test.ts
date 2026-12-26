@@ -145,7 +145,7 @@ const sec = (id: string, extra: Record<string, ReturnType<typeof st>> = {}) => v
 
 test("preferenze: ordine dei blocchi e dei gruppi, superflui tolti", () => {
   assert.deepEqual(view().map((x) => x.id), ["caldaia", "installatore", "pompa", "avvisi", "docce"]);
-  assert.deepEqual(SETTINGS_GROUPS.map((g) => g.id), ["caldaia", "ripartenze", "pompa", "avvisi", "termostato", "taratura"]);
+  assert.deepEqual(SETTINGS_GROUPS.map((g) => g.id), ["caldaia", "casa", "ripartenze", "pompa", "avvisi", "termostato", "taratura"]);
   assert.equal(SETTINGS_SECTIONS.some((x) => x.id === "accumulo" || x.id === "assenza" || x.id === "cless"), false);
   const tutte = SETTINGS_SECTIONS.flatMap((x) => x.fields.map((f) => f.entity));
   for (const e of ["input_boolean.caldaia_accumulo_attivo", "input_boolean.caldaia_assenza_attiva", "number.locale_caldaia_centralina_caldaia_pompa_sanitario_blocco_massimo"]) assert.ok(!tutte.includes(e), e);

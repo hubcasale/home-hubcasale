@@ -57,6 +57,7 @@ export const E = {
 /** Gruppi in cui la finestra raccoglie i blocchi, nell'ordine in cui compaiono. */
 export const SETTINGS_GROUPS: { id: string; title: string; note?: string; warn?: boolean }[] = [
   { id: "caldaia", title: "Caldaia" },
+  { id: "casa", title: "Casa", note: "Valgono per caldaia, termostato e stufa a pellet." },
   {
     id: "ripartenze",
     title: "Quando riparte la caldaia",
@@ -331,7 +332,7 @@ export const SETTINGS_SECTIONS: SectionDef[] = [
     id: "avvisi",
     group: "avvisi",
     icon: "mdi:bell-ring-outline",
-    title: "Avvisi sul telefono",
+    title: "Avvisi della caldaia",
     help: H(
       "Gli avvisi che arrivano sul telefono per la caldaia: quando resta spenta e quando va svuotato il vano della cenere.",
       "Per cambiare dopo quanto arrivano.",
