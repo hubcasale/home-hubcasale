@@ -26,7 +26,7 @@ function mk(state, i) {
     entities:{ modo:"sensor.stufa_modo", stato:"sensor.stufa_stato", accensioni_oggi:"sensor.acc", ore_in_funzione_oggi:"sensor.ore" } };
   const hass = { states:{
     "sensor.stufa_stato":{entity_id:"sensor.stufa_stato", state, attributes:{potenza:power, da:since, interruttore: state==="spenta"?"spento":"acceso", presa: params.get("presa")==="off"?"spenta":"accesa", azioni_bloccate: state==="non_disponibile", livello: state==="accesa" ? (params.get("livello")||"P2") : null, ventilatore: state==="accesa" && !String(params.get("livello")||"").includes("/") ? Number(params.get("fan")||40) : null}},
-    "sensor.stufa_modo":{entity_id:"sensor.stufa_modo", state: info.mode, attributes:{programmazione_attiva: info.schedule.enabled, timer: info.timer, timer_fino:info.timer_until, prossima_azione:"spegnimento", prossimo_evento:info.next_event.time}},
+    "sensor.stufa_modo":{entity_id:"sensor.stufa_modo", state: info.mode, attributes:{programmazione_attiva: info.schedule.enabled, timer: info.timer, attende_rientro: params.get("rientro"), timer_fino:info.timer_until, prossima_azione:"spegnimento", prossimo_evento:info.next_event.time}},
     "sensor.acc":{entity_id:"sensor.acc", state:"2", attributes:{}}, "sensor.ore":{entity_id:"sensor.ore", state:"3.4", attributes:{}},
     "sensor.presa_power":{entity_id:"sensor.presa_power", state: power===null?"unavailable":String(power), attributes:{}},
     "switch.stufa":{entity_id:"switch.stufa", state: state==="spenta"?"off":"on", attributes:{}},

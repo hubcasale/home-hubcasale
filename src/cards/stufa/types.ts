@@ -35,6 +35,8 @@ export interface StufaSettings {
   away_entity: string;
   /** interruttore «ospiti in casa»: acceso, la casa non conta come vuota */
   guests_entity: string;
+  /** il programma settimanale non accende la stufa a casa vuota */
+  program_needs_home: boolean;
   p1_min: number;
   p1_max: number;
   p2_min: number;
@@ -57,6 +59,8 @@ export interface StufaInfo {
   timer_until: string | null;
   /** timer prenotato o in corso, con la partenza e il «dopo» */
   timer?: PlanInfo | null;
+  /** perché la fascia di adesso non è partita (blocco a casa vuota); null se non aspetta */
+  waiting_home?: "vuota" | "sensore" | "rientro" | "tardi" | null;
   next_event: { kind: "on" | "off"; time: string } | null;
   last_action: { azione: string; motivo: string; quando: string } | null;
 }

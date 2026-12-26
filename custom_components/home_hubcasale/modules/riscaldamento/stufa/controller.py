@@ -62,6 +62,8 @@ class StufaController:
         self.timer: PlannedTimer | None = None
         self._timer_seen_on = False                 # col timer in corso l'interruttore si e' visto acceso
         self._resumed = False                       # riavvio o interruttore sparito a timer in corso: non si sa se la stufa è rimasta accesa
+        self._home_since: datetime | None = None    # da quando il sensore dice di fila che in casa c'e' qualcuno (non si salva)
+        self._home_due = False                      # la fascia e' cominciata a casa vuota: si accende al rientro (preferenza)
         self._on_due: datetime | None = None        # accensione della fascia che aspetta il raffreddamento, al massimo fino a
         self._off_due: str | None = None            # spegnimento rimandato (motivo) perche' un timer parte fra poco
         self._wait_from: datetime | None = None     # partenza rimandata: la stufa sta ancora raffreddando
@@ -121,6 +123,7 @@ class StufaController:
         self._timer_seen_on = self.timer is not None and saved.get("timer_seen_on", old_until is not None) is True
         self._off_due = saved.get("off_due") if isinstance(saved.get("off_due"), str) else None
         self._on_due = _parse_dt(saved.get("on_due"))
+        self._home_due = saved.get("home_due") is True
         self._switch_off_at = _parse_dt(saved.get("switch_off_at"))
         self._switch_was = saved.get("switch_was") if isinstance(saved.get("switch_was"), bool) else None
         self._pending = saved.get("pending") if isinstance(saved.get("pending"), dict) else None
@@ -144,6 +147,7 @@ class StufaController:
         elif not by_timer and asked is not None and self._last_sched_check is not None:
             # l'accensione della fascia: la rifa' il recupero degli ultimi 10 minuti, se il programma la vuole ancora
             self._last_sched_check = min(self._last_sched_check, asked - timedelta(minutes=1))
+            self._home_due = True                # ... e se la fascia era cominciata prima (rientro, raffreddamento) questo
 
     async def async_stop(self) -> None:
         for unsub in self._unsubs:
@@ -160,6 +164,7 @@ class StufaController:
                 "timer": self.timer.to_dict() if self.timer else None,
                 "timer_seen_on": self._timer_seen_on,
                 "off_due": self._off_due,
+                "home_due": self._home_due,
                 "on_due": self._on_due.isoformat() if self._on_due else None,
                 "switch_off_at": self._switch_off_at.isoformat() if self._switch_off_at else None,
                 "switch_was": self._switch_was,
@@ -253,10 +258,12 @@ class StufaController:
                     if not self._lit and asked is not None and self.last_action["azione"] == "turn_on" and now - asked < self.MIN_RUN:
                         self._alert("La stufa non è partita", "L'interruttore è stato acceso ma la stufa non si è accesa: "
                                     "controlla il pellet e gli allarmi sulla stufa.", "non_partita")
+        self._home_since = (self._home_since or now) if self.house_empty is False else None
         self._run_pending(now)
         self._run_timer(now)
         self._run_schedule(now, startup)
         self._run_off_due(now)
+        self._run_home_due(now)
         self._run_on_due(now)
         async_dispatcher_send(self.hass, self.signal)
 
@@ -305,6 +312,10 @@ class StufaController:
                     self._off_due = "programma"      # il timer parte fra poco: spegnere e riaccendere costa un raffreddamento
                     self._save_soon()
                     return
+                if kind == "on" and self._program_blocked:
+                    self._home_due = True
+                    self._save_soon()
+                    return
                 if kind == "on" and self._cooling:
                     self._on_due = utc(now) + self.COOLING_WAIT
                     self._save_soon()
@@ -316,6 +327,7 @@ class StufaController:
     MIN_RUN = timedelta(minutes=30)      # accendere per meno non ha senso: l'accensione dura 4-11 minuti, il raffreddamento 10-11
     COOLING_WAIT = timedelta(minutes=15)
     START_SLACK = timedelta(minutes=2)
+    HOME_SURE = timedelta(minutes=5)
     KEEP_ON = timedelta(minutes=15)
     OFF_ALERT = timedelta(minutes=5)
 
@@ -348,10 +360,55 @@ class StufaController:
             # sensore «casa vuota» muto (riavvio): si aspetta che torni, ma non oltre l'ora di partenza
             if empty is False or (empty is None and utc(now) < t.start + self.START_SLACK):
                 return True
-        if self.schedule.enabled and not self._should_be_on(now):
+        if self.schedule.enabled and not self._should_be_on(now) and not (self.settings.program_needs_home and self.house_empty):
             nxt = self.schedule.next_event(now)
             return nxt is not None and nxt[0] == "on" and nxt[1] - now <= self.KEEP_ON
         return False
+
+    @property
+    def _program_blocked(self) -> bool:
+        """Preferenza «Il programma non accende a casa vuota»: blocca anche finche' non si e' sicuri che ci sia qualcuno."""
+        return self.settings.program_needs_home and not self._home_sure
+
+    @property
+    def _home_sure(self) -> bool:
+        """In casa c'e' davvero qualcuno: il sensore lo dice da qualche minuto di fila. Dopo un riavvio, o quando un telefono
+        perde la posizione, dice «occupata» anche a casa vuota: una lettura sola non basta per accendere una stufa."""
+        if not self.settings.away_entity:
+            return True
+        guests = self.hass.states.get(self.settings.guests_entity) if self.settings.guests_entity else None
+        if guests is not None and guests.state == "on":
+            return True
+        return self._home_since is not None and dt_util.now() - self._home_since >= self.HOME_SURE
+
+    @property
+    def waiting_home(self) -> str | None:
+        """Perche' la fascia di adesso non e' partita: «vuota», «sensore» (non si legge), «rientro» (si accende fra poco),
+        «tardi» (manca meno di mezz'ora alla fine: saltata). None se non aspetta."""
+        now = dt_util.now()
+        if not self._home_due or self.timer_running or not self._should_be_on(now):
+            return None
+        if self._band_left(now) < self.MIN_RUN:
+            return "tardi"
+        empty = self.house_empty
+        return "sensore" if empty is None else "vuota" if empty else "rientro"
+
+    def _band_left(self, now: datetime) -> timedelta:
+        nxt = self.schedule.next_event(now)
+        return nxt[1] - now if nxt is not None and nxt[0] == "off" else timedelta(days=7)
+
+    def _run_home_due(self, now: datetime) -> None:
+        """La fascia bloccata a casa vuota parte al primo rientro, se ne resta almeno mezz'ora."""
+        if not self._home_due:
+            return
+        if self.timer_running or self.switch_on is True or not self._should_be_on(now):
+            self._home_due = False
+        elif self._program_blocked or self._band_left(now) < self.MIN_RUN:
+            return
+        else:
+            self._home_due = False
+            self._on_due = utc(now) + self.COOLING_WAIT      # se sta ancora raffreddando aspetta
+        self._save_soon()
 
     @property
     def _cooling(self) -> bool:
@@ -366,6 +423,8 @@ class StufaController:
             self._on_due = None
         elif self.switch_on is None or (self._cooling and utc(now) < self._on_due):
             return
+        elif self._program_blocked:              # usciti mentre raffreddava
+            self._on_due, self._home_due = None, True
         else:
             self._on_due = None
             self._command("turn_on", "programma", now)
@@ -416,8 +475,8 @@ class StufaController:
         if self.plug_on is False:
             self._skip_timer(now, "la presa della stufa è spenta")
             return
-        if self.switch_on is None or empty is None:
-            return                   # interruttore o sensore «casa vuota» non leggibili: si riprova al prossimo giro
+        if self.switch_on is None or empty is None or not self._home_sure:
+            return                   # interruttore o sensore «casa vuota» non leggibili (o appena cambiati): si riprova al prossimo giro
         if self._cooling:
             self._wait_from = self._wait_from or now
             if now - self._wait_from < self.COOLING_WAIT:
@@ -561,6 +620,8 @@ class StufaController:
     @property
     def mode(self) -> str:
         now = dt_util.now()
+        if self.waiting_home is not None:
+            return "programma"               # e' il programma che aspetta, non qualcuno che ha spento a mano
         recent = False
         if self.last_action:
             at = _parse_dt(self.last_action.get("quando"))
@@ -576,6 +637,8 @@ class StufaController:
         if self.timer_until is not None:
             return ("off", self.timer_until)
         found = self.schedule.next_event(now) if self.schedule.enabled else None
+        if found is not None and found[0] == "off" and self.waiting_home is not None:
+            found = self.schedule.next_event(found[1])       # spenta che aspetta: lo spegnimento non dice niente
         if self.timer is not None and (found is None or self.timer.start <= found[1]):
             return ("on", dt_util.as_local(self.timer.start))
         return found
@@ -693,6 +756,7 @@ class StufaController:
             "mode": self.mode,
             "timer_until": self.timer_until.isoformat() if self.timer_until else None,
             "timer": self.timer_info(),
+            "waiting_home": self.waiting_home,
             "next_event": (lambda e: {"kind": e[0], "time": e[1].isoformat()} if e else None)(self.next_event),
             "last_action": self.last_action,
         }

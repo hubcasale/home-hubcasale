@@ -228,7 +228,7 @@ async def test_sensore_casa_vuota_muto_aspetta_poi_salta(b) -> None:
     await b.vai(at(11, 10))
     assert b.calls == [] and c.timer is not None
     b.hass.states.async_set(AWAY, "off")
-    await b.vai(at(11, 11))
+    await b.vai(at(11, 16))
     assert b.acceso() and c.timer_info()["end"].startswith("2030-10-21T10:00")     # la fine non si sposta (12:00 di Roma)
 
 
@@ -302,6 +302,7 @@ async def test_riavvio_in_attesa_e_partenza_persa(b) -> None:
     b.freezer.move_to(at(11, 20))                   # Home Assistant torna in tempo: parte, stessa fine
     assert await b.hass.config_entries.async_setup(b.entry.hub_id)
     await b.hass.async_block_till_done()
+    await b.vai(at(11, 26))                         # dopo un riavvio si aspettano 5 minuti di «c'è qualcuno»
     assert b.acceso() and b.c.timer_until.hour == 12
     b.c.start_timer(0)
     b.w(1)
@@ -634,13 +635,144 @@ async def test_accesa_mentre_lo_spegnimento_e_in_viaggio(b) -> None:
     assert not b.acceso()
 
 
+# ---------------------------------------------------------------- programma a casa vuota (preferenza, 26/12/2026)
+BLOCCO = {"program_needs_home": True}
+
+
+async def test_programma_a_casa_vuota_aspetta_il_rientro(b) -> None:
+    c = await b.avvia(BLOCCO)
+    c.set_schedule(Schedule.from_dict(FASCE))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(13, 30))
+    assert not b.acceso() and c.info()["waiting_home"] == "vuota" and c.mode == "programma" and c.next_event[0] == "on"
+    c = await b.blackout(at(13, 40))                # il ricordo sopravvive al riavvio
+    await b.vai(at(13, 50))
+    assert b.calls == [] and c.waiting_home == "vuota"
+    b.hass.states.async_set(AWAY, "off")
+    await b.vai(at(13, 52))
+    assert not b.acceso() and c.waiting_home == "rientro"
+    await b.vai(at(13, 56))
+    assert b.acceso() and c.waiting_home is None
+    b.hass.states.async_set(AWAY, "on")             # usciti a stufa accesa: resta accesa fino a fine fascia
+    await b.vai(at(14, 30))
+    assert b.acceso()
+    await b.vai(at(15, 1))
+    assert not b.acceso()
+
+
+async def test_rientro_a_fine_fascia_non_accende(b) -> None:
+    c = await b.avvia(BLOCCO)
+    c.set_schedule(Schedule.from_dict(FASCE))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(14, 40))
+    assert c.waiting_home == "tardi"
+    b.hass.states.async_set(AWAY, "off")
+    await b.vai(at(15, 5))
+    assert "turn_on" not in b.calls
+    await b.vai(at(13, 1, day=22), passo=300)       # il giorno dopo c'è qualcuno: parte normalmente
+    assert b.acceso()
+
+
+async def test_blocco_sensore_muto_ospiti_e_mano(b) -> None:
+    c = await b.avvia({**BLOCCO, "guests_entity": "input_boolean.ospiti"})
+    c.set_schedule(Schedule.from_dict(FASCE))
+    b.hass.states.async_set(AWAY, "unavailable")
+    await b.vai(at(13, 5))
+    assert not b.acceso() and c.waiting_home == "sensore"
+    b.hass.states.async_set("input_boolean.ospiti", "on")
+    await b.vai(at(13, 6))
+    assert b.acceso()
+
+
+async def test_senza_preferenza_o_senza_sensore_il_programma_parte(b) -> None:
+    c = await b.avvia()
+    c.set_schedule(Schedule.from_dict(FASCE))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(13, 1))
+    assert b.acceso()
+
+
+async def test_blocco_tolto_a_fascia_in_corso_accende(b) -> None:
+    from custom_components.home_hubcasale.modules.riscaldamento.stufa.logic import Settings
+    c = await b.avvia(BLOCCO)
+    c.set_schedule(Schedule.from_dict(FASCE))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(13, 10))
+    c.update_settings(Settings.from_dict({**c.settings.to_dict(), "program_needs_home": False}))
+    await b.vai(at(13, 11))
+    assert b.acceso()
+
+
+async def test_riavvio_a_casa_vuota_coi_telefoni_non_ancora_letti(b) -> None:
+    c = await b.avvia(BLOCCO)
+    c.set_schedule(Schedule.from_dict(FASCE))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(13, 30))
+    c = await b.blackout(at(13, 31), away="off")    # per due minuti il sensore dice «occupata»
+    await b.vai(at(13, 33))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(14, 20))
+    assert b.calls == [] and c.waiting_home == "vuota"
+
+
+async def test_timer_prenotato_dopo_un_riavvio_coi_telefoni_non_letti(b) -> None:
+    c = await b.avvia()
+    c.start_timer(120, "11:00")
+    b.hass.states.async_set(AWAY, "on")
+    c = await b.blackout(at(10, 59), away="off")
+    await b.vai(at(11, 2))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(11, 10))
+    assert "turn_on" not in b.calls and c.timer is None
+
+
+async def test_usciti_mentre_raffredda(b) -> None:
+    c = await b.avvia(BLOCCO)
+    c.set_schedule(Schedule.from_dict(FASCE))
+    await b.vai(at(12, 59))
+    b.w(127)
+    await b.vai(at(13, 2))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(13, 5))
+    b.w(1)
+    await b.vai(at(13, 20))
+    assert "turn_on" not in b.calls and c.waiting_home == "vuota"
+
+
+async def test_fasce_vicine_e_sensore_muto_non_spegne(b) -> None:
+    c = await b.avvia(BLOCCO)
+    due = {"enabled": True, "slots": [{"days": [0], "start": "13:00", "end": "15:00"}, {"days": [0], "start": "15:10", "end": "18:00"}]}
+    c.set_schedule(Schedule.from_dict(due))
+    await b.vai(at(15, 3))
+    assert b.acceso()
+    c = await b.blackout(at(15, 4), switch="on", power="80", away="unavailable")
+    b.hass.states.async_set(AWAY, "off")
+    await b.vai(at(15, 20))
+    assert b.acceso() and "turn_off" not in b.calls
+
+
+async def test_accensione_del_rientro_non_confermata_si_ritenta_dopo_un_riavvio(b) -> None:
+    c = await b.avvia(BLOCCO)
+    c.set_schedule(Schedule.from_dict(FASCE))
+    b.hass.states.async_set(AWAY, "on")
+    await b.vai(at(13, 20))
+    b.muto = True
+    b.hass.states.async_set(AWAY, "off")
+    await b.vai(at(13, 27))
+    assert "turn_on" in b.calls and not b.acceso()
+    b.muto = False
+    c = await b.blackout(at(13, 30))
+    await b.vai(at(13, 36))
+    assert b.acceso()
+
+
 @pytest.mark.parametrize("seme", range(12))
 async def test_sequenze_a_caso(b, seme) -> None:
     """Blackout, Shelly lento o muto, casa vuota, annulli e pulsante a caso: la stufa non resta mai accesa senza motivo."""
     import random
     from homeassistant.util import dt as dt_util
     r = random.Random(seme)
-    c = await b.avvia()
+    c = await b.avvia({"program_needs_home": seme % 2 == 1})
     c.set_schedule(Schedule.from_dict({**FASCE, "enabled": r.random() < 0.7}))
     b.lento = True
     a_mano = False

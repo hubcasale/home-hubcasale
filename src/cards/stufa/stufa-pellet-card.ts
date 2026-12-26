@@ -22,6 +22,14 @@ interface CardConfig {
   compact?: boolean;
 }
 
+/** Perché la fascia di adesso non è partita (preferenza «Il programma non accende a casa vuota»). */
+const WAITING_HOME: Record<string, string> = {
+  vuota: "Casa vuota: la fascia non è partita, la stufa si accende quando rientra qualcuno.",
+  sensore: "Non so se in casa c'è qualcuno: la fascia aspetta il sensore «Casa vuota».",
+  rientro: "In casa c'è qualcuno: fra qualche minuto la stufa si accende.",
+  tardi: "Casa vuota: questa fascia è saltata, manca meno di mezz'ora alla fine.",
+};
+
 /** Scheda della stufa a pellet: illustrazione, stato, barra della potenza con le soglie, riquadri, cronologia 24 ore e pulsanti. */
 export class StufaPelletCard extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
@@ -181,6 +189,7 @@ export class StufaPelletCard extends LitElement {
       next: nextRaw ? { kind: nextKind as "on" | "off", time: Date.parse(nextRaw) } : null,
       timerUntil: timerRaw ? Date.parse(timerRaw) : null,
       plan: liveTimer(ma, info.timer),
+      waitingHome: ("attende_rientro" in ma ? ma.attende_rientro : info.waiting_home) as string | null | undefined,
       state,
       power,
       sinceMs: sinceRaw ? Date.parse(sinceRaw) : null,
@@ -235,6 +244,9 @@ export class StufaPelletCard extends LitElement {
           ${info.sources.switch && lv.plan && !lv.plan.running
             ? html`<div class="plan"><ha-icon icon="mdi:timer-outline"></ha-icon><span>${waitingText("stufa", lv.plan, this._now, null)}</span>
                 <button class="btn" @click=${() => void this._send({ type: "stufa_pellet/timer", minutes: 0, only_booked: true })}>Annulla</button></div>`
+            : nothing}
+          ${info.sources.switch && lv.waitingHome && WAITING_HOME[lv.waitingHome]
+            ? html`<div class="plan"><ha-icon icon="mdi:home-clock"></ha-icon><span>${WAITING_HOME[lv.waitingHome]}</span></div>`
             : nothing}
           ${stopped
             ? html`<div class="plan warn"><ha-icon icon="mdi:calendar-remove"></ha-icon><span>Il programma è fermo: le fasce non partono.</span>

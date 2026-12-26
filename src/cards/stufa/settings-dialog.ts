@@ -10,10 +10,11 @@ interface Suggestion {
   suggestion: Partial<StufaSettings> | null;
 }
 
-type BoolKey = "shutdown_needs_switch_off" | "sync_switch_on" | "sync_switch_off" | "notify_events" | "notify_sensor_problem" | "show_switch_button";
+type BoolKey = "shutdown_needs_switch_off" | "sync_switch_on" | "sync_switch_off" | "notify_events" | "notify_sensor_problem" | "show_switch_button" | "program_needs_home";
 
 const TOGGLES: Record<string, { key: BoolKey; label: string; hint: string }[]> = {
   soglie: [{ key: "shutdown_needs_switch_off", label: "Spegnimento solo con l'interruttore spento", hint: "La fascia di spegnimento vale solo se l'interruttore della stufa è spento; con l'interruttore acceso la stessa potenza vuol dire 'in funzione'." }],
+  casa: [{ key: "program_needs_home", label: "Il programma non accende a casa vuota", hint: "Se una fascia comincia quando non c'è nessuno, la stufa si accende pochi minuti dopo il primo rientro, se alla fine della fascia manca almeno mezz'ora. Se uscite a stufa già accesa resta accesa." }],
   comportamento: [
     { key: "sync_switch_on", label: "Accendi l'interruttore quando la stufa parte", hint: "Se la stufa si accende da sola, l'interruttore della stufa si allinea." },
     { key: "sync_switch_off", label: "Spegni l'interruttore a stufa spenta", hint: "L'interruttore della stufa si spegne quando la stufa risulta spenta per il tempo di conferma qui sopra." },
@@ -228,9 +229,11 @@ export class StufaSettingsDialog extends LitElement {
             <div class="row col">
               <div class="lab">Ospiti in casa <span class="hint">facoltativo</span></div>
               <input class="txt" list="dl-stufa-away" .value=${this._s.guests_entity ?? ""} placeholder="input_boolean.nome" @change=${(e: Event) => this._set("guests_entity", (e.target as HTMLInputElement).value.trim())} />
-              <div class="hint">Acceso = ci sono ospiti: la casa non conta come vuota, il timer parte lo stesso.</div>
+              <div class="hint">Acceso = ci sono ospiti: la casa non conta come vuota.</div>
               ${this._s.guests_entity && !this.hass.states[this._s.guests_entity] ? html`<div class="err">Entità non trovata in Home Assistant.</div>` : nothing}
             </div>
+            ${this._toggleRows("casa")}
+            ${this._s.program_needs_home && !this._s.away_entity ? html`<div class="err">Per il blocco serve il sensore «Casa vuota» qui sopra: senza, il programma accende sempre.</div>` : nothing}
 
             <div class="sec">Notifiche</div>
             ${this._toggleRows("notifiche")}

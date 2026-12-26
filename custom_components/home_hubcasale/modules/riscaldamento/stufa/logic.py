@@ -53,6 +53,8 @@ class Settings:
     away_entity: str = ""
     # interruttore «ospiti in casa»: acceso, la casa non conta come vuota
     guests_entity: str = ""
+    # il programma settimanale non accende la stufa a casa vuota: aspetta che rientri qualcuno
+    program_needs_home: bool = False
     # potenza assorbita (W) a ogni livello P col ventilatore al minimo e al massimo: servono a stimare P1-P3 e la percentuale del
     # ventilatore dalla sola presa (misurati su Edilkamin: 57/72 W a P1, 67/104 W a P2, 106/141 W a P3; i massimi di P1 e P3 sono alzati di qualche watt
     # perche' col tempo la potenza al massimo sale: 72-75 W a P1, fino a 143-151 W a P3)
