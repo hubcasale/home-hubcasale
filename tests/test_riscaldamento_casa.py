@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 
 from custom_components.home_hubcasale.modules.riscaldamento.casa.logic import (
-    Presence, Settings, duration_text, normalize_windows, should_close, worth_alert,
+    Presence, Settings, duration_text, normalize_windows, should_close, stuck_phones, worth_alert,
 )
 
 T = datetime(2030, 1, 1, 12, tzinfo=timezone.utc)
@@ -49,3 +49,12 @@ def test_quando_va_chiusa_e_quando_si_avvisa() -> None:
     assert worth_alert(True, None, None, 8) and worth_alert(False, 20, 12, 8)
     assert not worth_alert(False, 20, 13, 8) and not worth_alert(False, 20, None, 8)
     assert [duration_text(timedelta(minutes=x)) for x in (0, 25, 60, 135, 700, 4000)] == ["0 min", "25 min", "1 h", "2 h 15 min", "11 h", "2 giorni"]
+
+
+def test_telefoni_fermi() -> None:
+    h = lambda x: timedelta(hours=x)  # noqa: E731
+    assert stuck_phones({"a": h(27), "b": h(1)}, {"a", "b"}, set(), h(30)) == {}
+    assert stuck_phones({"a": h(36), "b": h(1)}, {"a", "b"}, set(), h(30)) == {"a": "fermo"}
+    assert stuck_phones({"a": h(6), "b": h(0)}, {"a"}, {"b"}, h(1)) == {"a": "solo"}
+    assert stuck_phones({"a": h(6), "b": h(0)}, {"a"}, {"b"}, h(0.5)) == {} and stuck_phones({"a": h(5)}, {"a"}, {"b"}, h(9)) == {}
+    assert stuck_phones({"a": h(9), "c": h(1)}, {"a", "c"}, {"b"}, h(9)) == {}          # con «a» c'è anche «c», che risponde

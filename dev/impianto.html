@@ -96,8 +96,8 @@ if (q.get("casa")) {
   const aperte = W.filter((w) => w[3] === "on").map(([k, n, r, , m]) => ({ entity: "binary_sensor." + k, nome: n, stanza: T(r), da: fa(m), da_chiudere: m >= 10 }));
   set("binary_sensor.casa_finestre_da_chiudere", "on", { finestre_aperte: aperte, minuti: 10 });
   casa = { settings: { people: ["person.anna", "person.luca", "person.sara"], empty_minutes: 5, windows: W.map(([k, , r]) => ({ entity: "binary_sensor." + k, room: T(r) })), window_minutes: 10, outdoor: "sensor.esterna", alert_people: ["person.anna"], alert_windows: true, alert_faults: true, window_delta: 8 },
-    vuota: false, ospiti: false, persone: P.map(([k, n]) => ({ entity: "person." + k, nome: n, fonte: k === "tablet" ? "Tablet" : "iPhone di " + n, telefoni: k === "sara" ? [] : ["mobile_app_" + k] })),
-    finestre: W.map(([k, n, r]) => ({ entity: "binary_sensor." + k, nome: n, stanza: T(r) })), stanze: [["cucina", "Cucina"], ["bagno_blu", "Bagno Blu"], ["camera_matrimoniale", "Camera matrimoniale"]].map(([k, n]) => ({ entity: T(k), nome: n })), aperte, fuori: 6.4, in_casa: 19.8, collegati: { "Termostato riscaldamento": true, "Stufa a pellet": false } };
+    vuota: false, ospiti: false, persone: P.map(([k, n]) => ({ entity: "person." + k, nome: n, fonte: k === "tablet" ? "Tablet" : "iPhone di " + n, visto: fa(430), fermo: k === "sara" && q.get("fermo") ? "solo" : null, telefoni: k === "sara" ? [] : ["mobile_app_" + k] })),
+    finestre: W.map(([k, n, r]) => ({ entity: "binary_sensor." + k, nome: n, stanza: T(r) })).concat([["auto_porta", "Auto Porta Sinistra"], ["asciugatrice", "Asciugatrice Porta"], ["finestra_studio", "Porta Finestra Studio"]].map(([k, n]) => ({ entity: "binary_sensor." + k, nome: n, stanza: "" }))), stanze: [["cucina", "Cucina"], ["bagno_blu", "Bagno Blu"], ["camera_matrimoniale", "Camera matrimoniale"]].map(([k, n]) => ({ entity: T(k), nome: n })), aperte, fuori: 6.4, in_casa: 19.8, collegati: { "Termostato riscaldamento": true, "Stufa a pellet": false } };
   set("sensor.esterna", 6.4, { friendly_name: "Temperatura esterna", device_class: "temperature" });
 }
 // caldaia

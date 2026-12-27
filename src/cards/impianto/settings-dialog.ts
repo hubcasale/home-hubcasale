@@ -4,7 +4,7 @@ import { live } from "lit/directives/live.js";
 import type { HomeAssistant } from "./types";
 import type { ImpiantoConfirmDialog } from "./confirm-dialog";
 import "./confirm-dialog";
-import { alertsSummary, closeText, peopleSummary, personWhere, nudge, openFor, toggled, toggledWindow, windowName, unlinked, windowsSummary, type CasaInfo, type CasaSettings } from "./casa-logic";
+import { alertsSummary, closeText, peopleSummary, personWhere, stuckText, nudge, openFor, toggled, toggledWindow, windowName, unlinked, windowsSummary, type CasaInfo, type CasaSettings } from "./casa-logic";
 import { PENDING_MS, SETTINGS_GROUPS, applyPending, buildSettingsView, clampValue, selectService, stepValue, toggleService, writeService, type HelpDef, type PendingMap, type RowView, type SectionView } from "./settings-logic";
 
 const TAG = "impianto-settings-dialog";
@@ -410,6 +410,7 @@ export class ImpiantoSettingsDialog extends LitElement {
       .concat(s.outdoor && this.hass.states[s.outdoor]?.attributes?.device_class !== "temperature" ? [s.outdoor] : [])
       .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
     const loose = unlinked(c);
+    const others = c.finestre.filter((w) => !w.manca && !s.windows.some((x) => x.entity === w.entity));
     const admin = this._readOnly ? html`<p class="note">Per cambiare queste preferenze serve un utente amministratore di Home Assistant.</p>` : nothing;
     const late = closeText(c.aperte, now);
     return html`
@@ -421,6 +422,7 @@ export class ImpiantoSettingsDialog extends LitElement {
         ${s.people.length && loose.length
           ? html`<p class="note warn">Non usa ancora queste persone: ${loose.join(", ")}. ${this._readOnly ? "" : html`<button class="why" @click=${() => void this._casaLink()}>Collega</button>`}</p>`
           : nothing}
+        ${c.persone.filter((p) => s.people.includes(p.entity)).map((p) => stuckText(p, now)).filter(Boolean).map((t) => html`<p class="note warn">${t} Apri l'app di Home Assistant su quel telefono e controlla che la posizione sia su «Sempre».</p>`)}
         ${c.persone.length === 0 ? html`<p class="note">Nessuna persona in Home Assistant: si creano in Impostazioni → Persone.</p>` : nothing}
         ${c.persone.map((p) => this._casaToggle(p.nome, p.manca ? "Non esiste più in Home Assistant: toglila." : `${personWhere(this.hass.states[p.entity]?.state)}${since(p.entity)}${p.fonte ? ` · ${p.fonte}` : " · nessun telefono collegato"}`, s.people.includes(p.entity), () => this._casaSet({ people: toggled(s.people, p.entity) })))}
         ${this._casaToggle("Ospiti in casa", "Acceso: la casa non conta mai come vuota, anche se uscite tutti.", c.ospiti, () => void this._casaCall({ type: "riscaldamento_casa/guests", on: !c.ospiti }), true)}
@@ -434,7 +436,7 @@ export class ImpiantoSettingsDialog extends LitElement {
         ${late ? html`<p class="note warn">${late}</p>` : nothing}
         ${c.finestre.length === 0 ? html`<p class="note">Nessun sensore di finestra o porta in Home Assistant («Mostra come» deve essere Finestra o Porta).</p>` : nothing}
         ${this._casaNumber("Da chiudere dopo", "Minuti di apertura. La riga non compare se fuori fa più caldo che in casa.", "window_minutes", "min", 1, 240, 5)}
-        ${c.finestre.map((w) => {
+        ${c.finestre.filter((w) => s.windows.some((x) => x.entity === w.entity)).map((w) => {
           const chosen = s.windows.find((x) => x.entity === w.entity);
           const st = this.hass.states[w.entity]?.state;
           const hint = w.manca ? "Il sensore non esiste più in Home Assistant: toglilo." : `${st === "on" ? "aperta" : st === "off" ? "chiusa" : "sensore non disponibile"}${since(w.entity)}`;
@@ -447,6 +449,13 @@ export class ImpiantoSettingsDialog extends LitElement {
                   </select></div>`
               : nothing}`;
         })}
+        ${others.length
+          ? html`<div class="row sub"><div class="txt"><div class="lab">Aggiungi una finestra</div><div class="hint">Fra i sensori di finestra e porta di Home Assistant.</div></div>
+              <select aria-label="Aggiungi una finestra" .value=${live("")} ?disabled=${this._readOnly} @change=${(e: Event) => { const w = others.find((x) => x.entity === (e.target as HTMLSelectElement).value); if (w) this._casaSet({ windows: toggledWindow(s.windows, w) }); }}>
+                <option value="">Scegli…</option>
+                ${others.map((w) => html`<option value=${w.entity}>${w.nome}</option>`)}
+              </select></div>`
+          : nothing}
         <div class="row sub"><div class="txt"><div class="lab">Temperatura esterna</div><div class="hint">${c.fuori === null ? "Non impostata: la riga e gli avvisi non ne tengono conto." : `Adesso ${String(c.fuori).replace(".", ",")} °C.`}</div></div>
           <select aria-label="Temperatura esterna" .value=${live(s.outdoor)} ?disabled=${this._readOnly} @change=${(e: Event) => this._casaSet({ outdoor: (e.target as HTMLSelectElement).value })}>
             <option value="" ?selected=${!s.outdoor}>Nessuna</option>
@@ -461,14 +470,15 @@ export class ImpiantoSettingsDialog extends LitElement {
     const c = this._casaView();
     if (!c) return nothing;
     const s = c.settings;
-    return this._casaBlock("avvisi_casa", "mdi:cellphone-message", "Finestre, timer e stufa", alertsSummary(c), {
-      what: "Chi riceve sul telefono gli avvisi delle finestre aperte, dei timer saltati e della stufa a pellet che non parte o non si spegne.",
+    return this._casaBlock("avvisi_casa", "mdi:cellphone-message", "Finestre, telefoni, timer e stufa", alertsSummary(c), {
+      what: "Chi riceve sul telefono gli avvisi delle finestre aperte, dei telefoni che non mandano più la posizione, dei timer saltati e della stufa a pellet che non parte o non si spegne.",
       when: "Serve l'app di Home Assistant sul telefono della persona. Quelli delle finestre arrivano a chi è in casa (a tutti gli scelti se non c'è nessuno), gli altri a tutti gli scelti, anche fuori casa.",
     }, () => html`
       ${this._readOnly ? html`<p class="note">Per cambiare queste preferenze serve un utente amministratore di Home Assistant.</p>` : nothing}
       ${c.persone.map((p) => this._casaToggle(p.nome, p.manca ? "Non esiste più in Home Assistant: toglila." : p.telefoni.length ? "" : "Nessun telefono con l'app: non può riceverli.", s.alert_people.includes(p.entity), () => this._casaSet({ alert_people: toggled(s.alert_people, p.entity) })))}
       ${this._casaToggle("Finestre aperte da troppo", "Solo quando conta: col riscaldamento acceso, o se fuori fa molto più freddo che in casa.", s.alert_windows, () => this._casaSet({ alert_windows: !s.alert_windows }))}
       ${s.alert_windows ? this._casaNumber("Differenza con l'esterno", "Avvisa se fuori ci sono almeno tanti gradi in meno che in casa.", "window_delta", "°C", 1, 30, 1) : nothing}
+      ${this._casaToggle("Telefono fermo", "Quando un telefono non manda più la posizione: 36 ore senza segnali, o 6 se la casa conta come occupata solo per lui.", s.alert_phones !== false, () => this._casaSet({ alert_phones: s.alert_phones === false }))}
       ${this._casaToggle("Timer e stufa a pellet", "Timer saltato o interrotto, stufa non partita o non spenta.", s.alert_faults, () => this._casaSet({ alert_faults: !s.alert_faults }))}
       <div class="row"><div class="txt"><div class="lab">Prova</div><div class="hint">${this._casaTest || "Manda subito un avviso di prova alle persone scelte."}</div></div><button class="btn" ?disabled=${this._readOnly} @click=${() => void this._testAlert()}>Manda</button></div>
     `);

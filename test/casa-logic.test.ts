@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alertsSummary, closeText, nudge, openFor, openWindows, peopleSummary, personWhere, toggled, toggledWindow, unlinked, windowName, windowsSummary, type CasaInfo, type OpenWindow } from "../src/cards/impianto/casa-logic";
+import { alertsSummary, closeText, nudge, openFor, openWindows, peopleSummary, personWhere, stuckText, toggled, toggledWindow, unlinked, windowName, windowsSummary, type CasaInfo, type OpenWindow } from "../src/cards/impianto/casa-logic";
 
 const now = Date.parse("2030-01-01T12:00:00Z");
 const win = (nome: string, min: number, late: boolean): OpenWindow => ({ entity: `binary_sensor.${nome}`, nome, stanza: "", da: new Date(now - min * 60000).toISOString(), da_chiudere: late });
@@ -47,4 +47,11 @@ test("passi dei numeri e parti da collegare", () => {
   assert.deepEqual([nudge(10, 1, 5, 1, 240), nudge(15, -1, 5, 1, 240), nudge(12, 1, 5, 1, 240), nudge(12, -1, 5, 1, 240), nudge(5, -1, 5, 1, 240), nudge(1, 1, 5, 1, 240), nudge(240, 1, 5, 1, 240)], [15, 10, 15, 10, 1, 5, 240]);
   assert.deepEqual(unlinked(info({ collegati: { Termostato: false, Stufa: true } })), ["Termostato"]);
   assert.deepEqual(unlinked(info()), []);
+});
+
+test("telefono fermo", () => {
+  const p = { entity: "person.a", nome: "Anna", fonte: null, telefoni: [], visto: new Date(now - 7 * 3600000).toISOString() };
+  assert.equal(stuckText({ ...p, fermo: null }, now), null);
+  assert.equal(stuckText({ ...p, fermo: "solo" }, now), "La casa conta come occupata solo per Anna, ma il suo telefono non si aggiorna da 7 h.");
+  assert.equal(stuckText({ ...p, fermo: "fermo" }, now), "Il telefono di Anna non si aggiorna da 7 h.");
 });

@@ -10,6 +10,7 @@ export interface CasaSettings {
   alert_people: string[];
   alert_windows: boolean;
   alert_faults: boolean;
+  alert_phones?: boolean;
   window_delta: number;
 }
 
@@ -19,7 +20,7 @@ export interface CasaInfo {
   vuota: boolean | null;
   ospiti: boolean;
   /** `manca`: scelta nelle preferenze ma non esiste più in Home Assistant */
-  persone: { entity: string; nome: string; fonte: string | null; telefoni: string[]; manca?: boolean }[];
+  persone: { entity: string; nome: string; fonte: string | null; telefoni: string[]; manca?: boolean; visto?: string | null; fermo?: string | null }[];
   finestre: { entity: string; nome: string; stanza: string; manca?: boolean }[];
   /** quali parti (termostato, stufa) usano «Nessuno in casa» come casa vuota */
   collegati?: Record<string, boolean>;
@@ -79,6 +80,13 @@ export function personWhere(state: string | undefined): string {
   return state === "not_home" ? "fuori" : `fuori, ${state}`;
 }
 
+/** Il telefono che forse non manda più la posizione, detto a parole; null se va tutto bene. */
+export function stuckText(p: CasaInfo["persone"][number], now: number): string | null {
+  if (!p.fermo || !p.visto) return null;
+  const since = `non si aggiorna da ${openFor(p.visto, now)}`;
+  return p.fermo === "solo" ? `La casa conta come occupata solo per ${p.nome}, ma il suo telefono ${since}.` : `Il telefono di ${p.nome} ${since}.`;
+}
+
 /** Il riassunto del blocco «Persone in casa», senza aprirlo. */
 export function peopleSummary(info: CasaInfo, states: Record<string, StateLike | undefined>): string {
   const chosen = info.persone.filter((p) => !p.manca && info.settings.people.includes(p.entity));
@@ -99,7 +107,7 @@ export function windowsSummary(info: CasaInfo): string {
 export function alertsSummary(info: CasaInfo): string {
   const who = info.persone.filter((p) => info.settings.alert_people.includes(p.entity)).map((p) => p.nome);
   if (!who.length) return "Nessuno li riceve";
-  if (!info.settings.alert_windows && !info.settings.alert_faults) return "Tutti spenti";
+  if (!info.settings.alert_windows && !info.settings.alert_faults && !info.settings.alert_phones) return "Tutti spenti";
   return `A ${who.join(", ")}`;
 }
 

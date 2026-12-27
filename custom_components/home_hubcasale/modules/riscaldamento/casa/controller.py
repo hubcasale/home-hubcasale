@@ -15,13 +15,13 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import async_track_state_change_event, async_track_state_report_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 
 from ..const import DOMAIN
 from ..partenza import EVENT_ALERT
-from .logic import SILENT, STARTUP_GRACE, UNKNOWN, Presence, Settings, duration_text, should_close, worth_alert
+from .logic import SILENT, STARTUP_GRACE, UNKNOWN, Presence, Settings, duration_text, should_close, stuck_phones, worth_alert
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_casa_update"
@@ -48,6 +48,10 @@ class CasaController:
         self.guests = False
         self.opened: dict[str, datetime] = {}         # finestra -> da quando è aperta (si salva: un riavvio non azzera)
         self._alerted: set[str] = set()               # finestre già avvisate, finché non si chiudono
+        self.seen: dict[str, datetime] = {}           # persona -> ultimo segnale di un suo telefono (si salva: un riavvio non conta)
+        self._told: set[str] = set()                  # telefoni fermi già segnalati, finché non si rifanno vivi
+        self._trackers: dict[str, tuple[str, ...]] = {}
+        self._homes: tuple[frozenset[str], datetime] | None = None      # chi è in casa, e da quando è così
         self._sent: set[str] = set()                  # telefoni che hanno in vista l'avviso delle finestre
         self._store: Store = Store(hass, 1, f"{DOMAIN}.casa")
         self._unsubs: list[Callable[[], None]] = []
@@ -64,6 +68,11 @@ class CasaController:
             at = dt_util.parse_datetime(v) if isinstance(v, str) else None
             if at is not None:
                 self.opened[k] = at
+        for k, v in (saved.get("segnali") or {}).items():
+            at = dt_util.parse_datetime(v) if isinstance(v, str) else None
+            if at is not None:
+                self.seen[k] = at
+        self._told = {x for x in saved.get("fermi") or [] if isinstance(x, str)}
         self._alerted = {x for x in saved.get("avvisate") or [] if isinstance(x, str)}
         self._sent = {x for x in saved.get("telefoni") or [] if isinstance(x, str)}
         self._unsubs.append(async_track_time_interval(self.hass, self._on_tick, TICK))
@@ -84,6 +93,7 @@ class CasaController:
     async def _async_save(self) -> None:
         await self._store.async_save({
             "ospiti": self.guests, "vuota": self.presence.empty, "aperte": {k: v.isoformat() for k, v in self.opened.items()},
+            "segnali": {k: v.isoformat() for k, v in self.seen.items()}, "fermi": sorted(self._told),
             "avvisate": sorted(self._alerted), "telefoni": sorted(self._sent)})
 
     def _save_soon(self) -> None:
@@ -94,8 +104,37 @@ class CasaController:
             self._track()
             self._track = None
         ids = [*self.settings.people, *(w["entity"] for w in self.settings.windows)]
+        self._trackers = self._trackers_now()
+        phones = sorted({t for ts in self._trackers.values() for t in ts})
+        stops = []
         if ids:
-            self._track = async_track_state_change_event(self.hass, ids, self._on_event)
+            stops.append(async_track_state_change_event(self.hass, ids, self._on_event))
+        if phones:
+            stops.append(async_track_state_change_event(self.hass, phones, self._on_phone))
+            stops.append(async_track_state_report_event(self.hass, phones, self._on_phone))
+        self._track = lambda: [stop() for stop in stops] and None
+
+    def _trackers_now(self) -> dict[str, tuple[str, ...]]:
+        out = {}
+        for p in self.settings.people:
+            st = self.hass.states.get(p)
+            if st is not None:
+                out[p] = tuple(st.attributes.get("device_trackers") or ())
+        return out
+
+    @callback
+    def _on_phone(self, event: Event[Any]) -> None:
+        """Un telefono si è fatto vivo. Quello che ricompare dopo un riavvio è la vecchia posizione ripresa: non conta."""
+        old = event.data.get("old_state")
+        if "old_state" in event.data and (old is None or old.state in UNKNOWN):
+            return
+        new = event.data.get("new_state")
+        if new is None or new.state in UNKNOWN:
+            return
+        for p, trackers in self._trackers.items():
+            if event.data["entity_id"] in trackers:
+                self.seen[p] = dt_util.utcnow()
+                self._told.discard(p)
 
     @callback
     def _on_event(self, _event: Event[Any]) -> None:
@@ -161,11 +200,12 @@ class CasaController:
     @callback
     def evaluate(self) -> None:
         now = dt_util.utcnow()
-        before = (self.presence.empty, dict(self.opened), set(self._alerted), set(self._sent))
+        before = (self.presence.empty, dict(self.opened), set(self._alerted), set(self._sent), set(self._told))
         self.presence.update(now, [self._state(p) for p in self.present_people], self.guests, self.settings.empty_minutes, self.starting)
         self._update_windows(now)
         self._alert_windows(now)
-        if before != (self.presence.empty, self.opened, self._alerted, self._sent):
+        self._check_phones(now)
+        if before != (self.presence.empty, self.opened, self._alerted, self._sent, self._told):
             self._save_soon()
         async_dispatcher_send(self.hass, SIGNAL)
 
@@ -260,6 +300,43 @@ class CasaController:
             text += " Il riscaldamento è acceso."
         self._send(services, text, "Finestra aperta" if len(late) == 1 else "Finestre aperte", TAG_WINDOWS)
 
+    def stuck(self, now: datetime) -> dict[str, str]:
+        """Le persone il cui telefono forse non manda più la posizione, col motivo («fermo» o «solo»)."""
+        if self.starting or self._homes is None:
+            return {}
+        people = [p for p in self.present_people if self._trackers.get(p)]
+        home = {p for p in self.present_people if self._state(p) in ("home", *UNKNOWN)}
+        out = set() if self.guests else set(self.present_people) - home
+        return stuck_phones({p: now - self.seen[p] for p in people if p in self.seen}, home, out, now - self._homes[1])
+
+    def _check_phones(self, now: datetime) -> None:
+        if self._trackers_now() != self._trackers:
+            self._follow()
+        for p, trackers in self._trackers.items():
+            if p not in self.seen and trackers:
+                known = [st.last_updated for t in trackers if (st := self.hass.states.get(t)) is not None]
+                if known:
+                    self.seen[p] = max(known)
+        homes = frozenset(p for p in self.present_people if self._state(p) == "home")
+        if self._homes is None or self._homes[0] != homes:
+            self._homes = (homes, now)
+        if not self.settings.alert_phones:
+            return
+        for p, why in self.stuck(now).items():
+            if p in self._told:
+                continue
+            services = self._recipients(only_home=False)
+            if not services:
+                return
+            self._told.add(p)
+            name = self.hass.states.get(p).name  # type: ignore[union-attr]
+            since = dt_util.as_local(self.seen[p])
+            when = f"dalle {since:%H:%M}" if since.date() == dt_util.now().date() else f"dal {since:%d/%m} alle {since:%H:%M}"
+            text = (f"La casa conta come occupata solo per {name}, ma il suo telefono non si aggiorna {when}. " if why == "solo"
+                    else f"Il telefono di {name} non manda la posizione {when}. ")
+            self._send(services, text + "Se non è così, apri l'app di Home Assistant su quel telefono e controlla che la posizione sia su «Sempre».",
+                       "Telefono fermo?", f"telefono_{p.split('.')[1]}")
+
     @callback
     def _on_alert(self, event: Event[Any]) -> None:
         """Un avviso importante del modulo (timer saltato, stufa non partita...): a tutte le persone scelte, anche fuori casa."""
@@ -285,10 +362,13 @@ class CasaController:
 
     def info(self) -> dict[str, Any]:
         reg = er.async_get(self.hass)
+        now = dt_util.utcnow()
+        stuck = self.stuck(now)
         people = []
         for st in self.hass.states.async_all("person"):
             source = self.hass.states.get(str(st.attributes.get("source") or ""))
-            people.append({"entity": st.entity_id, "nome": st.name, "fonte": source.name if source else None, "telefoni": self.phones(st.entity_id)})
+            people.append({"entity": st.entity_id, "nome": st.name, "fonte": source.name if source else None, "telefoni": self.phones(st.entity_id),
+                           "visto": self.seen[st.entity_id].isoformat() if st.entity_id in self.seen else None, "fermo": stuck.get(st.entity_id)})
         known = {p["entity"] for p in people}
         people.extend({"entity": p, "nome": p, "fonte": None, "telefoni": [], "manca": True}
                       for p in dict.fromkeys((*self.settings.people, *self.settings.alert_people)) if p not in known)

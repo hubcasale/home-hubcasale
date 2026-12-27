@@ -11,6 +11,10 @@ STARTUP_GRACE = timedelta(minutes=5)
 SILENT = timedelta(hours=3)
 #: sopra questa temperatura in casa non si scalda: le finestre aperte d'estate non fanno avvisi
 WARM_HOUSE = 23.0
+#: un telefono fermo in casa tace anche per un giorno intero: solo oltre si pensa a un guasto
+PHONE_SILENT = timedelta(hours=36)
+#: ... ma se la casa conta come occupata solo per lui, con gli altri fuori da un'ora, bastano sei ore di silenzio
+PHONE_ALONE, OTHERS_OUT = timedelta(hours=6), timedelta(hours=1)
 
 
 def _names(raw: Any, domain: str) -> tuple[str, ...]:
@@ -44,6 +48,7 @@ class Settings:
     outdoor: str = ""                     # sensore della temperatura esterna
     alert_people: tuple[str, ...] = ()    # person.*: chi riceve gli avvisi sul telefono
     alert_windows: bool = True
+    alert_phones: bool = True             # un telefono non manda più la posizione
     alert_faults: bool = True             # timer saltati, stufa non partita, ...
     window_delta: float = 8.0             # avvisa se fuori ci sono almeno tanti gradi in meno (o se il riscaldamento va)
 
@@ -72,6 +77,7 @@ class Settings:
             alert_people=_names(d.get("alert_people"), "person"),
             alert_windows=flag("alert_windows"),
             alert_faults=flag("alert_faults"),
+            alert_phones=flag("alert_phones"),
             window_delta=num("window_delta", 1, 30),
         )
 
@@ -108,6 +114,15 @@ class Presence:
             self.out_since = self.out_since or now
             self.empty = now - self.out_since >= timedelta(minutes=minutes)
         return self.empty
+
+
+def stuck_phones(quiet: dict[str, timedelta], home: set[str], out: set[str], still_for: timedelta) -> dict[str, str]:
+    """I telefoni che forse sono fermi, con il motivo: «fermo» (tace da troppo) o «solo» (tiene occupata la casa solo lui).
+    `quiet`: da quanto tace ognuno; `still_for`: da quanto chi è in casa e chi è fuori non cambia."""
+    found = {p: "fermo" for p, q in quiet.items() if q >= PHONE_SILENT}
+    if home and out and still_for >= OTHERS_OUT and all(quiet.get(p, timedelta(0)) >= PHONE_ALONE for p in home):
+        found.update({p: "solo" for p in home if p not in found})
+    return found
 
 
 def duration_text(delta: timedelta) -> str:

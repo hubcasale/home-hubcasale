@@ -227,3 +227,35 @@ async def test_ricarica_a_casa_vuota_non_e_un_rientro(hass: HomeAssistant, hass_
     hass.states.async_set(part.data["away_entity"], "unavailable")
     freezer.move_to(n); c._evaluate(n)
     assert not c.away_applied
+
+
+async def test_telefono_fermo_che_tiene_occupata_la_casa(hass: HomeAssistant, freezer) -> None:
+    """Il 26/12/2026: tutti fuori, un telefono fermo a «in casa» dalla mattina."""
+    await hass.config.async_set_time_zone("Europe/Rome")
+    part, calls = await _avvia(hass)
+    c = hass.data[DATA_CASA]
+    for n in ("anna", "luca"):
+        hass.states.async_set(f"device_tracker.tel_{n}", "home", {"g": 0})
+    await hass.async_block_till_done()
+    hass.states.async_set("device_tracker.tel_luca", "home", {"g": 1})
+    hass.states.async_set("device_tracker.tel_anna", "home", {"g": 1})
+    await _vai(hass, freezer, at(15), passo=300)
+    hass.states.async_set("device_tracker.tel_anna", "not_home", {"g": 2})
+    hass.states.async_set("person.anna", "not_home", hass.states.get("person.anna").attributes)
+    await _vai(hass, freezer, at(16), passo=300)
+    await hass.config_entries.async_unload(part.hub_id)                # un riavvio ripubblica la vecchia posizione: non è un segnale
+    hass.states.async_set("device_tracker.tel_luca", "unavailable")
+    assert await hass.config_entries.async_setup(part.hub_id)
+    hass.states.async_set("device_tracker.tel_luca", "home", {"g": 1})
+    await hass.async_block_till_done()
+    await _vai(hass, freezer, at(17, 55), passo=300)
+    assert calls == []
+    await _vai(hass, freezer, at(18, 5), passo=300)
+    assert len(calls) == 2 and "solo per Luca" in calls[0][1] and "dalle 12:00" in calls[0][1] and calls[0][2] == "telefono_luca"
+    c = hass.data[DATA_CASA]
+    assert next(p for p in c.info()["persone"] if p["nome"] == "Luca")["fermo"] == "solo"
+    await _vai(hass, freezer, at(20), passo=300)
+    assert len(calls) == 2
+    hass.states.async_set("device_tracker.tel_luca", "home", {"g": 1}, force_update=False)      # stesso stato: vale lo stesso
+    await hass.async_block_till_done()
+    assert c.stuck(c.seen["person.luca"]) == {} and "person.luca" not in c._told
