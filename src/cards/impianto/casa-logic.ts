@@ -4,6 +4,8 @@
 export interface CasaSettings {
   people: string[];
   empty_minutes: number;
+  /** persona → il suo telefono visto dal router (dalla 0.18.0) */
+  wifi?: Record<string, string>;
   windows: { entity: string; room: string }[];
   window_minutes: number;
   outdoor: string;
@@ -20,7 +22,20 @@ export interface CasaInfo {
   vuota: boolean | null;
   ospiti: boolean;
   /** `manca`: scelta nelle preferenze ma non esiste più in Home Assistant */
-  persone: { entity: string; nome: string; fonte: string | null; telefoni: string[]; manca?: boolean; visto?: string | null; fermo?: string | null }[];
+  persone: {
+    entity: string;
+    nome: string;
+    fonte: string | null;
+    telefoni: string[];
+    manca?: boolean;
+    visto?: string | null;
+    fermo?: string | null;
+    /** dov'è mettendo insieme app e Wi-Fi */
+    dove?: string | null;
+    wifi?: { collegato: boolean; da: string } | null;
+  }[];
+  /** i telefoni e gli altri dispositivi visti dal router */
+  router?: { entity: string; nome: string; rete: string | null; manca?: boolean }[];
   finestre: { entity: string; nome: string; stanza: string; manca?: boolean }[];
   /** quali parti (termostato, stufa) usano «Nessuno in casa» come casa vuota */
   collegati?: Record<string, boolean>;
@@ -80,6 +95,31 @@ export function personWhere(state: string | undefined): string {
   return state === "not_home" ? "fuori" : `fuori, ${state}`;
 }
 
+/** La riga sotto il nome: dov'è, da quanto, e che cosa dicono app e Wi-Fi. */
+export function personHint(p: CasaInfo["persone"][number], state: StateLike | undefined, now: number): string {
+  if (p.manca) return "Non esiste più in Home Assistant: toglila.";
+  const app = personWhere(state?.state);
+  const place = p.wifi ? personWhere(p.dove ?? undefined) : app;
+  const agree = place === app;
+  const since = agree && state?.last_changed ? ` da ${openFor(state.last_changed, now)}` : "";
+  const wifi = p.wifi ? ` · Wi-Fi ${p.wifi.collegato ? "collegato" : "staccato"} da ${openFor(p.wifi.da, now)}` : "";
+  return `${place}${since}${wifi}${agree ? "" : ` · l'app dice: ${app}`}${p.fonte ? ` · ${p.fonte}` : " · nessun telefono collegato"}`;
+}
+
+/** Le voci della tendina «Telefono sul Wi-Fi»: senza quelli già dati alle altre persone scelte. */
+export function wifiChoices(info: CasaInfo, person: string): { entity: string; label: string }[] {
+  const taken = Object.entries(info.settings.wifi ?? {}).filter(([p]) => p !== person && info.settings.people.includes(p)).map(([, t]) => t);
+  return (info.router ?? [])
+    .filter((r) => !taken.includes(r.entity) || r.entity === info.settings.wifi?.[person])
+    .map((r) => ({ entity: r.entity, label: r.manca ? `${r.nome} (non esiste più)` : r.rete ? `${r.nome} · ${r.rete}` : r.nome }));
+}
+
+/** Sceglie il telefono sul Wi-Fi di una persona (togliendolo a chi l'aveva prima); "" lo toglie. */
+export function withWifi(wifi: Record<string, string> | undefined, person: string, tracker: string): Record<string, string> {
+  const rest = Object.fromEntries(Object.entries(wifi ?? {}).filter(([p, t]) => p !== person && t !== tracker));
+  return tracker ? { ...rest, [person]: tracker } : rest;
+}
+
 /** Il telefono che forse non manda più la posizione, detto a parole; null se va tutto bene. */
 export function stuckText(p: CasaInfo["persone"][number], now: number): string | null {
   if (!p.fermo || !p.visto) return null;
@@ -93,9 +133,10 @@ export function peopleSummary(info: CasaInfo, states: Record<string, StateLike |
   if (!chosen.length) return "Nessuna persona scelta: la casa conta sempre come occupata";
   if (info.vuota) return "Casa vuota";
   if (info.ospiti) return "Ospiti in casa";
-  const home = chosen.filter((p) => states[p.entity]?.state === "home").map((p) => p.nome);
+  const at = (p: CasaInfo["persone"][number]) => (p.wifi ? p.dove ?? undefined : states[p.entity]?.state);
+  const home = chosen.filter((p) => at(p) === "home").map((p) => p.nome);
   if (home.length) return home.length === chosen.length && chosen.length > 1 ? "In casa: tutti" : `In casa: ${home.join(", ")}`;
-  return chosen.some((p) => personWhere(states[p.entity]?.state) === "posizione sconosciuta") ? "Non si sa dov'è qualcuno: conta come occupata" : "Tutti fuori, fra poco conta come vuota";
+  return chosen.some((p) => personWhere(at(p)) === "posizione sconosciuta") ? "Non si sa dov'è qualcuno: conta come occupata" : "Tutti fuori, fra poco conta come vuota";
 }
 
 export function windowsSummary(info: CasaInfo): string {

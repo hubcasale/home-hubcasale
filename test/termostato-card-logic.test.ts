@@ -112,7 +112,7 @@ test("blocco della pompa fatto da un altro dispositivo: solo interruttori o sens
 });
 
 test("ogni preferenza ha la sua spiegazione completa", () => {
-  const ids = ["block_temperature", "antigelo", "min_target", "max_target", "default_target", "frost_keep_heat", "block_timer", "timer_max_hours", "block_away", "away_setback", "away_minutes", "block_notify", "notify_enabled", "notify_service", "notify_targets", "block_boiler", "boiler_program_pause", "boiler_program_switch", "boiler_climate", "boiler_stop_after_timer", "block_puffer", "central_wait", "pump_block_entity", "block_links", "climate", "temperature_sensor", "away_entity", "guests_entity"];
+  const ids = ["block_temperature", "antigelo", "min_target", "max_target", "default_target", "frost_keep_heat", "block_timer", "timer_max_hours", "block_away", "away_setback", "away_ask", "away_minutes", "block_notify", "notify_enabled", "notify_service", "notify_targets", "block_boiler", "boiler_program_pause", "boiler_program_switch", "boiler_climate", "boiler_stop_after_timer", "block_puffer", "central_wait", "pump_block_entity", "block_links", "climate", "temperature_sensor", "away_entity", "guests_entity"];
   for (const id of ids) {
     const h = HELP[id];
     assert.ok(h, id);

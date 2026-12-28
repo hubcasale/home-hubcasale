@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
-import { MODE_LABEL, canAdjustTarget, clampStep, fmtTemp, gaugeModel, modeLine, roomRate, roomRateText, roomSensor, statusPill, toNumber } from "./card-logic";
+import { MODE_LABEL, canAdjustTarget, clampStep, fmtTemp, gaugeModel, modeLine, questionNote, roomRate, roomRateText, roomSensor, statusPill, toNumber } from "./card-logic";
 import { parseNumeric, type Pt, type RawState } from "../impianto/charts-logic";
 import { gaugeSvg } from "./gauge";
 import "./schedule-dialog";
@@ -201,6 +201,7 @@ export class TermostatoCard extends LitElement {
       timerTemp: toNumber(ma.temperatura_timer) ?? info.timer_temp,
       plan: liveTimer(ma, info.timer),
       scheduleOn: scheduleActive(ma, info.schedule.enabled),
+      question: (mo === undefined ? info.question : ma.domanda) as string | null | undefined,
       away: ma.assenza_attiva === true || (mo === undefined && info.away_applied),
       waitPuffer: ma.puffer_in_attesa === true || (mo === undefined && info.puffer?.waiting === true),
       // la temperatura minima di adesso (dal sensore «modo», che si aggiorna da solo; altrimenti da `info`)
@@ -252,6 +253,7 @@ export class TermostatoCard extends LitElement {
     const shownTarget = pend ?? lv.target;
     const g = gaugeModel(lv.current, shownTarget, s);
     const line = modeLine(lv.mode, { target: shownTarget, expected: info.expected, timerUntil: lv.timerUntil, timerTemp: lv.timerTemp, next: lv.next, awayApplied: lv.away, antigelo: s.antigelo, floor: lv.floor }, this._now);
+    if (!lv.away) line.text += questionNote(lv.question);
     const heating = lv.action === "heating";
     // gradi all'ora: dall'ultimo passaggio fra «scalda» e «fermo» (o dagli ultimi 30 minuti)
     const sw = info.entities.sta_scaldando ? this.hass.states[info.entities.sta_scaldando] : undefined;

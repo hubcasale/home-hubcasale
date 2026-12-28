@@ -82,6 +82,7 @@ class ModeSensor(TermoEntity, SensorEntity):
             "prossima_temperatura": None if nxt is None else nxt[2],
             "prossimo_evento": None if nxt is None else nxt[1].isoformat(),
             "assenza_attiva": c.away_applied,
+            "domanda": c.question_state,
             # temperatura minima di adesso (None = minime spente o non applicabili) e se sta scaldando per lei
             "minima": None if (fl := c.floor_info()) is None else fl["temp"],
             "minima_tipo": None if fl is None else fl["kind"],

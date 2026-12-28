@@ -1,7 +1,7 @@
 """Casa: chi c'è, finestre aperte e avvisi. Logica pura, senza Home Assistant, provata con pytest."""
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 from typing import Any, Iterable
 
@@ -15,6 +15,10 @@ WARM_HOUSE = 23.0
 PHONE_SILENT = timedelta(hours=36)
 #: ... ma se la casa conta come occupata solo per lui, con gli altri fuori da un'ora, bastano sei ore di silenzio
 PHONE_ALONE, OTHERS_OUT = timedelta(hours=6), timedelta(hours=1)
+#: un iPhone fermo in casa si stacca dal Wi-Fi anche per un'ora: se l'app tace, conta come uscito solo dopo questo tempo
+WIFI_GONE = timedelta(hours=2)
+#: il router che non risponde per poco (riavvio dell'integrazione) non cambia niente
+WIFI_MUTE = timedelta(minutes=10)
 
 
 def _names(raw: Any, domain: str) -> tuple[str, ...]:
@@ -39,9 +43,20 @@ def normalize_windows(raw: Any) -> tuple[dict[str, str], ...]:
     return tuple(out)
 
 
+def normalize_wifi(raw: Any, people: tuple[str, ...] = ()) -> dict[str, str]:
+    """Il telefono di ogni persona visto dal router: {person.*: device_tracker.*}. Un telefono è di una persona sola: se è
+    dato a due vale quella fra le persone scelte."""
+    out: dict[str, str] = {}
+    for p, t in sorted((raw.items() if isinstance(raw, dict) else ()), key=lambda x: x[0] not in people):
+        if isinstance(p, str) and p.startswith("person.") and isinstance(t, str) and t.startswith("device_tracker.") and t not in out.values():
+            out[p] = t
+    return out
+
+
 @dataclass(frozen=True)
 class Settings:
     people: tuple[str, ...] = ()          # person.*: chi conta per dire «in casa non c'è nessuno»
+    wifi: dict[str, str] = field(default_factory=dict)      # person.* -> telefono visto dal router (facoltativo)
     empty_minutes: int = 5                # la casa è vuota dopo tanti minuti che sono tutti fuori
     windows: tuple[dict[str, str], ...] = ()
     window_minutes: int = 10              # oltre, la finestra è «da chiudere»
@@ -70,6 +85,7 @@ class Settings:
         outdoor = d.get("outdoor")
         return Settings(
             people=_names(d.get("people"), "person"),
+            wifi=normalize_wifi(d.get("wifi"), _names(d.get("people"), "person")),
             empty_minutes=int(num("empty_minutes", 0, 120)),
             windows=normalize_windows(d.get("windows")),
             window_minutes=int(num("window_minutes", 1, 240)),
@@ -86,11 +102,12 @@ class Settings:
         def sub(x: str) -> str:
             return new if x == old else x
         return Settings.from_dict({**self.to_dict(), "people": [sub(p) for p in self.people], "alert_people": [sub(p) for p in self.alert_people],
+                                   "wifi": {sub(p): sub(t) for p, t in self.wifi.items()},
                                    "windows": [{k: sub(v) for k, v in w.items()} for w in self.windows], "outdoor": sub(self.outdoor)})
 
     def to_dict(self) -> dict[str, Any]:
         out = {f.name: getattr(self, f.name) for f in fields(self)}
-        return {**out, "people": list(self.people), "alert_people": list(self.alert_people), "windows": [dict(w) for w in self.windows]}
+        return {**out, "people": list(self.people), "alert_people": list(self.alert_people), "windows": [dict(w) for w in self.windows], "wifi": dict(self.wifi)}
 
 
 UNKNOWN = ("unknown", "unavailable", None)
@@ -116,11 +133,70 @@ class Presence:
         return self.empty
 
 
-def stuck_phones(quiet: dict[str, timedelta], home: set[str], out: set[str], still_for: timedelta) -> dict[str, str]:
+@dataclass
+class Wifi:
+    """Un telefono visto dal router: da quando è collegato, o da quando si è staccato. Il router se ne accorge in 3-7 minuti."""
+
+    joined: datetime | None = None
+    gone: datetime | None = None          # None = collegato (o mai visto)
+    mute: datetime | None = None          # il router non risponde, da quando
+    off: bool = False                     # ... e tace da troppo: vale solo l'app
+    resumed: datetime | None = None       # collegato, ma dopo un silenzio del router: forse è solo il suo ritardo
+    lost: timedelta = timedelta(0)        # del distacco, il tempo in cui non si guardava (router muto, Home Assistant fermo)
+
+    @property
+    def known(self) -> bool:
+        return not self.off and (self.gone is not None or self.joined is not None)
+
+    @property
+    def connected(self) -> bool:
+        return self.known and self.gone is None
+
+    def late(self, now: datetime) -> bool:
+        """Staccato da abbastanza, contando solo il tempo in cui lo si è visto staccato."""
+        return self.gone is not None and now - self.gone - self.lost >= WIFI_GONE
+
+    def update(self, now: datetime, state: str | None, starting: bool) -> None:
+        if state in UNKNOWN:
+            self.mute = self.mute or now
+            self.off = self.off or (not starting and now - self.mute >= WIFI_MUTE)
+            return
+        if state == "home":
+            if self.joined is None or self.gone is not None:
+                self.joined, self.gone, self.lost, self.resumed = now, None, timedelta(0), None
+            elif self.off:
+                self.resumed = now
+        elif self.gone is None:
+            if self.resumed is not None and now - self.resumed > WIFI_MUTE:
+                self.joined = self.resumed       # era collegato davvero; se dura poco il router era solo in ritardo su un'uscita
+            self.gone, self.lost, self.resumed = now, timedelta(0), None
+        elif self.mute is not None:
+            self.lost += now - self.mute
+        self.mute, self.off = None, False
+
+
+def where(now: datetime, app: str | None, seen: datetime | None, wifi: Wifi | None) -> str | None:
+    """Dov'è una persona, da quello che dice la sua `person.*` (l'app) e dal Wi-Fi di casa.
+
+    Collegato: è in casa. Staccato: vale l'app, purché abbia parlato dopo l'ultimo cambio del Wi-Fi che la smentisce; se
+    tace, la persona resta in casa per `WIFI_GONE` (un telefono che dorme si stacca) e poi conta come uscita."""
+    if wifi is None or not wifi.known:
+        return app
+    if wifi.gone is None:
+        return "home"
+    if app == "home" or app in UNKNOWN:
+        return "not_home" if wifi.late(now) and (seen is None or seen <= wifi.gone) else app
+    # l'app dice fuori: non ci si crede se lo diceva già prima che il telefono si collegasse in casa e poi ha taciuto
+    stale = seen is not None and wifi.joined is not None and seen < wifi.joined
+    return "home" if stale and not wifi.late(now) else app
+
+
+def stuck_phones(quiet: dict[str, timedelta], home: set[str], out: set[str], still_for: timedelta, sure: set[str] | None = None) -> dict[str, str]:
     """I telefoni che forse sono fermi, con il motivo: «fermo» (tace da troppo) o «solo» (tiene occupata la casa solo lui).
-    `quiet`: da quanto tace ognuno; `still_for`: da quanto chi è in casa e chi è fuori non cambia."""
+    `quiet`: da quanto tace ognuno; `still_for`: da quanto chi è in casa e chi è fuori non cambia; `sure`: chi è in casa di
+    sicuro, perché il suo telefono è sul Wi-Fi."""
     found = {p: "fermo" for p, q in quiet.items() if q >= PHONE_SILENT}
-    if home and out and still_for >= OTHERS_OUT and all(quiet.get(p, timedelta(0)) >= PHONE_ALONE for p in home):
+    if home and out and not home & (sure or set()) and still_for >= OTHERS_OUT and all(quiet.get(p, timedelta(0)) >= PHONE_ALONE for p in home):
         found.update({p: "solo" for p in home if p not in found})
     return found
 

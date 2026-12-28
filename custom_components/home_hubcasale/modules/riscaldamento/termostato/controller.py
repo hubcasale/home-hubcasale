@@ -23,6 +23,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..avviso import async_alert
+from ..domanda import Question, ask, can_ask, close, hour_text, ready
 from ..partenza import AFTER_AS_BEFORE, resolve_start, utc
 from .const import CONF_AWAY, CONF_CLIMATE, CONF_GUESTS, CONF_TEMP, DOMAIN, ROOM_STARTUP_GRACE_SECONDS, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
 from .logic import (
@@ -36,6 +37,8 @@ from .pannello import (
 from .schedule import Schedule
 
 _LOGGER = logging.getLogger(__name__)
+#: risposte a «in casa non c'è nessuno»
+ANSWER_IDLE, ANSWER_GO_ON = "riposo", "continua"
 AWAY_LOST = timedelta(hours=3)     # quanto resta l'antigelo a casa vuota se il sensore dell'assenza sparisce
 OWN_CHANGE_SECONDS = 20     # una variazione del termostato entro tanti secondi da un nostro comando è nostra
 BOILER_RETRY = timedelta(minutes=3)      # se il cloud della caldaia sbaglia si riprova dopo tanto...
@@ -76,6 +79,8 @@ class TermoController:
         self.away_applied = False
         self.away_override_until: datetime | None = None
         self._away_since: datetime | None = None
+        self._back: float | None = None                 # in manuale: l'obiettivo da rimettere al rientro
+        self.question: Question | None = None           # la domanda fatta per questa uscita (preferenza «chiedi»), con la risposta
         self._away_lost_at: datetime | None = None      # da quando, a casa vuota, il sensore dell'assenza non si legge
         self._last_sched_check: datetime | None = None
         self._last_cmd: datetime | None = None
@@ -151,6 +156,8 @@ class TermoController:
         self._skipped_told = told if isinstance(told, str) else None
         self.away_applied = saved.get("away_applied") is True
         self.away_override_until = _parse_dt(saved.get("away_override_until"))
+        self.question = Question.from_dict(saved.get("domanda"))
+        self._back = valid_temp(saved.get("rimetti"))
         paused = saved.get("boiler_paused")
         self.boiler_paused = paused if isinstance(paused, str) and paused else None
         started = saved.get("boiler_started")
@@ -195,6 +202,8 @@ class TermoController:
                 "last_sched_check": self._last_sched_check.isoformat() if self._last_sched_check else None,
                 "away_applied": self.away_applied,
                 "away_override_until": self.away_override_until.isoformat() if self.away_override_until else None,
+                "domanda": self.question.to_dict() if self.question else None,
+                "rimetti": self._back,
                 "boiler_paused": self.boiler_paused,
                 "boiler_started": self.boiler_started,
                 "boiler_tried": self._boiler_tried,
@@ -214,6 +223,8 @@ class TermoController:
     @callback
     def update_settings(self, settings: Settings) -> None:
         self.settings = settings
+        if self.question is not None and not (settings.away_setback and settings.away_ask):
+            self._drop_question()
         if self.panel is not None:
             self._panel_push_settings()
         self._evaluate(dt_util.now())
@@ -222,6 +233,10 @@ class TermoController:
     @callback
     def _on_event(self, event: Event[EventStateChangedData]) -> None:
         now = dt_util.now()
+        if self._back is not None and event.data["entity_id"] == self.climate_entity and not self._own_change(now):
+            old, new = event.data["old_state"], event.data["new_state"]
+            if old is not None and new is not None and new.state == "off" and old.state not in ("off", "unavailable", "unknown"):
+                self._back = None                    # spento a mano: resta spento, anche al rientro o a fine timer
         if self.panel is None and event.data["entity_id"] == self.climate_entity and self.away_applied and not self._own_change(now):
             # qualcuno ha agito sul termostato a mano mentre la casa è vuota: lo si rispetta per un po'
             self._start_override(now)
@@ -315,12 +330,111 @@ class TermoController:
         Dopo qualche ora invece si torna al programma: un sensore sparito non deve tenere la casa in antigelo."""
         st = self.hass.states.get(self.away_entity) if self.away_entity else None
         guests = self.hass.states.get(self.guests_entity) if self.guests_entity else None
-        if not self.away_applied or not self.away_entity or (guests is not None and guests.state == "on") \
+        if not (self.away_applied or self.question is not None) or not self.away_entity or (guests is not None and guests.state == "on") \
                 or (st is not None and st.state not in ("unknown", "unavailable")):
             self._away_lost_at = None
             return False
         self._away_lost_at = self._away_lost_at or now
         return now - self._away_lost_at < AWAY_LOST
+
+    # ------------------------------------------------------------------ casa vuota: antigelo da solo o domanda sui telefoni
+    def _drop_question(self) -> None:
+        if self.question is not None and ready(self.hass):
+            if self.question.open:
+                close(self.hass, self.entry.entry_id)
+            self.question = None
+            self._save_soon()
+
+    @property
+    def question_state(self) -> str | None:
+        return None if self.question is None else self.question.answer or "aperta"
+
+    @property
+    def _programmed(self) -> bool:
+        return self.schedule.enabled and bool(self.schedule.slots)
+
+    @property
+    def _told_idle(self) -> bool:
+        """Qualcuno ha risposto «antigelo» e non è ancora stato messo."""
+        return self.question is not None and self.question.answer == ANSWER_IDLE and not self.away_applied
+
+    def _booked(self, now: datetime) -> str:
+        """Il timer prenotato sul pannello scalda anche a casa vuota (l'ha voluto qualcuno): lo si ricorda."""
+        t = self.timer_info()
+        return "" if t is None or t["running"] else f" Il timer prenotato per le {hour_text(datetime.fromisoformat(t['start']), now)} parte comunque."
+
+    def _heating_plan(self, now: datetime) -> str | None:
+        """Cosa farà il riscaldamento se nessuno tocca niente, detto a parole; None se resta comunque a riposo."""
+        if self.timer_until is not None:
+            # quello del pannello finisce comunque: se poi c'è altro da fermare lo si chiede dopo
+            return None if self.timer_plan else f"Il timer scalda fino alle {hour_text(self.timer_until, now)}."
+        program = self._programmed
+        nxt = self.schedule.next_event(now) if program else None
+        until = f" fino alle {hour_text(nxt[1], now)}." if nxt is not None else "."
+        mode, target, _cur, _act = self._climate()
+        manual = target is not None and not self.floor_calling and not is_idle(mode, target, self.settings)
+        if manual and (self.expected is None or abs(target - self.expected) > 0.05):
+            return f"Il termostato tiene {format_temp(target)} °C{until}"
+        if program and self.expected is not None:
+            return f"Il programma scalda a {format_temp(self.expected)} °C{until}"
+        if nxt is not None and nxt[2] is not None:
+            return f"Il programma riparte alle {hour_text(nxt[1], now)} con {format_temp(nxt[2])} °C."
+        floor = self.floor_info()
+        return f"La minima tiene la casa almeno a {format_temp(floor['temp'])} °C." if floor is not None else None
+
+    def _away_due(self, now: datetime) -> bool:
+        """Casa vuota e antigelo non ancora messo: è ora? Con «chiedi» solo se qualcuno ha risposto di sì."""
+        q = self.question
+        if q is not None and q.answer == ANSWER_IDLE:
+            return True
+        assert self._away_since is not None
+        if q is None and (now - self._away_since).total_seconds() < self.settings.away_minutes * 60:
+            return False
+        if not self.settings.away_ask:
+            return True
+        if (q is not None and not q.open) or not ready(self.hass):
+            return False
+        plan = self._heating_plan(now)
+        if plan is None:
+            if q is not None and self.timer_until is None:
+                self._drop_question()                # spento da fuori a domanda aperta: non serve più
+            return False
+        if q is not None and not q.repeat(now):
+            return False
+        q = q or Question("uscita", now)
+        if ask(self.hass, self.entry.entry_id, q, "In casa non c'è nessuno", f"{plan} Senza risposta continua così.{self._booked(now)}",
+               [(ANSWER_IDLE, "Antigelo fino al rientro"), (ANSWER_GO_ON, "Continua così")]):
+            q.asked = now
+            self.question = q
+            self._save_soon()
+        return False                                 # nessun telefono (o non ancora pronto): si riprova al prossimo giro
+
+    def _watch_away(self, now: datetime) -> None:
+        """Il termostato non risponde: niente comandi, ma uscite e rientri si vedono lo stesso, e la domanda li segue."""
+        if self._away_lost(now):
+            return
+        if self._away_state():
+            self._away_since = self._away_since or now
+        else:
+            self._away_since = None
+            self._drop_question()
+
+    @callback
+    def answer(self, token: str, choice: str, who: str | None) -> bool:
+        """La risposta da un telefono; False se la domanda non vale più. Vale la prima: le altre non cambiano niente."""
+        q = self.question
+        if q is None or q.token != token or choice not in (ANSWER_IDLE, ANSWER_GO_ON):
+            return False
+        if q.open:
+            q.answer = choice
+            self._save_soon()
+            now = dt_util.now()
+            timer = "Finito il timer il" if self.timer_plan and self.timer_until is not None else "Il"
+            text = (f"{timer} riscaldamento va all'antigelo e riprende da solo al rientro.{self._booked(now)}" if choice == ANSWER_IDLE
+                    else "Il riscaldamento continua come previsto.")
+            close(self.hass, self.entry.entry_id, "Casa vuota", text + (f" L'ha scelto {who}." if who else ""))
+            self._evaluate(now)
+        return True
 
     # ------------------------------------------------------------------ valutazione
     @callback
@@ -330,8 +444,10 @@ class TermoController:
         if self.panel is not None:
             if self.available:
                 self._panel_run(now)
-            elif self.timer_until is not None and now >= self.timer_until:
-                self._cancel_timer_quiet()      # pannello scollegato: il timer che si conosceva è finito lo stesso
+            else:
+                if self.timer_until is not None and now >= self.timer_until:
+                    self._cancel_timer_quiet()      # pannello scollegato: il timer che si conosceva è finito lo stesso
+                self._watch_away(now)
             self._run_boiler_program(now)
             self._run_pump_wait()
             async_dispatcher_send(self.hass, self.signal)
@@ -342,6 +458,8 @@ class TermoController:
             self._run_away(now, startup)
             self._run_schedule(now, startup)
             self._run_room(now)
+        else:
+            self._watch_away(now)
         self._run_boiler_program(now)
         self._run_pump_wait()
         async_dispatcher_send(self.hass, self.signal)
@@ -642,19 +760,24 @@ class TermoController:
 
     def _run_away(self, now: datetime, startup: bool) -> None:
         s = self.settings
-        if self._away_lost(now):
+        lost = self._away_lost(now)
+        if lost and not self._told_idle:
             return
-        away = self._away_state()
-        if away:
+        if lost or self._away_state():
             if self._away_since is None:
                 self._away_since = now
             if not s.away_setback:
                 return
             if not self.away_applied:
-                if (now - self._away_since).total_seconds() >= s.away_minutes * 60:
+                if self._away_due(now):
                     self.away_applied = True
                     self.away_override_until = None
+                    timed = self.timer_until is not None
                     self._cancel_timer_quiet()
+                    mode, target, _, _ = self._climate()
+                    asked = self.question is not None and self.question.answer == ANSWER_IDLE      # ha promesso «riprende al rientro»
+                    if not timed:                    # durante un timer resta quello messo da parte prima, se c'era
+                        self._back = target if asked and not self._programmed and not self.floor_calling and not is_idle(mode, target, s) else None
                     self._apply_idle("assenza", now)
                     self._announce("Casa vuota: il riscaldamento è stato portato all'antigelo.")
             elif self.away_override_until is not None and now >= self.away_override_until:
@@ -666,13 +789,19 @@ class TermoController:
                 self._save_soon()
             return
         self._away_since = None
+        self._drop_question()
         if self.away_applied:
             self.away_applied = False
             self.away_override_until = None
-            if self.schedule.enabled and self.timer_until is None:
+            if self.timer_until is None and self.schedule.enabled and (self._programmed or self._back is None):
                 expected = self.schedule.target_at(now)
                 self._apply_expected(expected, "rientro", now)
                 self._announce("Bentornato: il riscaldamento segue di nuovo il programma.")
+            elif self._back is not None and self.timer_until is None and is_idle(*self._climate()[:2], s):
+                self._apply_heat(self._back, "rientro", now)
+                self._announce("Bentornato: il riscaldamento torna alla temperatura di prima.")
+            if self.timer_until is None:
+                self._back = None                    # col timer in corso si rimette quando finisce
             self._save_soon()
 
     def _run_schedule(self, now: datetime, startup: bool) -> None:
@@ -785,6 +914,8 @@ class TermoController:
     def set_mode(self, mode: str) -> None:
         now = dt_util.now()
         self._cancel_timer_quiet()
+        if mode == MODE_OFF or not self.away_applied:
+            self._back = None                        # l'ultima scelta a mano vale più dell'obiettivo di prima
         if self.panel is not None:
             self._panel_mode(mode, now)
             return
@@ -851,13 +982,18 @@ class TermoController:
     def _end_timer(self, now: datetime, reason: str) -> None:
         """Fine o annullamento del timer: si torna al programma, se attivo e se la casa non è vuota, altrimenti all'antigelo."""
         self._cancel_timer_quiet()
-        if self.schedule.enabled and not self.away_applied:
+        if self.schedule.enabled and not self.away_applied and (self._programmed or self._back is None):
             self._apply_expected(self.schedule.target_at(now), "timer", now)
             self._last_sched_check = now
             self._announce("Timer del riscaldamento terminato: si torna al programma.")
+        elif self._back is not None and not self.away_applied:
+            self._apply_heat(self._back, "timer", now)
+            self._announce("Timer del riscaldamento terminato: si torna alla temperatura di prima.")
         else:
             self._apply_idle("timer", now)
             self._announce(f"Timer del riscaldamento terminato. Temperatura portata a {format_temp(self.settings.antigelo)} gradi.")
+        if not self.away_applied:
+            self._back = None
         self._save_soon()
 
     # ------------------------------------------------------------------ annunci
@@ -958,6 +1094,9 @@ class TermoController:
             "puffer": {"waiting": self.gate_waiting},
             "room_control": {"active": self.room_control, "calling": self.calling, "setpoint": self._device()[1]},
             "floor": self.floor_info(),
+            # la domanda «in casa non c'è nessuno»: «aperta» o la risposta; None se non c'è
+            "question": self.question_state,
+            "can_ask": can_ask(self.hass),
             "last_action": self.last_action,
             "panel": None if self.panel is None else {"entities": dict(self.panel), "state": self._panel_state("stato"),
                                                       "reason": self._panel_state("motivo"),
@@ -1092,15 +1231,16 @@ class TermoController:
 
     def _panel_away(self, now: datetime) -> None:
         s = self.settings
-        if self._away_lost(now):
+        lost = self._away_lost(now)
+        if lost and not self._told_idle:
             return
-        if self._away_state():
+        if lost or self._away_state():
             if self._away_since is None:
                 self._away_since = now
             if not s.away_setback:
                 return
             if not self.away_applied:
-                if (now - self._away_since).total_seconds() >= s.away_minutes * 60:
+                if self._away_due(now):
                     self.away_applied = True
                     self.away_override_until = None
                     if not self.timer_plan:
@@ -1116,6 +1256,7 @@ class TermoController:
                 self._save_soon()
             return
         self._away_since = None
+        self._drop_question()
         if self.away_applied:
             self.away_applied = False
             self.away_override_until = None

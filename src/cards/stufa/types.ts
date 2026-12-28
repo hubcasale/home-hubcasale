@@ -37,6 +37,8 @@ export interface StufaSettings {
   guests_entity: string;
   /** il programma settimanale non accende la stufa a casa vuota */
   program_needs_home: boolean;
+  /** a casa vuota chiede sui telefoni se accendere (dalla 0.18.0) */
+  empty_ask?: boolean;
   p1_min: number;
   p1_max: number;
   p2_min: number;
@@ -60,7 +62,11 @@ export interface StufaInfo {
   /** timer prenotato o in corso, con la partenza e il «dopo» */
   timer?: PlanInfo | null;
   /** perché la fascia di adesso non è partita (blocco a casa vuota); null se non aspetta */
-  waiting_home?: "vuota" | "sensore" | "rientro" | "tardi" | null;
+  waiting_home?: "vuota" | "sensore" | "rientro" | "tardi" | "timer" | null;
+  /** la domanda «accendo a casa vuota?»: «aperta» o la risposta */
+  question?: "aperta" | "accendi" | "aspetta" | null;
+  /** c'è almeno un telefono a cui chiedere */
+  can_ask?: boolean;
   next_event: { kind: "on" | "off"; time: string } | null;
   last_action: { azione: string; motivo: string; quando: string } | null;
 }

@@ -27,7 +27,15 @@ const WAITING_HOME: Record<string, string> = {
   vuota: "Casa vuota: la fascia non è partita, la stufa si accende quando rientra qualcuno.",
   sensore: "Non so se in casa c'è qualcuno: la fascia aspetta il sensore «Casa vuota».",
   rientro: "In casa c'è qualcuno: fra qualche minuto la stufa si accende.",
+  timer: "Casa vuota: il timer aspetta che rientri qualcuno.",
   tardi: "Casa vuota: questa fascia è saltata, manca meno di mezz'ora alla fine.",
+};
+
+/** La domanda sui telefoni a casa vuota: si mostra solo finché la stufa è spenta. */
+const QUESTION: Record<string, string> = {
+  aperta: "Casa vuota: ho chiesto sui telefoni se accendere la stufa. Senza risposta aspetta che rientri qualcuno.",
+  accendi: "Casa vuota, ma si accende lo stesso: l'avete scelto dal telefono.",
+  aspetta: "Casa vuota: la stufa aspetta che rientri qualcuno, come avete scelto.",
 };
 
 /** Scheda della stufa a pellet: illustrazione, stato, barra della potenza con le soglie, riquadri, cronologia 24 ore e pulsanti. */
@@ -189,6 +197,7 @@ export class StufaPelletCard extends LitElement {
       next: nextRaw ? { kind: nextKind as "on" | "off", time: Date.parse(nextRaw) } : null,
       timerUntil: timerRaw ? Date.parse(timerRaw) : null,
       plan: liveTimer(ma, info.timer),
+      question: ("domanda" in ma ? ma.domanda : info.question) as string | null | undefined,
       waitingHome: ("attende_rientro" in ma ? ma.attende_rientro : info.waiting_home) as string | null | undefined,
       state,
       power,
@@ -245,7 +254,9 @@ export class StufaPelletCard extends LitElement {
             ? html`<div class="plan"><ha-icon icon="mdi:timer-outline"></ha-icon><span>${waitingText("stufa", lv.plan, this._now, null)}</span>
                 <button class="btn" @click=${() => void this._send({ type: "stufa_pellet/timer", minutes: 0, only_booked: true })}>Annulla</button></div>`
             : nothing}
-          ${info.sources.switch && lv.waitingHome && WAITING_HOME[lv.waitingHome]
+          ${info.sources.switch && lv.question && QUESTION[lv.question] && lv.state === "spenta"
+            ? html`<div class="plan"><ha-icon icon="mdi:home-clock"></ha-icon><span>${QUESTION[lv.question]}</span></div>`
+            : info.sources.switch && lv.waitingHome && WAITING_HOME[lv.waitingHome]
             ? html`<div class="plan"><ha-icon icon="mdi:home-clock"></ha-icon><span>${WAITING_HOME[lv.waitingHome]}</span></div>`
             : nothing}
           ${stopped

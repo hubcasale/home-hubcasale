@@ -50,7 +50,7 @@ class EmptySensor(CasaEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         c = self.controller
-        return {"ospiti": c.guests, "persone": {p: c._state(p) for p in c.settings.people}}
+        return {"ospiti": c.guests, "persone": {p: c.where(p) for p in c.settings.people}}
 
 
 class WindowsSensor(CasaEntity, BinarySensorEntity):

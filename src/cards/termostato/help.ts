@@ -55,14 +55,20 @@ export const HELP: Record<string, HelpText> = {
   },
   block_away: {
     title: "Casa vuota",
-    what: "Quando nessuno è in casa il termostato va all'antigelo e il programma non lo scalda. Al rientro il programma riprende.",
+    what: "Quando nessuno è in casa il termostato va all'antigelo, da solo o dopo averlo chiesto sui telefoni, e il programma non lo scalda. Al rientro il programma riprende.",
     when: "Per non scaldare una casa vuota. Si può sempre scaldare a mano, anche a casa vuota.",
   },
   away_setback: {
     title: "Abbassa a casa vuota",
-    what: "Porta il termostato all'antigelo dopo il tempo indicato dall'uscita di tutti. Serve il sensore «Casa vuota» tra i collegamenti.",
+    what: "Porta il termostato all'antigelo dopo il tempo indicato dall'uscita di tutti, da solo o dopo averlo chiesto sui telefoni. Serve il sensore «Casa vuota» tra i collegamenti.",
     when: "Spegnilo per il periodo in cui tieni la casa calda anche da vuota.",
     suggested: "Acceso.",
+  },
+  away_ask: {
+    title: "Prima chiedi sui telefoni",
+    what: "Invece di andare da solo all'antigelo manda un avviso con due pulsanti, «Antigelo fino al rientro» e «Continua così», alle persone scelte in Preferenze impianto → Avvisi. Vale la prima risposta; se nessuno risponde il riscaldamento continua, e la domanda si ripete dopo 12 ore. Se non c'è niente da fermare non chiede.",
+    when: "Quando i telefoni ogni tanto sbagliano a dire chi è in casa: una lettura sbagliata non lascia la casa al freddo.",
+    suggested: "Acceso, se almeno un telefono riceve gli avvisi.",
   },
   away_minutes: {
     title: "Minuti di casa vuota",

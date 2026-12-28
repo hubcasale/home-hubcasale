@@ -56,6 +56,7 @@ class Settings:
     frost_keep_heat: bool = True          # fuori programma: acceso all'antigelo; falso = termostato spento
     away_setback: bool = True
     away_minutes: int = 30
+    away_ask: bool = False                # a casa vuota chiede sui telefoni invece di andare da solo all'antigelo
     notify_enabled: bool = True
     notify_service: str = ""              # per esempio notify.alexa_media; vuoto = nessun annuncio
     notify_targets: tuple[str, ...] = field(default_factory=tuple)

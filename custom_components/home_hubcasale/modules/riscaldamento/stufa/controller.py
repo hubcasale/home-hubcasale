@@ -15,6 +15,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..avviso import async_alert
+from ..domanda import Question, ask, can_ask, close, hour_text, ready
 from ..partenza import AFTER_IDLE, AFTER_PROGRAM, AFTERS, AFTER_AS_BEFORE, PlannedTimer, resolve_start, utc
 from .const import CONF_ENERGY, CONF_PLUG, CONF_POWER, CONF_SWITCH, DOMAIN, SIGNAL_UPDATE, STORAGE_VERSION, TICK_SECONDS
 from .schedule import Schedule, decide_mode
@@ -24,6 +25,8 @@ from .logic import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+#: risposte a «accendo la stufa a casa vuota?»
+ANSWER_YES, ANSWER_WAIT = "accendi", "aspetta"
 
 
 def sources_of(data: Any) -> tuple[Any, Any, Any, Any]:
@@ -63,6 +66,8 @@ class StufaController:
         self._timer_seen_on = False                 # col timer in corso l'interruttore si e' visto acceso
         self._resumed = False                       # riavvio o interruttore sparito a timer in corso: non si sa se la stufa è rimasta accesa
         self._home_since: datetime | None = None    # da quando il sensore dice di fila che in casa c'e' qualcuno (non si salva)
+        self.question: Question | None = None       # la domanda «accendo a casa vuota?», con la risposta (si salva)
+        self._yes_until: datetime | None = None     # a casa vuota la stufa è accesa col permesso di qualcuno, fino a quest'ora (si salva)
         self._home_due = False                      # la fascia e' cominciata a casa vuota: si accende al rientro (preferenza)
         self._on_due: datetime | None = None        # accensione della fascia che aspetta il raffreddamento, al massimo fino a
         self._off_due: str | None = None            # spegnimento rimandato (motivo) perche' un timer parte fra poco
@@ -124,6 +129,10 @@ class StufaController:
         self._off_due = saved.get("off_due") if isinstance(saved.get("off_due"), str) else None
         self._on_due = _parse_dt(saved.get("on_due"))
         self._home_due = saved.get("home_due") is True
+        self.question = Question.from_dict(saved.get("domanda"))
+        self._yes_until = _parse_dt(saved.get("permesso_fino"))
+        if self.question is not None and self._should_be_on(now) and self.question.key == self._band(now)[0]:
+            self._home_due = True       # la fascia chiesta è cominciata a Home Assistant fermo: è ancora da decidere
         self._switch_off_at = _parse_dt(saved.get("switch_off_at"))
         self._switch_was = saved.get("switch_was") if isinstance(saved.get("switch_was"), bool) else None
         self._pending = saved.get("pending") if isinstance(saved.get("pending"), dict) else None
@@ -165,6 +174,8 @@ class StufaController:
                 "timer_seen_on": self._timer_seen_on,
                 "off_due": self._off_due,
                 "home_due": self._home_due,
+                "domanda": self.question.to_dict() if self.question else None,
+                "permesso_fino": self._yes_until.isoformat() if self._yes_until else None,
                 "on_due": self._on_due.isoformat() if self._on_due else None,
                 "switch_off_at": self._switch_off_at.isoformat() if self._switch_off_at else None,
                 "switch_was": self._switch_was,
@@ -177,6 +188,8 @@ class StufaController:
 
     @callback
     def update_settings(self, settings: Settings) -> None:
+        if self.settings.empty_ask and not settings.empty_ask and not settings.program_needs_home and self.house_empty is not False:
+            self._home_due, self._on_due, self._yes_until = False, None, None      # «chiedi» tolto a casa vuota: vale dalla prossima fascia, non accende adesso
         self.settings = settings
         self._evaluate(dt_util.now())
 
@@ -259,9 +272,11 @@ class StufaController:
                         self._alert("La stufa non è partita", "L'interruttore è stato acceso ma la stufa non si è accesa: "
                                     "controlla il pellet e gli allarmi sulla stufa.", "non_partita")
         self._home_since = (self._home_since or now) if self.house_empty is False else None
+        self._run_question(now)
         self._run_pending(now)
         self._run_timer(now)
         self._run_schedule(now, startup)
+        self._run_yes(now)
         self._run_off_due(now)
         self._run_home_due(now)
         self._run_on_due(now)
@@ -329,6 +344,7 @@ class StufaController:
     START_SLACK = timedelta(minutes=2)
     HOME_SURE = timedelta(minutes=5)
     KEEP_ON = timedelta(minutes=15)
+    ASK_BEFORE = timedelta(minutes=30)   # a casa vuota si chiede tanto prima dell'accensione
     OFF_ALERT = timedelta(minutes=5)
 
     @property
@@ -358,17 +374,156 @@ class StufaController:
         if t is not None and not t.started and t.start - utc(now) <= self.KEEP_ON:
             empty = self.house_empty
             # sensore «casa vuota» muto (riavvio): si aspetta che torni, ma non oltre l'ora di partenza
-            if empty is False or (empty is None and utc(now) < t.start + self.START_SLACK):
+            if empty is False or self._granted(self._timer_key(t)) or (empty is None and utc(now) < t.start + self.START_SLACK):
                 return True
-        if self.schedule.enabled and not self._should_be_on(now) and not (self.settings.program_needs_home and self.house_empty):
+        if self.schedule.enabled and not self._should_be_on(now):
             nxt = self.schedule.next_event(now)
-            return nxt is not None and nxt[0] == "on" and nxt[1] - now <= self.KEEP_ON
+            if nxt is None or nxt[0] != "on" or nxt[1] - now > self.KEEP_ON:
+                return False
+            return not (self._needs_home and self.house_empty) or self._granted(self._band(nxt[1])[0])
         return False
 
     @property
     def _program_blocked(self) -> bool:
-        """Preferenza «Il programma non accende a casa vuota»: blocca anche finche' non si e' sicuri che ci sia qualcuno."""
-        return self.settings.program_needs_home and not self._home_sure
+        """Preferenza «Il programma non accende a casa vuota»: blocca anche finche' non si e' sicuri che ci sia qualcuno.
+        Con «chiedi» lo stesso, a meno che qualcuno abbia risposto di accendere questa fascia."""
+        if not self._needs_home or self._home_sure:
+            return False
+        now = dt_util.now()
+        return not (self._should_be_on(now) and self._granted(self._band(now)[0]))
+
+    @property
+    def _needs_home(self) -> bool:
+        return self.settings.program_needs_home or self.settings.empty_ask
+
+    # ---- «accendo la stufa a casa vuota?» (preferenza empty_ask)
+    @staticmethod
+    def _timer_key(t: PlannedTimer) -> str:
+        return f"timer {t.start.isoformat()} {t.minutes}"
+
+    def _band(self, when: datetime) -> tuple[str, datetime | None]:
+        """La fascia accesa all'istante `when`: come si chiama nelle domande, e quando finisce (None = mai)."""
+        nxt = self.schedule.next_event(when)
+        end = utc(nxt[1]) if nxt is not None and nxt[0] == "off" else None
+        return f"fascia {end.isoformat() if end else 'continua'}", end
+
+    def _granted(self, key: str) -> bool:
+        """Qualcuno ha risposto di accendere lo stesso (vale solo per quel timer o quella fascia)."""
+        return self.settings.empty_ask and self.question is not None and self.question.key == key and self.question.answer == ANSWER_YES
+
+    def _to_light(self, now: datetime) -> tuple[str, datetime, datetime | None, bool] | None:
+        """L'accensione di adesso o della prossima mezz'ora: (chiave, inizio, fine, è un timer); None se non c'è."""
+        t = self.timer
+        if t is not None and not t.started and t.start - utc(now) <= self.ASK_BEFORE:
+            return self._timer_key(t), t.start, t.end, True
+        if self.timer_running or not self.schedule.enabled:
+            return None
+        if self._should_be_on(now):
+            key, end = self._band(now)
+            waits = self._home_due and (end is None or end - utc(now) >= self.MIN_RUN)
+            return (key, utc(now), end, False) if waits else None
+        nxt = self.schedule.next_event(now)
+        if nxt is None or nxt[0] != "on" or nxt[1] - now > self.ASK_BEFORE:
+            return None
+        key, end = self._band(nxt[1])
+        return key, utc(nxt[1]), end, False
+
+    @property
+    def question_state(self) -> str | None:
+        """Per la scheda: solo finché c'è davvero qualcosa da decidere a casa vuota."""
+        if self.question is None or self.house_empty is not True or self.waiting_home == "tardi":
+            return None
+        return self.question.answer or "aperta"
+
+    @property
+    def waiting(self) -> str | None:
+        """Come waiting_home, più «timer»: la partenza prenotata è passata e aspetta la risposta o il rientro."""
+        t = self.timer
+        late = t is not None and not t.started and self.switch_on is not True and utc(dt_util.now()) > t.start + self.START_SLACK
+        return self.waiting_home or ("timer" if late and self.settings.empty_ask and self.house_empty is not False else None)
+
+    def _question_stale(self, q: Question, now: datetime) -> bool:
+        """La domanda (o il sì) non serve più: la stufa è accesa, è passata, il timer o la fascia non ci sono più, o è
+        rientrato qualcuno."""
+        if not self.settings.empty_ask or self.switch_on is True or (q.until is not None and utc(now) >= utc(q.until)):
+            return True
+        if q.answer != ANSWER_YES and self._home_sure:
+            return True
+        if q.key.startswith("timer "):
+            return self.timer is None or self._timer_key(self.timer) != q.key
+        if not self.schedule.enabled or (q.open and q.until is not None and utc(q.until) - utc(now) < self.MIN_RUN):
+            return True                          # fascia tolta, o ne resta così poco che non si accende più
+        nxt = self.schedule.next_event(now)
+        band = now if self._should_be_on(now) else nxt[1] if nxt is not None else None
+        if band is None or self._band(band)[0] != q.key:
+            return True                          # la fascia è cambiata: per quella nuova si chiede di nuovo
+        soon = self._to_light(now)
+        return q.answer != ANSWER_YES and soon is not None and soon[0] != q.key
+
+    def _run_question(self, now: datetime) -> None:
+        if not ready(self.hass):
+            return
+        old = self.question
+        if old is not None and old.answer == ANSWER_YES and self.switch_on is True and self.settings.empty_ask:
+            # il sì si consuma: vale fino a quell'ora, o fino alla fine di un timer avviato intanto che dura di più
+            until = utc(old.until) if old.until is not None else None
+            self._yes_until = max(until, self.timer.end) if until is not None and self.timer is not None and self.timer.started else until
+        if old is not None and self._question_stale(old, now):
+            self.question = None
+            self._save_soon()
+        if self.question is None or self.question.failed(now):
+            self._ask_to_light(now)
+        if old is not None and old.open and self.question is None:
+            close(self.hass, self.entry.entry_id)        # se ne è partita un'altra la sostituisce già
+
+    def _run_yes(self, now: datetime) -> None:
+        """Il permesso di stare accesa a casa vuota ha una scadenza: dopo si spegne, e se una fascia continua si richiede."""
+        if self._yes_until is None:
+            return
+        if self._home_sure or not self.settings.empty_ask or (self.switch_on is False and self._pending is None):
+            self._yes_until = None                       # è rientrato qualcuno, o la stufa è stata spenta
+        elif utc(now) < self._yes_until or self.house_empty is not True:
+            return                                       # scaduto, ma forse è appena rientrato qualcuno: si aspetta di saperlo
+        else:
+            self._yes_until = None
+            if self._pending is None or self._pending.get("azione") != "turn_off":
+                if self.timer_running:
+                    self.timer = None
+                self._command("turn_off", "programma" if self._should_be_on(now) else "timer", now)
+            self._home_due = self._should_be_on(now)
+        self._save_soon()
+
+    def _ask_to_light(self, now: datetime) -> None:
+        if not self.settings.empty_ask or self.house_empty is not True or not self.switch_entity:
+            return
+        if self.switch_on is True or self._pending is not None or self.plug_on is False or (soon := self._to_light(now)) is None:
+            return
+        key, start, end, by_timer = soon
+        if end is not None and end - max(start, utc(now)) < (timedelta(minutes=1) if by_timer else self.MIN_RUN):
+            return
+        what = "Il timer" if by_timer else "Il programma"
+        when = f"alle {hour_text(start, now)}" if start > utc(now) else "adesso"
+        q = self.question or Question(key, now, end)
+        if ask(self.hass, self.entry.entry_id, q, "Accendo la stufa a pellet?",
+               f"{what} la accende {when}{f' fino alle {hour_text(end, now)}' if end else ''}, ma in casa non c'è nessuno. "
+               "Senza risposta aspetta che rientri qualcuno.", [(ANSWER_YES, "Accendi lo stesso"), (ANSWER_WAIT, "Aspetta il rientro")]):
+            self.question = q
+            self._save_soon()
+
+    @callback
+    def answer(self, token: str, choice: str, who: str | None) -> bool:
+        """La risposta da un telefono; False se la domanda non vale più. Vale la prima: le altre non cambiano niente."""
+        now = dt_util.now()
+        q = self.question
+        if q is None or q.token != token or choice not in (ANSWER_YES, ANSWER_WAIT) or (q.open and self._question_stale(q, now)):
+            return False
+        if q.open:
+            q.answer = choice
+            self._save_soon()
+            text = "La stufa si accende anche se in casa non c'è nessuno." if choice == ANSWER_YES else "La stufa resta spenta finché non rientra qualcuno."
+            close(self.hass, self.entry.entry_id, "Stufa a pellet", text + (f" L'ha scelto {who}." if who else ""))
+            self._evaluate(now)
+        return True
 
     @property
     def _home_sure(self) -> bool:
@@ -401,7 +556,7 @@ class StufaController:
         """La fascia bloccata a casa vuota parte al primo rientro, se ne resta almeno mezz'ora."""
         if not self._home_due:
             return
-        if self.timer_running or self.switch_on is True or not self._should_be_on(now):
+        if self.timer_running or not self._should_be_on(now) or (self.switch_on is True and not (self.settings.empty_ask and (self._pending is not None or self._off_due is not None))):
             self._home_due = False
         elif self._program_blocked or self._band_left(now) < self.MIN_RUN:
             return
@@ -465,17 +620,22 @@ class StufaController:
     def _try_start(self, t: PlannedTimer, now: datetime) -> None:
         # un timer corto parte lo stesso se il ritardo è solo quello del giro
         if t.over(now) or (utc(now) - t.start > self.START_SLACK and t.end - utc(now) < min(self.MIN_RUN, timedelta(minutes=t.minutes))):
-            self._skip_timer(now, "all'ora prevista stava ancora raffreddando" if self._wait_from is not None else
+            self._skip_timer(now, "in casa non c'è nessuno" if self.settings.empty_ask and self.house_empty and not self._granted(self._timer_key(t)) else
+                             "all'ora prevista stava ancora raffreddando" if self._wait_from is not None else
                              "l'orario è passato mentre Home Assistant, l'interruttore della stufa o il sensore «casa vuota» non rispondevano")
             return
         empty = self.house_empty
-        if empty:
-            self._skip_timer(now, "in casa non c'è nessuno")
-            return
+        granted = self._granted(self._timer_key(t)) or (self._yes_until is not None and self._yes_until >= t.end)
+        if self.settings.empty_ask and empty and not granted and self.switch_on is True and self._pending is None and not self._lit_by_band(now):
+            granted = True               # l'ha accesa qualcuno da fuori: non c'è niente da accendere, il timer la spegne alla fine
+        if empty and not granted:
+            if not self.settings.empty_ask:
+                self._skip_timer(now, "in casa non c'è nessuno")
+            return                   # con «chiedi» aspetta la risposta o il rientro, finché resta almeno mezz'ora
         if self.plug_on is False:
             self._skip_timer(now, "la presa della stufa è spenta")
             return
-        if self.switch_on is None or empty is None or not self._home_sure:
+        if self.switch_on is None or not (granted or (empty is False and self._home_sure)):
             return                   # interruttore o sensore «casa vuota» non leggibili (o appena cambiati): si riprova al prossimo giro
         if self._cooling:
             self._wait_from = self._wait_from or now
@@ -483,8 +643,15 @@ class StufaController:
                 return
         self._begin(t, now, booked=True)
 
+    def _lit_by_band(self, now: datetime) -> bool:
+        """La stufa è accesa per una fascia, in corso o finita in questo momento: la spegne il programma."""
+        since = self._last_sched_check
+        return self._off_due is not None or self.schedule.enabled and (self._should_be_on(now) or (since is not None and bool(self.schedule.events(since, now))))
+
     def _begin(self, t: PlannedTimer, now: datetime, booked: bool = False) -> None:
         self.timer = t.begun()
+        if self.settings.empty_ask and not self._home_sure:
+            self._yes_until = max(self._yes_until or t.end, t.end)       # una fascia permessa fino a più tardi continua dopo il timer
         self._wait_from = None
         self._timer_seen_on = False
         self._resumed = False
@@ -495,14 +662,25 @@ class StufaController:
 
     def _skip_timer(self, now: datetime, why: str) -> None:
         """La prenotazione salta: tutto resta com'era, ma lo si dice. Uno spegnimento rimandato lo fa _run_off_due."""
+        told = self.question is not None and self.timer is not None and self.question.key == self._timer_key(self.timer) and self.question.answer == ANSWER_WAIT
         self.timer = None
         self._wait_from = None
-        self._alert("Timer della stufa saltato", f"La stufa a pellet non è partita: {why}.", "timer_saltato")
+        if not told:                 # chi ha risposto di aspettare lo sa già
+            text = f"La stufa a pellet non è partita: {why}." if self.switch_on is not True or not self.settings.empty_ask else (
+                f"Il timer non è cominciato: {why}. La stufa era già accesa e resta com'è.")
+            self._alert("Timer della stufa saltato", text, "timer_saltato")
         self._save_soon()
 
     def _run_off_due(self, now: datetime) -> None:
         """Lo spegnimento rimandato si fa se il timer che doveva partire non c'e' piu', si e' spostato o e' saltato."""
         if self._off_due is None or self._starts_soon(now):
+            return
+        if self.settings.empty_ask and self._home_due and self.switch_on is True and self._program_blocked and not self.timer_running:
+            # lo spegnimento era rimandato per questa fascia, che però non può cominciare: in casa non c'è nessuno
+            if self.house_empty is not True:
+                return                   # il sensore non si legge, o dice «c'è qualcuno» da troppo poco: si aspetta di saperlo
+            reason, self._off_due = self._off_due, None
+            self._command("turn_off", reason, now)
             return
         reason, self._off_due = self._off_due, None
         if not self.timer_running and not self._should_be_on(now) and (self.switch_on is not False or self._pending is not None):
@@ -557,13 +735,17 @@ class StufaController:
             self._save_soon()        # subito: dopo un riavvio un comando gia' eseguito non deve sembrare ancora da fare
             return
         by_timer = self.timer_running and p.get("motivo") == "timer"
-        if want_on and not by_timer and not self._should_be_on(now):
-            # il programma o il timer sono cambiati intanto: non si insiste, e si spegne anche se l'interruttore si legge
-            # spento, perche' l'accensione gia' mandata puo' arrivare in ritardo
+        wanted = self._should_be_on(now)
+        left = wanted and self.settings.empty_ask and bool(self.house_empty) and not self._granted(self._band(now)[0])
+        if want_on and not by_timer and (not wanted or left):
+            # il programma o il timer sono cambiati intanto, o sono usciti tutti: non si insiste, e si spegne anche se
+            # l'interruttore si legge spento, perche' l'accensione gia' mandata puo' arrivare in ritardo
             self._command("turn_off", str(p.get("motivo")), now)
+            self._home_due = left
             return
-        if want_on and by_timer and p.get("prenotato") and (self.house_empty or self.plug_on is False):
-            self._skip_timer(now, "in casa non c'è nessuno" if self.house_empty else "la presa della stufa è spenta")
+        alone = bool(self.house_empty) and not (self.timer is not None and self._granted(self._timer_key(self.timer)))
+        if want_on and by_timer and p.get("prenotato") and (alone or self.plug_on is False):
+            self._skip_timer(now, "in casa non c'è nessuno" if alone else "la presa della stufa è spenta")
             self._command("turn_off", "timer", now)
             return
         if limit is not None and now >= limit:
@@ -639,7 +821,7 @@ class StufaController:
         found = self.schedule.next_event(now) if self.schedule.enabled else None
         if found is not None and found[0] == "off" and self.waiting_home is not None:
             found = self.schedule.next_event(found[1])       # spenta che aspetta: lo spegnimento non dice niente
-        if self.timer is not None and (found is None or self.timer.start <= found[1]):
+        if self.timer is not None and self.timer.start > utc(now) and (found is None or self.timer.start <= found[1]):
             return ("on", dt_util.as_local(self.timer.start))
         return found
 
@@ -756,7 +938,10 @@ class StufaController:
             "mode": self.mode,
             "timer_until": self.timer_until.isoformat() if self.timer_until else None,
             "timer": self.timer_info(),
-            "waiting_home": self.waiting_home,
+            "waiting_home": self.waiting,
+            # la domanda «accendo a casa vuota?»: «aperta» o la risposta; None se non c'è
+            "question": self.question_state,
+            "can_ask": can_ask(self.hass),
             "next_event": (lambda e: {"kind": e[0], "time": e[1].isoformat()} if e else None)(self.next_event),
             "last_action": self.last_action,
         }

@@ -4,7 +4,7 @@ import { live } from "lit/directives/live.js";
 import type { HomeAssistant } from "./types";
 import type { ImpiantoConfirmDialog } from "./confirm-dialog";
 import "./confirm-dialog";
-import { alertsSummary, closeText, peopleSummary, personWhere, stuckText, nudge, openFor, toggled, toggledWindow, windowName, unlinked, windowsSummary, type CasaInfo, type CasaSettings } from "./casa-logic";
+import { alertsSummary, closeText, peopleSummary, personHint, stuckText, nudge, openFor, toggled, toggledWindow, windowName, unlinked, wifiChoices, windowsSummary, withWifi, type CasaInfo, type CasaSettings } from "./casa-logic";
 import { PENDING_MS, SETTINGS_GROUPS, applyPending, buildSettingsView, clampValue, selectService, stepValue, toggleService, writeService, type HelpDef, type PendingMap, type RowView, type SectionView } from "./settings-logic";
 
 const TAG = "impianto-settings-dialog";
@@ -415,8 +415,8 @@ export class ImpiantoSettingsDialog extends LitElement {
     const late = closeText(c.aperte, now);
     return html`
       ${this._casaBlock("persone", "mdi:account-group-outline", "Persone in casa", peopleSummary(c, this.hass.states), {
-        what: "Chi conta per capire se in casa non c'è nessuno. A casa vuota il termostato va in antigelo e la stufa a pellet non parte col timer (e col programma, se lo scegli nelle sue preferenze).",
-        when: "Scegli chi porta sempre con sé il telefono. La posizione la dà l'app di Home Assistant su ogni telefono, che deve avere il permesso «Sempre». Se di qualcuno non si sa dov'è, la casa conta come occupata.",
+        what: "Chi conta per capire se in casa non c'è nessuno. A casa vuota il termostato va in antigelo e la stufa a pellet non parte col timer (e col programma, se lo scegli nelle sue preferenze), oppure lo chiedono prima sui telefoni, se lo scegli nelle loro preferenze.",
+        when: "Scegli chi porta sempre con sé il telefono. La posizione la dà l'app di Home Assistant su ogni telefono, che deve avere il permesso «Sempre». Se il router di casa è in Home Assistant puoi dare a ognuno anche il suo telefono sul Wi-Fi: quando è collegato la persona è in casa di sicuro. Sugli iPhone metti «Indirizzo Wi-Fi privato» su «Fisso» per la rete di casa. Se di qualcuno non si sa dov'è, la casa conta come occupata.",
       }, () => html`
         ${admin}
         ${s.people.length && loose.length
@@ -424,7 +424,17 @@ export class ImpiantoSettingsDialog extends LitElement {
           : nothing}
         ${c.persone.filter((p) => s.people.includes(p.entity)).map((p) => stuckText(p, now)).filter(Boolean).map((t) => html`<p class="note warn">${t} Apri l'app di Home Assistant su quel telefono e controlla che la posizione sia su «Sempre».</p>`)}
         ${c.persone.length === 0 ? html`<p class="note">Nessuna persona in Home Assistant: si creano in Impostazioni → Persone.</p>` : nothing}
-        ${c.persone.map((p) => this._casaToggle(p.nome, p.manca ? "Non esiste più in Home Assistant: toglila." : `${personWhere(this.hass.states[p.entity]?.state)}${since(p.entity)}${p.fonte ? ` · ${p.fonte}` : " · nessun telefono collegato"}`, s.people.includes(p.entity), () => this._casaSet({ people: toggled(s.people, p.entity) })))}
+        ${c.persone.map((p) => {
+          const phones = wifiChoices(c, p.entity);
+          return html`${this._casaToggle(p.nome, personHint(p, this.hass.states[p.entity], now), s.people.includes(p.entity), () => this._casaSet({ people: toggled(s.people, p.entity) }))}
+            ${s.people.includes(p.entity) && !p.manca && phones.length
+              ? html`<div class="row sub"><div class="txt"><div class="hint">Telefono sul Wi-Fi</div></div>
+                  <select aria-label="Telefono sul Wi-Fi di ${p.nome}" .value=${live(s.wifi?.[p.entity] ?? "")} ?disabled=${this._readOnly} @change=${(e: Event) => this._casaSet({ wifi: withWifi(this._casaView()!.settings.wifi, p.entity, (e.target as HTMLSelectElement).value) })}>
+                    <option value="" ?selected=${!s.wifi?.[p.entity]}>Solo l'app</option>
+                    ${phones.map((r) => html`<option value=${r.entity} ?selected=${s.wifi?.[p.entity] === r.entity}>${r.label}</option>`)}
+                  </select></div>`
+              : nothing}`;
+        })}
         ${this._casaToggle("Ospiti in casa", "Acceso: la casa non conta mai come vuota, anche se uscite tutti.", c.ospiti, () => void this._casaCall({ type: "riscaldamento_casa/guests", on: !c.ospiti }), true)}
         ${this._casaNumber("Vuota dopo", "Minuti da quando è uscito l'ultimo. Al primo rientro torna subito occupata.", "empty_minutes", "min", 0, 120, 5)}
       `)}

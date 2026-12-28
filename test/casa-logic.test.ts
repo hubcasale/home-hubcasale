@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alertsSummary, closeText, nudge, openFor, openWindows, peopleSummary, personWhere, stuckText, toggled, toggledWindow, unlinked, windowName, windowsSummary, type CasaInfo, type OpenWindow } from "../src/cards/impianto/casa-logic";
+import { alertsSummary, closeText, nudge, openFor, openWindows, peopleSummary, personHint, personWhere, stuckText, toggled, toggledWindow, unlinked, wifiChoices, windowName, windowsSummary, withWifi, type CasaInfo, type OpenWindow } from "../src/cards/impianto/casa-logic";
 
 const now = Date.parse("2030-01-01T12:00:00Z");
 const win = (nome: string, min: number, late: boolean): OpenWindow => ({ entity: `binary_sensor.${nome}`, nome, stanza: "", da: new Date(now - min * 60000).toISOString(), da_chiudere: late });
@@ -54,4 +54,25 @@ test("telefono fermo", () => {
   assert.equal(stuckText({ ...p, fermo: null }, now), null);
   assert.equal(stuckText({ ...p, fermo: "solo" }, now), "La casa conta come occupata solo per Anna, ma il suo telefono non si aggiorna da 7 h.");
   assert.equal(stuckText({ ...p, fermo: "fermo" }, now), "Il telefono di Anna non si aggiorna da 7 h.");
+});
+
+test("Wi-Fi: riga della persona, tendina e scelta", () => {
+  const ago = (m: number) => new Date(now - m * 60000).toISOString();
+  const p = { entity: "person.a", nome: "Anna", fonte: "iPhone", telefoni: [] };
+  assert.equal(personHint(p, { state: "home", last_changed: ago(60) }, now), "in casa da 1 h · iPhone");
+  assert.equal(personHint({ ...p, dove: "home", wifi: { collegato: true, da: ago(30) } }, { state: "home", last_changed: ago(60) }, now), "in casa da 1 h · Wi-Fi collegato da 30 min · iPhone");
+  assert.equal(personHint({ ...p, dove: "not_home", wifi: { collegato: false, da: ago(180) } }, { state: "home", last_changed: ago(900) }, now), "fuori · Wi-Fi staccato da 3 h · l'app dice: in casa · iPhone");
+  assert.equal(personHint({ ...p, manca: true }, undefined, now), "Non esiste più in Home Assistant: toglila.");
+  const c = info({ router: [{ entity: "device_tracker.w1", nome: "iPhone", rete: "CASA" }, { entity: "device_tracker.w2", nome: "pc", rete: null }, { entity: "device_tracker.w3", nome: "w3", rete: null, manca: true }] }, { wifi: { "person.b": "device_tracker.w1" } });
+  assert.deepEqual(wifiChoices(c, "person.a").map((r) => r.label), ["pc", "w3 (non esiste più)"]);
+  assert.deepEqual(wifiChoices(c, "person.b").map((r) => r.label), ["iPhone · CASA", "pc", "w3 (non esiste più)"]);
+  assert.deepEqual(wifiChoices(info(), "person.a"), []);
+  c.settings.people = ["person.a"];                                               // Luca non conta più: il suo telefono torna libero
+  assert.deepEqual(wifiChoices(c, "person.a").map((r) => r.label), ["iPhone · CASA", "pc", "w3 (non esiste più)"]);
+  assert.deepEqual(withWifi({ "person.b": "x" }, "person.a", "y"), { "person.b": "x", "person.a": "y" });
+  assert.deepEqual(withWifi({ "person.b": "x" }, "person.b", ""), {});
+  assert.deepEqual(withWifi({ "person.b": "x" }, "person.a", "x"), { "person.a": "x" });
+  assert.deepEqual(withWifi(undefined, "person.a", ""), {});
+  const away = { ...info().persone[0], dove: "not_home", wifi: { collegato: false, da: ago(180) } };
+  assert.equal(peopleSummary(info({ persone: [away] }), { "person.a": { state: "home" } }), "Tutti fuori, fra poco conta come vuota");
 });

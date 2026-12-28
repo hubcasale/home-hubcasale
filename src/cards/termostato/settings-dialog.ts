@@ -6,7 +6,7 @@ import { HELP } from "./help";
 import type { HomeAssistant, RoomSetting, TermoInfo, TermoSettings } from "./types";
 
 type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes" | "floor_day" | "floor_night" | "floor_hysteresis";
-type BoolKey = "frost_keep_heat" | "away_setback" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled";
+type BoolKey = "frost_keep_heat" | "away_setback" | "away_ask" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled";
 type TimeKey = "floor_night_start" | "floor_night_end";
 type BoilerKey = "boiler_program_switch" | "boiler_climate" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
@@ -199,7 +199,7 @@ export class TermostatoSettingsDialog extends LitElement {
       case "temperature": return `Antigelo ${fmtTemp(s.antigelo)} °C · da ${fmtTemp(s.min_target)} a ${fmtTemp(s.max_target)} °C`;
       case "floor": return s.floor_enabled ? `Giorno ${fmtTemp(s.floor_day)} °C · notte ${fmtTemp(s.floor_night)} °C (${s.floor_night_start}–${s.floor_night_end})` : "Spente: fuori fascia resta l'antigelo";
       case "timer": return `Al massimo ${s.timer_max_hours} h`;
-      case "away": return s.away_setback ? `Abbassa dopo ${s.away_minutes} min` : "Disattivato";
+      case "away": return !s.away_setback ? "Disattivato" : s.away_ask ? `Chiede dopo ${s.away_minutes} min` : `Abbassa dopo ${s.away_minutes} min`;
       case "notify": return !s.notify_enabled || !s.notify_service ? "Nessun annuncio" : s.notify_targets.length ? `${s.notify_targets.length} altoparlanti` : s.notify_service;
       case "boiler": return s.boiler_program_pause ? "Sospeso durante il timer" : "Non gestito";
       case "puffer": {
@@ -336,7 +336,7 @@ export class TermostatoSettingsDialog extends LitElement {
       case "timer":
         return html`${this._numRow("timer_max_hours")}`;
       case "away":
-        return html`${this._boolRow("away_setback", "Abbassa a casa vuota")}${this._numRow("away_minutes")}${!this._src.away_entity ? html`<div class="warn">Indica il sensore «Casa vuota» tra i collegamenti perché funzioni.</div>` : nothing}`;
+        return html`${this._boolRow("away_setback", "Abbassa a casa vuota")}${this._s.away_setback && this.info.can_ask !== undefined ? this._boolRow("away_ask", "Prima chiedi sui telefoni") : nothing}${this._numRow("away_minutes")}${this._s.away_setback && this._s.away_ask && this.info.can_ask === false ? html`<div class="warn">Non c'è nessun telefono a cui chiedere: scegli chi riceve gli avvisi in Preferenze impianto → Avvisi. Finché manca, a casa vuota il riscaldamento continua.</div>` : nothing}${!this._src.away_entity ? html`<div class="warn">Indica il sensore «Casa vuota» tra i collegamenti perché funzioni.</div>` : nothing}`;
       case "notify": {
         const players = Object.values(this.hass.states).filter((e) => e.entity_id.startsWith("media_player."));
         return html`

@@ -259,3 +259,218 @@ async def test_telefono_fermo_che_tiene_occupata_la_casa(hass: HomeAssistant, fr
     hass.states.async_set("device_tracker.tel_luca", "home", {"g": 1}, force_update=False)      # stesso stato: vale lo stesso
     await hass.async_block_till_done()
     assert c.stuck(c.seen["person.luca"]) == {} and "person.luca" not in c._told
+
+
+WIFI = {"person.anna": "device_tracker.w_anna", "person.luca": "device_tracker.w_luca"}
+
+
+def _wifi(hass, nome, stato, **extra):
+    hass.states.async_set(f"device_tracker.w_{nome}", stato, {"source_type": "router", "friendly_name": f"iphone-{nome}", "ssid": "CASA", **extra})
+
+
+def _persona(hass, nome, stato, g):
+    """La persona e il suo telefono, come li dà l'app."""
+    hass.states.async_set(f"device_tracker.tel_{nome}", stato, {"g": g})
+    hass.states.async_set(f"person.{nome}", stato, hass.states.get(f"person.{nome}").attributes)
+
+
+async def _avvia_wifi(hass):
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "home")
+    part, calls = await _avvia(hass, {**CASA, "wifi": WIFI})
+    for g in (0, 1):
+        for n in ("anna", "luca"):
+            _persona(hass, n, "home", g)
+        await hass.async_block_till_done()
+    return part, calls
+
+
+async def test_wifi_telefono_con_l_app_ferma(hass: HomeAssistant, freezer) -> None:
+    """Tutti fuori, ma l'app di Luca resta a «in casa»: dopo due ore dal distacco la casa è vuota, e il rientro è immediato."""
+    part, calls = await _avvia_wifi(hass)
+    c = hass.data[DATA_CASA]
+    await _vai(hass, freezer, at(14))
+    _persona(hass, "anna", "not_home", 2)
+    await _vai(hass, freezer, at(14, 5))
+    _wifi(hass, "anna", "not_home")
+    _wifi(hass, "luca", "not_home")
+    await _vai(hass, freezer, at(16, 4), passo=120)
+    assert _ent(hass, "nessuno").state == "off" and c.where("person.luca") == "home"
+    assert await hass.config_entries.async_unload(part.hub_id)                    # un riavvio non fa ricominciare il conto
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "unavailable")
+    assert await hass.config_entries.async_setup(part.hub_id)
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "not_home")
+    await _vai(hass, freezer, at(16, 12))
+    c = hass.data[DATA_CASA]
+    assert _ent(hass, "nessuno").state == "on" and c.where("person.luca") == "not_home"
+    info = {p["nome"]: p for p in c.info()["persone"]}
+    assert info["Luca"]["dove"] == "not_home" and info["Luca"]["wifi"]["collegato"] is False
+    _wifi(hass, "luca", "home")
+    await hass.async_block_till_done()
+    assert _ent(hass, "nessuno").state == "off"
+    await _vai(hass, freezer, at(23), passo=600)
+    assert calls == []                                                            # sul Wi-Fi è in casa di sicuro: nessun «telefono fermo»
+
+
+async def test_wifi_telefono_che_dorme(hass: HomeAssistant, freezer) -> None:
+    """Di notte un telefono si stacca per 49 minuti, l'altro per ore ma l'app si fa viva: la casa resta occupata."""
+    await _avvia_wifi(hass)
+    await _vai(hass, freezer, at(12, 10))
+    _wifi(hass, "anna", "not_home")
+    _wifi(hass, "luca", "not_home")
+    await _vai(hass, freezer, at(12, 30))
+    _persona(hass, "luca", "home", 2)
+    await _vai(hass, freezer, at(12, 59))
+    _wifi(hass, "anna", "home")
+    await _vai(hass, freezer, at(16), passo=300)
+    assert _ent(hass, "nessuno").state == "off"
+    _wifi(hass, "anna", "not_home")
+    _persona(hass, "anna", "Lavoro", 3)
+    await _vai(hass, freezer, at(18, 30), passo=300)
+    assert _ent(hass, "nessuno").state == "off"                                   # Luca ha parlato dopo il distacco: è in casa
+
+
+async def test_wifi_scelta_cambio_e_nomi(hass: HomeAssistant, hass_ws_client, freezer) -> None:
+    await _avvia(hass)
+    _wifi(hass, "anna", "home")
+    _wifi(hass, "luca", "not_home")
+    c = hass.data[DATA_CASA]
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "riscaldamento_casa/update", "settings": {"wifi": {**WIFI, "person.anna": "device_tracker.sparito"}}})
+    res = (await ws.receive_json())["result"]
+    assert [r["entity"] for r in res["router"]] == ["device_tracker.sparito", "device_tracker.w_anna", "device_tracker.w_luca"] and res["router"][0]["manca"]
+    assert {p["nome"]: p["wifi"] and p["wifi"]["collegato"] for p in res["persone"]} == {"Anna": None, "Luca": False}
+    assert c.where("person.luca") == "home"                                       # appena scelto: il conto parte da adesso
+    await ws.send_json({"id": 2, "type": "riscaldamento_casa/update", "settings": {"wifi": WIFI}})
+    assert {p["nome"]: p["wifi"]["collegato"] for p in (await ws.receive_json())["result"]["persone"]} == {"Anna": True, "Luca": False}
+    gone = c.wifi["person.luca"].gone
+    await _vai(hass, freezer, at(13), passo=300)
+    hass.bus.async_fire("entity_registry_updated", {"action": "update", "old_entity_id": "device_tracker.w_luca", "entity_id": "device_tracker.w_luca2", "changes": {}})
+    hass.states.async_set("device_tracker.w_luca2", "not_home", {"source_type": "router"})
+    await hass.async_block_till_done()
+    assert c.settings.wifi["person.luca"] == "device_tracker.w_luca2" and c.wifi["person.luca"].gone == gone
+
+
+async def _riavvio_brusco(hass, part, disco, fino, freezer, stati):
+    """Home Assistant si ferma adesso senza chiudere le integrazioni: su disco resta quello che era già scritto."""
+    from copy import deepcopy
+    await hass.async_block_till_done()
+    prima = deepcopy(disco)
+    await hass.config_entries.async_unload(part.hub_id)
+    disco.clear()
+    disco.update(prima)
+    freezer.move_to(fino)
+    for n, stato in stati.items():
+        _wifi(hass, n, stato)
+    assert await hass.config_entries.async_setup(part.hub_id)
+    await hass.async_block_till_done()
+    return hass.data[DATA_CASA]
+
+
+async def test_wifi_riavvio_non_dimentica_che_l_app_ha_parlato(hass: HomeAssistant, freezer, hass_storage) -> None:
+    part, _ = await _avvia_wifi(hass)
+    await _vai(hass, freezer, at(13))
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "not_home")
+    await _vai(hass, freezer, at(13, 30))
+    for n in ("anna", "luca"):
+        _persona(hass, n, "home", 5)
+    await _vai(hass, freezer, at(16), passo=300)
+    c = await _riavvio_brusco(hass, part, hass_storage, at(16, 2), freezer, {"anna": "not_home", "luca": "not_home"})
+    await _vai(hass, freezer, at(19), passo=300)
+    assert c.where("person.anna") == "home" and _ent(hass, "nessuno").state == "off"
+
+
+async def test_wifi_il_tempo_a_home_assistant_spento_non_conta(hass: HomeAssistant, freezer, hass_storage) -> None:
+    part, _ = await _avvia_wifi(hass)
+    await _vai(hass, freezer, at(13))
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "not_home")
+    await _vai(hass, freezer, at(13, 5))
+    c = await _riavvio_brusco(hass, part, hass_storage, at(15, 10), freezer, {"anna": "not_home", "luca": "not_home"})
+    await _vai(hass, freezer, at(15, 30))
+    assert c.where("person.anna") == "home" and _ent(hass, "nessuno").state == "off"
+    await _vai(hass, freezer, at(17, 20), passo=300)                              # staccati e muti davvero per due ore: fuori
+    assert _ent(hass, "nessuno").state == "on"
+
+
+async def test_wifi_tracker_del_router_anche_nella_persona(hass: HomeAssistant, freezer) -> None:
+    """Il router si aggiorna ogni 30 secondi: non deve sembrare l'app che parla."""
+    await _avvia_wifi(hass)
+    c = hass.data[DATA_CASA]
+    st = hass.states.get("person.anna")
+    hass.states.async_set("person.anna", "home", {**st.attributes, "device_trackers": [*st.attributes["device_trackers"], "device_tracker.w_anna"]})
+    await _vai(hass, freezer, at(12, 10))
+    prima = c.seen["person.anna"]
+    for i in range(5):
+        _wifi(hass, "anna", "not_home", last_time_reachable=str(i))
+        await _vai(hass, freezer, at(12, 11 + i))
+    assert c.seen["person.anna"] == prima and c._trackers["person.anna"] == ("device_tracker.tel_anna",)
+
+
+async def test_wifi_router_guasto_e_riavvio_chi_e_fuori_non_torna_in_casa(hass: HomeAssistant, freezer) -> None:
+    part, _ = await _avvia_wifi(hass)
+    await _vai(hass, freezer, at(12, 5))
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "unavailable")
+    await _vai(hass, freezer, at(12, 20))
+    for n in ("anna", "luca"):
+        _persona(hass, n, "not_home", 7)
+    await _vai(hass, freezer, at(12, 30))
+    assert _ent(hass, "nessuno").state == "on"
+    assert await hass.config_entries.async_reload(part.hub_id)
+    await hass.async_block_till_done()
+    for m in range(31, 50):
+        await _vai(hass, freezer, at(12, m))
+        assert _ent(hass, "nessuno").state == "on", m
+
+
+async def test_wifi_router_muto_poi_riavvio_non_conta_come_distacco(hass: HomeAssistant, freezer) -> None:
+    part, _ = await _avvia_wifi(hass)
+    await _vai(hass, freezer, at(13))
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "not_home")
+    await _vai(hass, freezer, at(13, 5))
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "unavailable")
+    await _vai(hass, freezer, at(16), passo=300)
+    assert await hass.config_entries.async_reload(part.hub_id)
+    await _vai(hass, freezer, at(16, 1))
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "not_home")
+    await _vai(hass, freezer, at(16, 30))
+    assert _ent(hass, "nessuno").state == "off"
+
+
+async def test_home_assistant_fermo_a_lungo_non_fa_avvisi_sui_telefoni(hass: HomeAssistant, freezer, hass_storage) -> None:
+    part, calls = await _avvia_wifi(hass)
+    await _vai(hass, freezer, at(12, 15))
+    c = await _riavvio_brusco(hass, part, hass_storage, at(12, day=23), freezer, {"anna": "home", "luca": "home"})
+    await _vai(hass, freezer, at(13, day=23), passo=300)
+    assert calls == [] and c.stuck(c._awake) == {}
+
+
+async def test_wifi_riavvio_appena_usciti(hass: HomeAssistant, freezer) -> None:
+    """Il router li dà ancora collegati per qualche minuto dopo l'uscita: non è un rientro."""
+    part, _ = await _avvia_wifi(hass)
+    await _vai(hass, freezer, at(12, 30))
+    for n in ("anna", "luca"):
+        _persona(hass, n, "not_home", 8)
+    await _vai(hass, freezer, at(12, 32))
+    assert await hass.config_entries.async_reload(part.hub_id)
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "home", giro=1)
+    await _vai(hass, freezer, at(12, 36))
+    for n in ("anna", "luca"):
+        _wifi(hass, n, "not_home")
+    await _vai(hass, freezer, at(12, 45))
+    assert _ent(hass, "nessuno").state == "on"
+
+
+async def test_fermo_breve_in_un_momento_tranquillo(hass: HomeAssistant, freezer, hass_storage) -> None:
+    part, _ = await _avvia_wifi(hass)
+    await _vai(hass, freezer, at(16), passo=300)
+    c = await _riavvio_brusco(hass, part, hass_storage, at(16, 1), freezer, {"anna": "home", "luca": "home"})
+    assert c._awake is None

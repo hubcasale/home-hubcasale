@@ -96,6 +96,12 @@ export function gaugeModel(current: number | null, target: number | null, s: Pic
 }
 
 // ---- modalità e frasi
+/** Da aggiungere alla riga di stato quando a casa vuota si è chiesto sui telefoni; "" se non serve. */
+export function questionNote(question: string | null | undefined): string {
+  if (question === "aperta") return " · Casa vuota: chiesto sui telefoni";
+  return question === "continua" ? " · Casa vuota, continua" : "";
+}
+
 export interface ModeLine {
   icon: string;
   text: string;

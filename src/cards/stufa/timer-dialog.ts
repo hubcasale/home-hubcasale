@@ -80,7 +80,7 @@ export class StufaTimerDialog extends LitElement {
               .busy=${this._busy}
               .error=${this._error}
               .now=${now}
-              .note=${s.away_entity ? "Se a quell'ora in casa non c'è nessuno la stufa non parte, e ricevi un avviso." : "Per non accenderla a casa vuota scegli il sensore «Casa vuota» nelle Preferenze della stufa."}
+              .note=${s.away_entity && s.empty_ask ? "Se in casa non c'è nessuno chiede sui telefoni; senza risposta aspetta che rientri qualcuno." : s.away_entity ? "Se a quell'ora in casa non c'è nessuno la stufa non parte, e ricevi un avviso." : "Per non accenderla a casa vuota scegli il sensore «Casa vuota» nelle Preferenze della stufa."}
               @conferma=${(e: CustomEvent<PlanRequest>) => void this._send({ minutes: e.detail.minutes, start: e.detail.start, after: e.detail.after })}
             ></hh-timer-form>
           </div>

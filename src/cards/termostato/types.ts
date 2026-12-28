@@ -43,6 +43,8 @@ export interface TermoSettings {
   frost_keep_heat: boolean;
   away_setback: boolean;
   away_minutes: number;
+  /** a casa vuota chiede sui telefoni invece di andare da solo all'antigelo (dalla 0.18.0) */
+  away_ask?: boolean;
   notify_enabled: boolean;
   notify_service: string;
   notify_targets: string[];
@@ -109,6 +111,10 @@ export interface TermoInfo {
   timer_plan?: boolean;
   next_event: { kind: "set" | "idle"; time: string; temp: number | null } | null;
   away_applied: boolean;
+  /** la domanda sui telefoni a casa vuota: «aperta» o la risposta */
+  question?: "aperta" | "riposo" | "continua" | null;
+  /** c'è almeno un telefono a cui chiedere */
+  can_ask?: boolean;
   boiler_program_paused?: boolean;
   puffer?: { waiting: boolean };
   room_control?: { active: boolean; calling: boolean; setpoint: number | null };

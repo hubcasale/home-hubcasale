@@ -10,11 +10,12 @@ interface Suggestion {
   suggestion: Partial<StufaSettings> | null;
 }
 
-type BoolKey = "shutdown_needs_switch_off" | "sync_switch_on" | "sync_switch_off" | "notify_events" | "notify_sensor_problem" | "show_switch_button" | "program_needs_home";
+type BoolKey = "shutdown_needs_switch_off" | "sync_switch_on" | "sync_switch_off" | "notify_events" | "notify_sensor_problem" | "show_switch_button" | "program_needs_home" | "empty_ask";
 
 const TOGGLES: Record<string, { key: BoolKey; label: string; hint: string }[]> = {
   soglie: [{ key: "shutdown_needs_switch_off", label: "Spegnimento solo con l'interruttore spento", hint: "La fascia di spegnimento vale solo se l'interruttore della stufa è spento; con l'interruttore acceso la stessa potenza vuol dire 'in funzione'." }],
-  casa: [{ key: "program_needs_home", label: "Il programma non accende a casa vuota", hint: "Se una fascia comincia quando non c'è nessuno, la stufa si accende pochi minuti dopo il primo rientro, se alla fine della fascia manca almeno mezz'ora. Se uscite a stufa già accesa resta accesa." }],
+  casa: [{ key: "program_needs_home", label: "Il programma non accende a casa vuota", hint: "Se una fascia comincia quando non c'è nessuno, la stufa si accende pochi minuti dopo il primo rientro, se alla fine della fascia manca almeno mezz'ora. Se uscite a stufa già accesa resta accesa." },
+    { key: "empty_ask", label: "A casa vuota chiedi sui telefoni", hint: "Mezz'ora prima di un timer prenotato o di una fascia, se non c'è nessuno, chiede se accendere lo stesso. Senza risposta la stufa resta spenta finché non rientra qualcuno (vale anche se la voce qui sopra è spenta)." }],
   comportamento: [
     { key: "sync_switch_on", label: "Accendi l'interruttore quando la stufa parte", hint: "Se la stufa si accende da sola, l'interruttore della stufa si allinea." },
     { key: "sync_switch_off", label: "Spegni l'interruttore a stufa spenta", hint: "L'interruttore della stufa si spegne quando la stufa risulta spenta per il tempo di conferma qui sopra." },
@@ -168,7 +169,7 @@ export class StufaSettingsDialog extends LitElement {
   }
 
   private _toggleRows(group: string) {
-    return TOGGLES[group].map(
+    return TOGGLES[group].filter((t) => t.key !== "empty_ask" || this.info.can_ask !== undefined).map(
       (t) => html`
         <div class="row">
           <div class="t"><div class="lab">${t.label}</div>${t.hint ? html`<div class="hint">${t.hint}</div>` : nothing}</div>
@@ -233,7 +234,8 @@ export class StufaSettingsDialog extends LitElement {
               ${this._s.guests_entity && !this.hass.states[this._s.guests_entity] ? html`<div class="err">Entità non trovata in Home Assistant.</div>` : nothing}
             </div>
             ${this._toggleRows("casa")}
-            ${this._s.program_needs_home && !this._s.away_entity ? html`<div class="err">Per il blocco serve il sensore «Casa vuota» qui sopra: senza, il programma accende sempre.</div>` : nothing}
+            ${this._s.empty_ask && this.info.can_ask === false ? html`<div class="err">Non c'è nessun telefono a cui chiedere: scegli chi riceve gli avvisi in Preferenze impianto → Avvisi.</div>` : nothing}
+            ${(this._s.program_needs_home || this._s.empty_ask) && !this._s.away_entity ? html`<div class="err">Per il blocco serve il sensore «Casa vuota» qui sopra: senza, il programma accende sempre.</div>` : nothing}
 
             <div class="sec">Notifiche</div>
             ${this._toggleRows("notifiche")}

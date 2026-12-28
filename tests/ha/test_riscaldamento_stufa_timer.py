@@ -772,7 +772,7 @@ async def test_sequenze_a_caso(b, seme) -> None:
     import random
     from homeassistant.util import dt as dt_util
     r = random.Random(seme)
-    c = await b.avvia({"program_needs_home": seme % 2 == 1})
+    c = await b.avvia({"program_needs_home": seme % 2 == 1, "empty_ask": seme % 3 == 0})
     c.set_schedule(Schedule.from_dict({**FASCE, "enabled": r.random() < 0.7}))
     b.lento = True
     a_mano = False
