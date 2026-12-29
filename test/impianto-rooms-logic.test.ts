@@ -12,6 +12,7 @@ import {
   summarize,
   tempClass,
   toNum,
+  valveOpening,
 } from "../src/cards/impianto/rooms-logic";
 import { lighten, roomEntityKey, roomEntityOf, roomsGroup } from "../src/cards/impianto/charts-logic";
 
@@ -99,6 +100,19 @@ test("normalizeRooms: valori non validi lasciano quelli di partenza; si leggono 
   assert.equal(shortName(r[0]), "Stud.");
   assert.equal(r[1].humidity, "");
   assert.equal(shortName(r[1]), "Garage");
+});
+
+test("valvole: una o più per stanza, media di quelle che rispondono", () => {
+  const r = normalizeRooms([
+    { name: "Camera", temperature: "sensor.c", valve: ["number.a", "number.b", "number.a", 3] },
+    { name: "Cucina", temperature: "sensor.k", valve: " number.k " },
+    { name: "Scale", temperature: "sensor.s", valve: [] },
+  ]);
+  assert.deepEqual(r.map((x) => x.valve), [["number.a", "number.b"], ["number.k"], undefined]);
+  const st: Record<string, string> = { "sensor.c": "17", "sensor.k": "20", "sensor.s": "20", "number.a": "100", "number.b": "50", "number.k": "unavailable" };
+  assert.deepEqual(roomValues(r, (id) => st[id]).map((v) => v.v), [75, null, undefined]);
+  assert.equal(valveOpening(["0", "unknown"]), 0);
+  assert.equal(valveOpening(["130"]), 100);
 });
 
 test("fmtNum: virgola e trattino", () => {

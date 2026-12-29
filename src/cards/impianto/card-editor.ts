@@ -19,6 +19,7 @@ import {
   type PartsValues,
   type RoomDraft,
 } from "./editor-logic";
+import { valveList } from "./rooms-logic";
 import { ENTITY_GROUPS, applyGroup, groupChanged, groupMissing, groupValues, keyDomain, type EntityGroup } from "./entity-catalog";
 import type { HomeAssistant } from "./types";
 
@@ -51,6 +52,7 @@ const LABELS: Record<string, string> = {
   short: "Nome corto (se quello intero non ci sta)",
   temperature: "Sensore di temperatura",
   humidity: "Sensore di umidità",
+  valve: "Valvole termostatiche: apertura in %",
   rooms_title: "Titolo del riquadro",
   stufa_title: "Stufa: titolo",
   stufa_entry: "Stufa: quale (se ne hai più di una)",
@@ -107,6 +109,7 @@ const ROOM_SCHEMA: FormSchema[] = [
   { name: "short", selector: { text: {} } },
   { name: "temperature", selector: { entity: { filter: { domain: "sensor", device_class: "temperature" } } } },
   { name: "humidity", selector: { entity: { filter: { domain: "sensor", device_class: "humidity" } } } },
+  { name: "valve", selector: { entity: { multiple: true, filter: { domain: ["number", "sensor"], unit_of_measurement: "%" } } } },
 ];
 
 /** Una stufa o un termostato del modulo Riscaldamento di Home Hubcasale (sotto-voce): id e nome. */
@@ -219,7 +222,7 @@ export class ImpiantoOverviewCardEditor extends LitElement {
     ev.stopPropagation();
     const v = ev.detail.value;
     const s = (x: unknown) => (typeof x === "string" ? x : "");
-    this._setRooms(updateRoom(this._rooms(), index, { name: s(v.name), short: s(v.short), temperature: s(v.temperature), humidity: s(v.humidity) }));
+    this._setRooms(updateRoom(this._rooms(), index, { name: s(v.name), short: s(v.short), temperature: s(v.temperature), humidity: s(v.humidity), valve: valveList(v.valve) }));
   }
 
   private _onRoomsOpt(ev: CustomEvent<{ value: Record<string, unknown> }>): void {
@@ -330,7 +333,7 @@ export class ImpiantoOverviewCardEditor extends LitElement {
           ? html`<div class="rb">
               <ha-form
                 .hass=${this.hass}
-                .data=${{ name: r.name, short: r.short, temperature: r.temperature, humidity: r.humidity }}
+                .data=${{ name: r.name, short: r.short, temperature: r.temperature, humidity: r.humidity, valve: r.valve }}
                 .schema=${ROOM_SCHEMA}
                 .computeLabel=${(s: FormSchema) => LABELS[s.name] ?? s.name}
                 @value-changed=${(e: CustomEvent<{ value: Record<string, unknown> }>) => this._onRoom(i, e)}

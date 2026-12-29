@@ -9,6 +9,8 @@ export interface RoomDef {
   short?: string;
   temperature: string;
   humidity: string;
+  /** apertura (0-100 %) delle valvole termostatiche della stanza, una o più entità */
+  valve?: string[];
 }
 
 /** Le stanze con i sensori MQTT di partenza. Il bagno verde non ha ancora il sensore (l'umidostato Sonoff va cambiato). */
@@ -73,11 +75,30 @@ export interface RoomValue {
   room: RoomDef;
   t: number | null;
   h: number | null;
+  /** apertura media delle valvole; null se non rispondono, undefined se la stanza non ne ha */
+  v?: number | null;
+}
+
+/** Elenco di entità da un testo o da una lista. */
+export function valveList(raw: unknown): string[] {
+  const items = Array.isArray(raw) ? raw : [raw];
+  return [...new Set(items.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean))];
+}
+
+/** Media delle aperture che rispondono, fra 0 e 100. */
+export function valveOpening(states: (string | null | undefined)[]): number | null {
+  const ns = states.map(toNum).filter((n): n is number => n !== null);
+  return ns.length ? Math.max(0, Math.min(100, ns.reduce((a, b) => a + b, 0) / ns.length)) : null;
 }
 
 /** Valori correnti di ogni stanza, dai sensori. */
 export function roomValues(rooms: RoomDef[], stateOf: (entityId: string) => string | null | undefined): RoomValue[] {
-  return rooms.map((room) => ({ room, t: toNum(stateOf(room.temperature)), h: toNum(stateOf(room.humidity)) }));
+  return rooms.map((room) => ({
+    room,
+    t: toNum(stateOf(room.temperature)),
+    h: toNum(stateOf(room.humidity)),
+    ...(room.valve?.length ? { v: valveOpening(room.valve.map(stateOf)) } : {}),
+  }));
 }
 
 /** La stanza è «presente» se almeno uno dei suoi sensori esiste in Home Assistant (anche non disponibile). */
@@ -126,7 +147,8 @@ export function normalizeRooms(raw: unknown): RoomDef[] {
     const humidity = typeof o.humidity === "string" ? o.humidity.trim() : "";
     if (!name || (!temperature && !humidity)) return;
     const id = typeof o.id === "string" && o.id.trim() ? o.id.trim() : `stanza${i + 1}`;
-    out.push({ id, name, ...(typeof o.short === "string" && o.short.trim() ? { short: o.short.trim() } : {}), temperature, humidity });
+    const valve = valveList(o.valve);
+    out.push({ id, name, ...(typeof o.short === "string" && o.short.trim() ? { short: o.short.trim() } : {}), temperature, humidity, ...(valve.length ? { valve } : {}) });
   });
   return out.length ? out : DEFAULT_ROOMS;
 }

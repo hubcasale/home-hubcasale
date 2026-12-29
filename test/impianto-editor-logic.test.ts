@@ -114,3 +114,12 @@ test("editor: il colore della scheda si scrive solo se scelto, e «nessuno» lo 
   // uno YAML con `color: none` scritto a mano si legge come «nessun colore»
   assert.equal(generalValues({ ...BASE, color: "none" }).color, "");
 });
+
+test("stanze: le valvole si leggono, si salvano e si tolgono", () => {
+  const cfg = { type: "x", rooms: { rooms: [{ id: "a", name: "A", temperature: "sensor.a", humidity: "", valve: "number.v1" }] } };
+  const d = roomDrafts(cfg);
+  assert.deepEqual(d[0].valve, ["number.v1"]);
+  const saved = setRooms(cfg, updateRoom(d, 0, { valve: ["number.v1", "number.v2"] }));
+  assert.deepEqual((saved.rooms as { rooms: { valve?: string[] }[] }).rooms[0].valve, ["number.v1", "number.v2"]);
+  assert.equal("valve" in (setRooms(cfg, updateRoom(d, 0, { valve: [] })).rooms as { rooms: object[] }).rooms[0], false);
+});

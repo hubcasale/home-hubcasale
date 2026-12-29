@@ -189,12 +189,20 @@ export class ImpiantoRoomsCard extends LitElement {
     this._dialog = d;
   }
 
-  private _column(v: RoomValue, wins: OpenWindow[]) {
+  /** Apertura della valvola termostatica: arancione se passa acqua, grigia se è chiusa. */
+  private _valve(v: RoomValue) {
+    if (v.v === undefined) return html`<div class="valve none"></div>`;
+    const open = v.v !== null && v.v >= 0.5;
+    return html`<div class=${open ? "valve open" : "valve"}><ha-icon icon=${v.v === null || open ? "mdi:radiator" : "mdi:radiator-disabled"}></ha-icon><span>${v.v === null ? "–" : html`${Math.round(v.v)}<span class="pc"> %</span>`}</span></div>`;
+  }
+
+  private _column(v: RoomValue, wins: OpenWindow[], valves: boolean) {
     const missing = v.t === null && v.h === null;
     const color = v.t === null ? "var(--secondary-text-color)" : TEMP_COLOR[tempClass(v.t)];
     const frac = v.t === null ? 0.04 : Math.max(0.1, barFraction(v.t));
     const hcol = v.h === null ? "var(--secondary-text-color)" : HUM_COLOR[humClass(v.h)];
-    const title = missing ? `${v.room.name}: sensore non disponibile` : `${v.room.name}: ${fmtNum(v.t)} °C, ${v.h === null ? "–" : Math.round(v.h)} %`;
+    const vtext = v.v === undefined ? "" : v.v === null ? ", valvola sconosciuta" : v.v < 0.5 ? ", valvola chiusa" : `, valvola aperta al ${Math.round(v.v)} %`;
+    const title = missing ? `${v.room.name}: sensore non disponibile` : `${v.room.name}: ${fmtNum(v.t)} °C, umidità ${v.h === null ? "–" : `${Math.round(v.h)} %`}${vtext}`;
     return html`
       <div class=${missing ? "col off" : "col"} role=${missing ? "presentation" : "button"} tabindex=${missing ? "-1" : "0"} title=${title}
         @click=${() => !missing && this._open(v.room.id)}
@@ -206,7 +214,8 @@ export class ImpiantoRoomsCard extends LitElement {
             ${this._windowMark(wins)}
           </div>
         </div>
-        <div class="hum" style="color:${hcol}">${v.h === null ? "–" : `${Math.round(v.h)} %`}</div>
+        <div class="hum" style="color:${hcol}">${valves && v.h !== null ? html`<ha-icon icon="mdi:water"></ha-icon>` : nothing}<span>${v.h === null ? "–" : `${Math.round(v.h)} %`}</span></div>
+        ${valves ? this._valve(v) : nothing}
         <div class="nm">${shortName(v.room)}</div>
       </div>
     `;
@@ -219,13 +228,14 @@ export class ImpiantoRoomsCard extends LitElement {
     const target = this._target();
     const embedded = this._config.embedded === true;
     const wins = this._windows();
+    const valves = values.some((v) => v.v !== undefined);
     const shown = new Set(values.map((v) => v.room.temperature));
     // aperte da poco in stanze che qui non ci sono (o senza stanza): si dicono con un'etichetta
     const elsewhere = wins.filter((w) => !w.da_chiudere && !shown.has(w.stanza));
     const close = closeText(wins, Date.now());
     const targetFrac = target === null || target < BAR_MIN || target > BAR_MAX ? null : barFraction(target);
     const body = html`
-      <div class="rooms">
+      <div class="rooms ${valves ? "valves" : ""} ${values.length > 8 ? "many" : ""}">
         <div class="head">
           <h3>${this._config.title ?? "Stanze"}</h3>
           <div class="sum">
@@ -242,7 +252,7 @@ export class ImpiantoRoomsCard extends LitElement {
           ${targetFrac === null
             ? nothing
             : html`<div class="tline" style="bottom:calc(var(--below) + (100% - var(--below)) * ${targetFrac.toFixed(4)})"><span>obiettivo ${fmtNum(target)}</span></div>`}
-          ${values.map((v) => this._column(v, wins.filter((w) => w.stanza && w.stanza === v.room.temperature)))}
+          ${values.map((v) => this._column(v, wins.filter((w) => w.stanza && w.stanza === v.room.temperature), valves))}
         </div>
       </div>
     `;
@@ -273,6 +283,10 @@ export class ImpiantoRoomsCard extends LitElement {
       box-sizing: border-box;
       /* spazio sotto le colonne: umidità (6 + 20) e nome su due righe (3 + 27) */
       --below: 56px;
+    }
+    /* una riga in più per l'apertura delle valvole (3 + 20) */
+    .rooms.valves {
+      --below: 79px;
     }
     .head {
       display: flex;
@@ -365,7 +379,9 @@ export class ImpiantoRoomsCard extends LitElement {
     }
     .col {
       display: grid;
-      grid-template-rows: 1fr auto auto;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 1fr;
+      grid-auto-rows: auto;
       align-items: end;
       justify-items: center;
       cursor: pointer;
@@ -420,6 +436,35 @@ export class ImpiantoRoomsCard extends LitElement {
       color: var(--secondary-text-color);
       font-size: 16px;
     }
+    .hum,
+    .valve {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+    .hum ha-icon,
+    .valve ha-icon {
+      flex: none;
+      display: flex;
+      --mdc-icon-size: 12px;
+    }
+    .valve {
+      margin-top: 3px;
+      height: 20px;
+      font-size: 12.5px;
+      font-weight: 700;
+      line-height: 16px;
+      white-space: nowrap;
+      max-width: 100%;
+      color: var(--secondary-text-color);
+    }
+    .valve ha-icon {
+      --mdc-icon-size: 15px;
+    }
+    .valve.open {
+      color: #fb923c;
+    }
     .hum {
       margin-top: 6px;
       font-size: 12.5px;
@@ -466,11 +511,64 @@ export class ImpiantoRoomsCard extends LitElement {
       background: var(--secondary-background-color);
       padding: 0 4px;
     }
+    /* tante stanze in poco spazio: niente goccia e testi un po' più piccoli */
+    @container (max-width: 760px) {
+      .many .hum {
+        padding: 2px 6px;
+        font-size: 12px;
+      }
+      .many .hum ha-icon {
+        display: none;
+      }
+      .many .valve {
+        font-size: 11.5px;
+        letter-spacing: -0.2px;
+      }
+      .many .valve ha-icon {
+        --mdc-icon-size: 13px;
+      }
+      .many .nm {
+        font-size: 10.5px;
+      }
+    }
     /* su schermi stretti (telefono) i testi si riducono per non spezzare i nomi */
     @container (max-width: 480px) {
       .rooms {
         padding: 12px 10px 8px;
         --below: 49px;
+      }
+      .rooms.valves {
+        --below: 69px;
+      }
+      .valve {
+        margin-top: 2px;
+        height: 18px;
+        font-size: 10.5px;
+        letter-spacing: -0.3px;
+      }
+      .valve ha-icon {
+        --mdc-icon-size: 12px;
+      }
+      .hum ha-icon {
+        display: none;
+      }
+      .many .hum {
+        font-size: 10.5px;
+        padding: 1px 3px;
+      }
+      .many .nm {
+        font-size: 8.5px;
+      }
+      .many .valve {
+        font-size: 10.5px;
+        gap: 1px;
+      }
+      .many .valve ha-icon {
+        --mdc-icon-size: 11px;
+      }
+      /* il segno % non ci sta: lo dice l'icona del termosifone */
+      .many .valve .pc {
+        display: none;
       }
       .area {
         gap: 3px;
