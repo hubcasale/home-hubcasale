@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -35,6 +36,7 @@ from .pannello import (
     rooms_text, schedule_to_days, settings_to_panel, shelly_power_url,
 )
 from .schedule import Schedule
+from .valvole import ValveRoom, all_known, bars_text, enough, room_from_state, rooms_ask
 
 _LOGGER = logging.getLogger(__name__)
 #: risposte a «in casa non c'è nessuno»
@@ -45,6 +47,10 @@ BOILER_RETRY = timedelta(minutes=3)      # se il cloud della caldaia sbaglia si 
 BOILER_TRIES = 5                         # ... al massimo tante volte
 BOILER_IDLE_SECONDS = 30
 PANEL_CONFIRM_SECONDS = 8   # quanto si aspetta che il pannello confermi un timer
+VALVES_REPEAT = timedelta(minutes=2)     # ogni quanto si ripete al pannello se le stanze chiedono (la richiesta gli scade dopo 10)
+VALVES_WAIT = timedelta(minutes=5)       # quanto si aspetta una stanza che non si legge prima di dire «non chiedono»
+VALVES_STALE = timedelta(hours=3)        # un termometro muto da tanto non vale più (come nel pannello)
+BARS_EVERY = timedelta(seconds=15)       # le barre sullo schermo non si mandano più spesso di così
 PANEL_CONFIRM_SKEW = 120    # differenza ammessa fra l'orologio del pannello e quello di Home Assistant
 
 
@@ -121,6 +127,11 @@ class TermoController:
         self._rooms_sent: tuple[tuple[str, str], datetime] | None = None    # ultimo elenco di stanze (testo e calcolo) mandato al pannello, e quando
         self._rooms_wait: datetime | None = None    # da quando si aspetta che MQTT ritrovi i sensori delle stanze
         self._rooms_lost: set[str] = set()          # ... e quelli dati per persi
+        # le stanze con le valvole: chiedono calore? (None = non si sa) e l'ultima cosa detta al pannello
+        self.valves_asking: bool | None = None
+        self._valves_sent: tuple[tuple[int, int, int], datetime] | None = None
+        self._valves_lost: datetime | None = None                   # da quando manca la lettura di una stanza che conta
+        self._bars_sent: tuple[str, datetime] | None = None         # le barre delle stanze mandate allo schermo del pannello
 
     # ------------------------------------------------------------------ entità collegate
     @property
@@ -445,6 +456,7 @@ class TermoController:
             if self.available:
                 self._panel_run(now)
             else:
+                self._valves_sent = self._bars_sent = None      # quando torna va ridetto subito
                 if self.timer_until is not None and now >= self.timer_until:
                     self._cancel_timer_quiet()      # pannello scollegato: il timer che si conosceva è finito lo stesso
                 self._watch_away(now)
@@ -1104,6 +1116,7 @@ class TermoController:
                                                       "rooms_modes": self._panel_rooms_modes(),
                                                       "rooms_temp": valid_temp(self._panel_state("casa_stanze"))},
             "rooms": self.rooms_info() if self.panel is not None else [],
+            "valves": self.valves_info() if self.panel is not None else None,
         }
 
     # ------------------------------------------------------------------ termostato a muro (pannello ESPHome)
@@ -1178,6 +1191,8 @@ class TermoController:
             self._save_soon()
         self._panel_away(now)
         self._panel_push_rooms(now)
+        self._panel_valves(now)
+        self._panel_bars(now)
 
     @property
     def timer_plan(self) -> bool:
@@ -1536,6 +1551,110 @@ class TermoController:
                 info["plug_url"] = self._plug_url_of(r["plug"])
             out.append(info)
         return out
+
+    # ---- le stanze con le valvole decidono quanto gira la pompa (valvole.py)
+    def _valve_rooms(self) -> list[ValveRoom]:
+        """Le stanze di Better Thermostat, che muove le valvole: si trovano da sole."""
+        rooms = []
+        reg = er.async_get(self.hass)
+        for e in reg.entities.values():
+            if e.platform != "better_thermostat" or e.domain != "climate" or e.disabled_by is not None:
+                continue
+            st = self.hass.states.get(e.entity_id)
+            name = (st.name if st is not None else None) or e.name or e.original_name or e.entity_id
+            rooms.append(room_from_state(name, st.state if st is not None else None, st.attributes if st is not None else {},
+                                         e.entity_id, e.entity_id in self.settings.valves_skip, self._probe_stale(reg, e.config_entry_id)))
+        return sorted(rooms, key=lambda r: r.name.lower())
+
+    def _probe_stale(self, reg: er.EntityRegistry, entry_id: str | None) -> bool:
+        """Il termometro scelto in Better Thermostat è muto da troppo? Vale per i sensori MQTT, che si fanno sentire anche
+        quando la temperatura non cambia; gli altri (per esempio un modello) si aggiornano solo ai cambi."""
+        entry = self.hass.config_entries.async_get_entry(entry_id) if entry_id else None
+        probe = entry.data.get("temperature_sensor") if entry is not None else None
+        ent = reg.async_get(probe) if isinstance(probe, str) else None
+        st = self.hass.states.get(probe) if ent is not None and ent.platform == "mqtt" else None
+        return st is not None and dt_util.utcnow() - st.last_reported > VALVES_STALE
+
+    def _panel_valves_ready(self) -> bool:
+        """Il firmware del pannello conosce la regola delle stanze (dal 30/12/2026)?"""
+        return self.hass.services.has_service("esphome", f"{self.panel_prefix}stanze_chiedono")
+
+    def valves_info(self) -> dict[str, Any]:
+        return {
+            "ready": self._panel_valves_ready(),
+            "asking": self.valves_asking,
+            "rooms": [{"entity": r.entity, "name": r.name, "skip": r.skip, "readable": r.readable, "temp": r.temp, "target": r.target, "opening": r.opening, "out": r.out,
+                       "missing": round(r.missing, 2)} for r in self._valve_rooms()],
+        }
+
+    @callback
+    def _panel_valves(self, now: datetime) -> None:
+        """Dice al pannello se le stanze chiedono: subito quando cambia, e comunque ogni 2 minuti. Se le stanze non si
+        leggono tace, e dopo 10 minuti il pannello torna da solo alla temperatura della casa."""
+        if not self._panel_valves_ready():
+            self.valves_asking = self._valves_sent = None
+            return
+        s = self.settings
+        if not s.valves_ask:
+            self.valves_asking = None
+            if self._valves_sent is not None:
+                self._valves_sent = None
+                self._valves_tell((-1, 0, 0))
+            return
+        rooms = self._valve_rooms()
+        self._valves_lost = None if all_known(rooms) else self._valves_lost or now
+        if not enough(rooms):
+            self.valves_asking = None
+            return
+        if self.expected is None:
+            before = False                  # fuori fascia non si scalda: la fascia nuova comincia con le soglie di partenza
+        elif self.valves_asking is None:
+            before = self._device()[3] == "heating"     # dopo un riavvio si riprende da quello che sta facendo il pannello
+        else:
+            before = self.valves_asking
+        ask = rooms_ask(before, rooms, s)
+        if not ask and self._valves_lost is not None and now - self._valves_lost < VALVES_WAIT:
+            return              # dopo un riavvio le stanze tornano una alla volta: prima di fermare si aspettano tutte
+        self.valves_asking = ask
+        data = (int(self.valves_asking), s.valves_min_on, s.valves_min_off)
+        if self._valves_sent is not None and self._valves_sent[0] == data and now - self._valves_sent[1] < VALVES_REPEAT:
+            return
+        self._valves_sent = (data, now)
+        self._valves_tell(data)
+
+    @callback
+    def _panel_bars(self, now: datetime) -> None:
+        """Obiettivo e apertura delle valvole di ogni stanza per le barre sullo schermo del pannello (dal 30/12/2026)."""
+        if not self.hass.services.has_service("esphome", f"{self.panel_prefix}stanze_barre"):
+            self._bars_sent = None
+            return
+        text = bars_text(r for r in self._valve_rooms() if r.readable)
+        if self._bars_sent is None:
+            if not text:
+                return
+        elif now - self._bars_sent[1] < (VALVES_REPEAT if text == self._bars_sent[0] else BARS_EVERY):
+            return
+        self._bars_sent = (text, now)
+
+        def _failed() -> None:
+            self._bars_sent = None
+        self._panel_tell("stanze_barre", {"stanze": text}, _failed)
+
+    def _valves_tell(self, data: tuple[int, int, int]) -> None:
+        def _failed() -> None:
+            self._valves_sent = None
+        self._panel_tell("stanze_chiedono", {"chiedono": data[0], "minimo_acceso": data[1], "minimo_spento": data[2]}, _failed)
+
+    def _panel_tell(self, action: str, data: dict[str, Any], failed: Callable[[], None]) -> None:
+        # non con _call_many: lì ogni invio vale come «comando nostro» e per 20 secondi coprirebbe i cambi fatti a mano
+        async def _run() -> None:
+            try:
+                await self.hass.services.async_call("esphome", f"{self.panel_prefix}{action}", data, blocking=True)
+            except Exception as err:  # noqa: BLE001 - pannello scollegato: gli errori di ESPHome non sono HomeAssistantError
+                failed()
+                _LOGGER.debug("Azione %s non arrivata al termostato a muro: %s", action, err)
+
+        self.hass.async_create_task(_run())
 
     def _panel_rooms_modes(self) -> bool:
         """Il firmware del pannello conosce mediana, finestre e stufetta (dal 24/12/2026)?"""

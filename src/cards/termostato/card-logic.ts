@@ -1,5 +1,5 @@
 // Logica pura della scheda del termostato: nessuna dipendenza da Lit o da Home Assistant, si prova con node:test.
-import type { FloorInfo, ScheduleData, SlotData, TermoMode, TermoSettings, RoomsCalc } from "./types";
+import type { FloorInfo, ScheduleData, SlotData, TermoMode, TermoSettings, RoomsCalc, ValveRoomInfo } from "./types";
 
 export const MODE_LABEL: Record<TermoMode, string> = {
   programma: "Programma",
@@ -295,12 +295,32 @@ export function validateSettings(s: TermoSettings): string[] {
       if (r.plug && !/^sensor\.[a-z0-9_]+$/.test(r.plug)) errs.push(`Stanza «${r.name || i + 1}»: la presa va scritta come sensor.nome (il sensore della potenza).`);
     });
   }
+  if (s.valves_ask) {
+    if ((s.valves_stop ?? 0.1) >= (s.valves_start ?? 0.3)) errs.push("Stanze e pompa: «è arrivata» deve stare sotto lo scarto che fa partire la pompa.");
+    if ((s.valves_single ?? 1) < (s.valves_start ?? 0.3)) errs.push("Stanze e pompa: lo scarto di una stanza sola non può essere più piccolo di quello di più stanze.");
+  }
   if (s.floor_enabled) {
     if (s.floor_day < s.antigelo || s.floor_night < s.antigelo) errs.push("Le temperature minime non possono stare sotto l'antigelo.");
     if (s.floor_day + s.floor_hysteresis > s.max_target || s.floor_night + s.floor_hysteresis > s.max_target) errs.push("Minima più isteresi deve restare sotto l'obiettivo massimo.");
     if (parseHm(s.floor_night_start) === null || parseHm(s.floor_night_end) === null) errs.push("Gli orari della notte vanno scritti come 22:00.");
   }
   return errs;
+}
+
+/** Cosa chiedono adesso le stanze con le valvole, per le preferenze: «Bagno Verde 18,6 su 20 (84 %)», dalla più fredda. */
+export function valveRoomsText(all: ValveRoomInfo[], skip: string[] = []): string {
+  const rooms = all.filter((r) => !skip.includes(r.entity));
+  if (!all.length) return "Nessuna stanza di Better Thermostat trovata.";
+  const below = (r: ValveRoomInfo) => (r.readable && !r.out ? r.target! - r.temp! : 0);
+  const one = (r: ValveRoomInfo) => `${r.name} ${fmtTemp(r.temp!)} su ${fmtTemp(r.target!)}${r.opening === null ? "" : ` (${Math.round(r.opening)} %)`}`;
+  const cold = rooms.filter((r) => below(r) > 0.001).sort((a, b) => below(b) - below(a));
+  const out = rooms.filter((r) => r.out).map((r) => r.name);
+  const lost = rooms.filter((r) => !r.readable).map((r) => r.name);
+  const parts = [cold.length ? `Sotto l'obiettivo: ${cold.map(one).join(", ")}.` : lost.length + out.length === 0 ? "Tutte le stanze sono arrivate." : "Le altre stanze sono arrivate."];
+  if (lost.length === rooms.length && rooms.length) parts.shift();
+  if (out.length) parts.push(`Spente o con la finestra aperta: ${out.join(", ")}.`);
+  if (lost.length) parts.push(`Non si leggono: ${lost.join(", ")}.`);
+  return parts.join(" ");
 }
 
 /** Le soglie con cui un altro dispositivo (la centralina) blocca la pompa dei radiatori, per mostrarle nelle preferenze. */

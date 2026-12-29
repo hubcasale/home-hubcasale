@@ -271,3 +271,21 @@ test("col termostato a muro conta la temperatura con cui regola lui", () => {
   assert.equal(roomSensor({ panel: { entities: { casa_stanze: "sensor.muro_casa" } }, sources }), "sensor.muro_casa");
   assert.equal(roomSensor({ panel: { entities: {} }, sources }), null);
 });
+
+import { valveRoomsText } from "../src/cards/termostato/card-logic";
+test("stanze e pompa: testo e controlli delle preferenze", () => {
+  const r = (name: string, temp: number, opening: number | null = 0, altro = {}) => ({ entity: `climate.${name}`, skip: false, readable: true, name, temp, target: 20, opening, out: false, missing: 0, ...altro });
+  const muta = r("Studio", 0, null, { temp: null, target: null, readable: false });
+  const verde = `Bagno Verde ${fmtTemp(18.6)} su ${fmtTemp(20)} (84 %)`;
+  assert.equal(valveRoomsText([]), "Nessuna stanza di Better Thermostat trovata.");
+  assert.equal(valveRoomsText([r("Cucina", 20.5)]), "Tutte le stanze sono arrivate.");
+  assert.equal(valveRoomsText([r("Matilde", 19.8, 12), r("Bagno Verde", 18.6, 84), r("Ingresso", 17, 0, { out: true })]),
+    `Sotto l'obiettivo: ${verde}, Matilde ${fmtTemp(19.8)} su ${fmtTemp(20)} (12 %). Spente o con la finestra aperta: Ingresso.`);
+  assert.equal(valveRoomsText([r("Cucina", 20.5), muta]), "Le altre stanze sono arrivate. Non si leggono: Studio.");
+  assert.equal(valveRoomsText([muta]), "Non si leggono: Studio.");
+  assert.equal(valveRoomsText([r("Cucina", 20.5), r("Bagno Verde", 18.6, 84)], ["climate.Bagno Verde"]), "Tutte le stanze sono arrivate.");
+  assert.equal(validateSettings({ ...S, valves_ask: true }).length, 0);
+  assert.equal(validateSettings({ ...S, valves_ask: true, valves_start: 0.3, valves_stop: 0.3 }).length, 1);
+  assert.equal(validateSettings({ ...S, valves_ask: true, valves_start: 0.5, valves_single: 0.4 }).length, 1);
+  for (const k of ["block_valves", "valves_ask", "valves_rooms", "valves_start", "valves_single", "valves_stop", "valves_skip", "valves_min_on", "valves_min_off"]) assert.ok(HELP[k], k);
+});

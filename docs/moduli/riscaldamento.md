@@ -106,6 +106,17 @@ Quadrante con l'ago, + e −, modalità Programma / Manuale / Timer / Spento, pr
 
 **Le stanze del termostato a muro (dalla 0.11.0).** Col termostato a muro le preferenze hanno il blocco **«Stanze»**: per ogni stanza un nome, il sensore di temperatura, il tipo (giorno, notte, bagno, altro) e un **peso** (0 = si mostra ma non conta nella media). Home Hubcasale trova da solo l'argomento MQTT di ogni sensore Zigbee2MQTT e manda l'elenco al pannello (azione `imposta_stanze`, solo quando cambia: lo riconosce dall'impronta che il pannello pubblica). Il pannello legge i sensori **direttamente da MQTT**, anche senza Home Assistant, e calcola la temperatura della casa in uno di tre modi: **mediana** (la stanza di mezzo; con un numero pari la media delle due centrali), **senza estremi** (con almeno 4 sensori validi la media senza la stanza più calda e la più fredda) o **media** di tutte. Un sensore che tace da più di 3 ore non conta. Se risponde meno del 60 % delle stanze che contano il pannello usa la temperatura della casa da Home Assistant, e se manca anche quella la sua sonda. Un sensore che non è Zigbee2MQTT (per esempio uno Shelly) il pannello non lo può leggere: la scheda lo segnala. Al massimo 10 stanze.
 
+**Le stanze comandano la pompa (dalla 0.21.0).** Con le valvole termostatiche mosse da [Better Thermostat](https://github.com/KartoffelToby/better_thermostat) ogni stanza ha il suo obiettivo. Il blocco **«Stanze e pompa»** delle preferenze (compare se c'è almeno una stanza di Better Thermostat, che si trova da sola) fa decidere a loro quanto scaldare dentro le fasce del programma, invece che a una sola temperatura per tutta la casa. È spento all'inizio.
+
+- **Parte** con almeno 2 stanze sotto il loro obiettivo di 0,3 °C, o con una sola sotto di 1 °C.
+- **Si ferma** quando ne restano meno di 2 ancora sotto di più di 0,1 °C. Una stanza rimasta sola tiene accesa la pompa finché le manca almeno metà dello scarto «una sola» (0,5 °C).
+- **Tempi minimi**: 10 minuti accesa e 10 ferma; all'inizio di una fascia parte subito, alla fine si ferma subito.
+- **Non contano** le stanze spente, con la finestra aperta o con la valvola chiusa.
+- **Vale solo nelle fasce del programma**: col timer, in manuale, fuori programma e per le minime decide la temperatura della casa. La temperatura della fascia, con questa regola, non conta.
+- **Se Home Assistant si ferma**, o si leggono meno di metà delle stanze, dopo 10 minuti il pannello torna da solo alla temperatura della casa.
+
+Serve il firmware del termostato a muro dal 30/12/2026. Lo stesso firmware mostra sullo schermo una barra per stanza con temperatura, obiettivo e apertura della valvola.
+
 **Timer con partenza (dalla 0.14.0).** Il timer del termostato a muro e quello della stufa a pellet partono **adesso** o **a un orario** (entro 24 ore: un orario già passato vale per domani) e alla fine fanno quello che scegli:
 
 - **Programma**: si segue il programma settimanale. Se era fermo, si riaccende.

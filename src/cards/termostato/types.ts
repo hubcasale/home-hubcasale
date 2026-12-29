@@ -61,11 +61,37 @@ export interface TermoSettings {
   /** stanze del termostato a muro e come se ne ricava la temperatura della casa */
   rooms?: RoomSetting[];
   rooms_calc?: RoomsCalc;
+  /** le stanze con le valvole decidono quanto gira la pompa dentro le fasce (dalla 0.21.0) */
+  valves_ask?: boolean;
+  valves_rooms?: number;
+  valves_start?: number;
+  valves_single?: number;
+  valves_stop?: number;
+  valves_min_on?: number;
+  valves_min_off?: number;
+  /** stanze (climate.*) che si vedono ma non decidono */
+  valves_skip?: string[];
   floor_day: number;
   floor_night: number;
   floor_night_start: string;
   floor_night_end: string;
   floor_hysteresis: number;
+}
+
+/** Una stanza con la valvola termostatica: quanto le manca (0 se non conta) e quanto è aperta la valvola in %. */
+export interface ValveRoomInfo {
+  entity: string;
+  /** esclusa nelle preferenze */
+  skip: boolean;
+  /** falso se il suo termometro o Better Thermostat non rispondono */
+  readable: boolean;
+  name: string;
+  temp: number | null;
+  target: number | null;
+  opening: number | null;
+  /** spenta o con la finestra aperta: adesso non conta */
+  out: boolean;
+  missing: number;
 }
 
 /** La minima che vale adesso (null = spente o non applicabili: senza sensore che regola, casa vuota, timer). */
@@ -125,4 +151,6 @@ export interface TermoInfo {
   panel?: { entities: Record<string, string>; state: string | null; reason: string | null; rooms?: string | null; rooms_temp?: number | null; rooms_modes?: boolean } | null;
   /** le stanze con l'argomento MQTT trovato (null = il pannello non può leggere quel sensore) */
   rooms?: (Omit<RoomSetting, "topic"> & { topic: string | null; manual?: boolean; window_topic?: string | null; plug_url?: string | null })[];
+  /** le stanze con le valvole: `ready` = il firmware del termostato a muro sa usarle, `asking` = chiedono calore (null = non si sa) */
+  valves?: { ready: boolean; asking: boolean | null; rooms: ValveRoomInfo[] } | null;
 }

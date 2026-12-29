@@ -224,6 +224,57 @@ export const HELP: Record<string, HelpText> = {
     when: "Falle finire quando parte la prima fascia del mattino.",
     suggested: "Dalle 22:00 alle 05:00.",
   },
+  block_valves: {
+    title: "Stanze e pompa",
+    what: "Dentro le fasce del programma la pompa dei termosifoni gira finché le stanze con le valvole hanno bisogno di calore, invece di seguire una sola temperatura per tutta la casa. Ogni stanza ha il suo obiettivo.",
+    when: "Quando ci sono le valvole termostatiche comandate da Better Thermostat.",
+  },
+  valves_ask: {
+    title: "Le stanze comandano la pompa",
+    what: "Il programma dice solo in quali ore si può scaldare; quanto gira la pompa lo decidono le stanze. La temperatura scritta nella fascia non conta, contano gli obiettivi delle stanze.",
+    when: "Se alcune stanze restano fredde perché la casa in media è già arrivata. Le stanze spente o con la finestra aperta non contano.",
+  },
+  valves_rooms: {
+    title: "Parte con almeno",
+    what: "Quante stanze devono essere fredde insieme perché la pompa parta.",
+    when: "Alzalo se la pompa parte troppo spesso.",
+    suggested: "2 stanze.",
+  },
+  valves_start: {
+    title: "Sotto l'obiettivo di",
+    what: "Quanto devono essere sotto il loro obiettivo quelle stanze per far partire la pompa.",
+    when: "Più è grande, meno volte parte e più la temperatura oscilla.",
+    suggested: "0,3 °C.",
+  },
+  valves_single: {
+    title: "Oppure una sola, sotto di",
+    what: "Una stanza sola fa partire la pompa se è molto fredda. Rimasta sola, la tiene accesa finché le manca metà di questo valore.",
+    when: "Serve a non lasciare al freddo una stanza, senza far girare la pompa per un termosifone quando manca poco.",
+    suggested: "1 °C.",
+  },
+  valves_stop: {
+    title: "Una stanza è arrivata a meno di",
+    what: "Una stanza non chiede più calore quando le manca al massimo questo. A quel punto la valvola è quasi chiusa.",
+    when: "Deve essere più piccolo dello scarto che fa partire la pompa.",
+    suggested: "0,1 °C.",
+  },
+  valves_skip: {
+    title: "Stanze che decidono",
+    what: "Solo le stanze accese qui fanno partire e fermare la pompa. Le altre si scaldano quando la pompa gira, e si vedono lo stesso sullo schermo.",
+    when: "Spegni una stanza se la sua temperatura è solo stimata o arriva a gradi interi.",
+  },
+  valves_min_on: {
+    title: "Pompa accesa almeno",
+    what: "Quando la pompa parte per le stanze, resta accesa almeno questi minuti. Alla fine della fascia si ferma comunque.",
+    when: "Evita accensioni brevi.",
+    suggested: "10 minuti.",
+  },
+  valves_min_off: {
+    title: "Pompa ferma almeno",
+    what: "Dopo essersi fermata, la pompa aspetta almeno questi minuti prima di ripartire per le stanze. All'inizio di una fascia parte subito.",
+    when: "Evita continui avvii e arresti.",
+    suggested: "10 minuti.",
+  },
   floor_hysteresis: {
     title: "Quando scatta, scalda fino a minima +",
     what: "Quando la minima fa partire il riscaldamento, lo ferma solo quando la casa è salita di questi gradi sopra la minima. Prima di partire la casa deve restare sotto la minima per i minuti di conferma (Collegamenti); se è un grado sotto parte subito.",

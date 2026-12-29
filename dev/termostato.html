@@ -50,6 +50,10 @@ function mk(mode, i) {
       { name:"Bagno Verde", entity:"sensor.bagno_verde_umidostato_temperatura", weight:0, kind:"bagno" } ];
     settings.rooms_calc = params.get("calcolo") || "mediana";
     info.panel = { entities:{}, state:"Programma fino alle 22:30", reason:"dentro l'isteresi", rooms:"Soggiorno 19.5 · Cucina 19.4 · Camera Matilde (17.2 finestra) · Bagno Blu (21.4 dopo stufetta) · Bagno Verde (15.0)", rooms_temp: 19.45 };
+    settings.valves_skip = ["climate.ingresso"];
+    settings.valves_ask = params.get("valvole") !== "0";
+    info.valves = { ready: params.get("firmware") !== "vecchio", asking: true, rooms: [["Bagno Verde", 18.4, 20, 96], ["Camera Matilde", 19.8, 20, 12], ["Cucina", 20.5, 20, 0], ["Studio", 17, 19, 0, true], ["Ingresso", 18.5, 19, 30]]
+      .map(([name, temp, target, opening, out]) => ({ entity: "climate." + name.toLowerCase().replaceAll(" ", "_"), skip: name === "Ingresso", readable: true, name, temp, target, opening, out: !!out, missing: out || !opening ? 0 : target - temp })) };
     info.rooms = settings.rooms.map((r) => ({ ...r, topic: r.entity.startsWith("sensor.bagno_verde") ? null : "zigbee2mqtt/Sensore " + r.name, ...(r.window ? { window_topic: "zigbee2mqtt/Finestra " + r.name } : {}), ...(r.plug ? { plug_url: "http://192.0.2.66/status" } : {}) }));
   }
   const states = {

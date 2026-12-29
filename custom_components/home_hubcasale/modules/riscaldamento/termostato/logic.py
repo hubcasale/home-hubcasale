@@ -83,6 +83,15 @@ class Settings:
     # rooms_calc = come si calcola la casa: "media", "estremi" (media senza la piu' alta e la piu' bassa), "mediana"
     rooms: tuple = field(default_factory=tuple)
     rooms_calc: str = "estremi"
+    # le stanze con le valvole (Better Thermostat) decidono quanto gira la pompa dentro le fasce, vedi valvole.py
+    valves_ask: bool = False
+    valves_rooms: int = 2                 # parte con tante stanze ...
+    valves_start: float = 0.3             # ... sotto il loro obiettivo di tanto
+    valves_single: float = 1.0            # oppure con una sola, sotto di tanto
+    valves_stop: float = 0.1              # una stanza è arrivata quando le manca al massimo tanto
+    valves_min_on: int = 10               # tempi minimi della pompa accesa e ferma, in minuti
+    valves_min_off: int = 10
+    valves_skip: tuple[str, ...] = field(default_factory=tuple)    # stanze (climate.*) che si vedono ma non decidono
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "Settings":
@@ -138,12 +147,19 @@ class Settings:
             floor_night_start=_hhmm_or(self.floor_night_start, "22:00"),
             floor_night_end=_hhmm_or(self.floor_night_end, "05:00"),
             floor_hysteresis=min(max(round(self.floor_hysteresis, 1), 0.3), 3.0),
+            valves_rooms=min(max(self.valves_rooms, 1), 6),
+            valves_start=(start := min(max(round(self.valves_start, 1), 0.2), 1.5)),
+            valves_single=min(max(round(self.valves_single, 1), start), 3.0),
+            valves_stop=round(min(max(round(self.valves_stop, 1), 0.0), start - 0.1), 1),
+            valves_min_on=min(max(self.valves_min_on, 0), 60),
+            valves_min_off=min(max(self.valves_min_off, 0), 60),
             rooms_calc=self.rooms_calc if self.rooms_calc in ROOM_CALCS else "estremi",
         )
 
     def to_dict(self) -> dict[str, Any]:
         d = {f.name: getattr(self, f.name) for f in fields(self)}
         d["notify_targets"] = list(self.notify_targets)
+        d["valves_skip"] = list(self.valves_skip)
         d["rooms"] = [dict(r) for r in self.rooms]
         return d
 

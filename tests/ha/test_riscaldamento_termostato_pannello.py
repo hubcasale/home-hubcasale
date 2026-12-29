@@ -624,3 +624,179 @@ async def test_caldaia_ritenta_se_il_cloud_sbaglia(hass: HomeAssistant, freezer)
     for m in range(1, 40):
         await _tick(hass, freezer, datetime(2030, 10, 21, 12, m, tzinfo=ROME))
     assert len(volte) == 5 and [e.data["tag"] for e in avvisi] == ["termostato_caldaia_non_accesa"]
+
+
+# ---- le stanze con le valvole decidono quanto gira la pompa (30/12/2026)
+def _valvole(hass: HomeAssistant, calls: list[tuple], quante: int = 4) -> list[str]:
+    bt = MockConfigEntry(domain="better_thermostat", title="Stanze")
+    bt.add_to_hass(hass)
+    reg = er.async_get(hass)
+    ids = [reg.async_get_or_create("climate", "better_thermostat", f"s{i}", suggested_object_id=f"stanza_{i}", config_entry=bt,
+                                   original_name=f"Stanza {i}").entity_id for i in range(quante)]
+
+    async def _chiedono(call):
+        calls.append(("chiedono", call.data["chiedono"], call.data["minimo_acceso"], call.data["minimo_spento"]))
+    hass.services.async_register("esphome", "termostato_muro_stanze_chiedono", _chiedono)
+    return ids
+
+
+def _temperature(hass: HomeAssistant, ids: list[str], *temp: float | None) -> None:
+    for e, t in zip(ids, temp, strict=True):
+        if t is None:
+            hass.states.async_set(e, "unavailable")
+        else:
+            hass.states.async_set(e, "heat", {"current_temperature": t, "temperature": 20.0, "window_open": False,
+                                              "calibration_balance": f'{{"climate.v": {{"valve%": {max(0, (20 - t) * 60):.1f}}}}}'})
+
+
+SERA = datetime(2030, 10, 21, 20, 5, tzinfo=ROME)
+VALVOLE = {"valves_ask": True, "valves_min_on": 12, "valves_min_off": 8}
+
+
+def _dette(calls: list[tuple]) -> list[int]:
+    return [c[1] for c in calls if c[0] == "chiedono"]
+
+
+async def test_le_stanze_chiedono_e_si_ripete_ogni_due_minuti(hass: HomeAssistant, freezer) -> None:
+    ctl, _, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls)
+    _temperature(hass, v, 19.5, 19.6, 20.2, 20.2)
+    await _tick(hass, freezer, SERA)
+    assert calls[-1] == ("chiedono", 1, 12, 8) and ctl.info()["valves"]["asking"] is True
+    await _tick(hass, freezer, SERA + timedelta(seconds=60))
+    assert _dette(calls) == [1]
+    await _tick(hass, freezer, SERA + timedelta(seconds=130))
+    assert _dette(calls) == [1, 1]
+    _temperature(hass, v, 19.9, 19.9, 20.2, 20.2)
+    await _tick(hass, freezer, SERA + timedelta(seconds=150))         # cambiato: si dice subito
+    assert _dette(calls) == [1, 1, 0]
+    assert ctl._last_cmd is None or ctl._last_cmd < SERA              # non passa per un comando nostro sul termostato
+
+
+async def test_stanze_illeggibili_si_tace(hass: HomeAssistant, freezer) -> None:
+    ctl, _, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls)
+    _temperature(hass, v, 18.0, None, None, None)
+    await _tick(hass, freezer, SERA)
+    assert _dette(calls) == [] and ctl.info()["valves"]["asking"] is None
+
+
+async def test_dopo_un_riavvio_si_riprende_da_quello_che_fa_il_pannello(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls)
+    st = hass.states.get(ids["climate"])
+    hass.states.async_set(ids["climate"], "auto", {**st.attributes, "hvac_action": "heating"})
+    _temperature(hass, v, 19.8, 19.8, 20.2, 20.2)                     # non basta per partire, basta per continuare
+    await _tick(hass, freezer, SERA)
+    assert _dette(calls) == [1]
+
+
+async def test_fuori_fascia_si_torna_alle_soglie_di_partenza(hass: HomeAssistant, freezer) -> None:
+    _, _, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls)
+    _temperature(hass, v, 19.5, 19.5, 20.2, 20.2)
+    await _tick(hass, freezer, SERA)
+    _temperature(hass, v, 19.8, 19.8, 20.2, 20.2)
+    await _tick(hass, freezer, SERA + timedelta(minutes=5))
+    assert _dette(calls)[-1] == 1
+    await _tick(hass, freezer, datetime(2030, 10, 22, 2, 0, tzinfo=ROME))
+    assert _dette(calls)[-1] == 0
+
+
+async def test_regola_delle_stanze_spenta_si_dice_una_volta(hass: HomeAssistant, freezer) -> None:
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import Settings
+    ctl, _, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls)
+    _temperature(hass, v, 19.0, 19.0, 20.2, 20.2)
+    await _tick(hass, freezer, SERA)
+    ctl.update_settings(Settings.from_dict({"valves_ask": False}))
+    await _tick(hass, freezer, SERA + timedelta(minutes=5))
+    await _tick(hass, freezer, SERA + timedelta(minutes=10))
+    assert _dette(calls) == [1, -1]
+
+
+async def test_pannello_scollegato_o_vecchio(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, calls = await _setup(hass, VALVOLE)
+    await _tick(hass, freezer, SERA)
+    assert ctl.info()["valves"] == {"ready": False, "asking": None, "rooms": []}
+    v = _valvole(hass, calls)
+    _temperature(hass, v, 19.0, 19.0, 20.2, 20.2)
+    await _tick(hass, freezer, SERA + timedelta(seconds=20))
+    st = hass.states.get(ids["climate"])
+    hass.states.async_set(ids["climate"], "unavailable")
+    await _tick(hass, freezer, SERA + timedelta(seconds=40))
+    hass.states.async_set(ids["climate"], "auto", st.attributes)
+    await _tick(hass, freezer, SERA + timedelta(seconds=60))
+    assert _dette(calls) == [1, 1]                                    # appena torna si ridice, senza aspettare i 2 minuti
+
+
+async def test_errore_del_pannello_si_riprova(hass: HomeAssistant, freezer) -> None:
+    _, _, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls)
+    volte: list[int] = []
+
+    async def _rotto(call):
+        volte.append(1)
+        raise RuntimeError("scollegato")
+    hass.services.async_register("esphome", "termostato_muro_stanze_chiedono", _rotto)
+    _temperature(hass, v, 19.0, 19.0, 20.2, 20.2)
+    await _tick(hass, freezer, SERA)
+    prima = len(volte)
+    await _tick(hass, freezer, SERA + timedelta(seconds=20))
+    assert prima >= 1 and len(volte) > prima
+
+
+async def test_barre_delle_stanze_sullo_schermo(hass: HomeAssistant, freezer) -> None:
+    _, _, calls = await _setup(hass, {})                              # anche con la regola delle stanze spenta
+    v = _valvole(hass, calls, 3)
+    barre: list[str] = []
+
+    async def _barre(call):
+        barre.append(call.data["stanze"])
+    hass.services.async_register("esphome", "termostato_muro_stanze_barre", _barre)
+    _temperature(hass, v, 19.5, 20.5, None)
+    await _tick(hass, freezer, SERA)
+    assert barre[-1] == "stanza 0|19.5|20.0|30|0\nstanza 1|20.5|20.0|0|0"
+    n = len(barre)
+    await _tick(hass, freezer, SERA + timedelta(seconds=40))
+    assert len(barre) == n                                            # uguale: si ripete solo dopo 2 minuti
+    _temperature(hass, v, 19.6, 20.5, 18.0)
+    await _tick(hass, freezer, SERA + timedelta(seconds=60))
+    assert len(barre) > n and barre[-1].endswith("stanza 2|18.0|20.0|120|0")
+    n = len(barre)
+    await _tick(hass, freezer, SERA + timedelta(seconds=200))
+    assert len(barre) == n + 1
+    assert _dette(calls) == []
+
+
+async def test_stanza_che_non_si_legge_si_aspetta_prima_di_fermare(hass: HomeAssistant, freezer) -> None:
+    _, ids, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls)
+    _temperature(hass, v, 19.0, 19.0, 20.2, 20.2)
+    await _tick(hass, freezer, SERA)
+    assert _dette(calls)[-1] == 1
+    n = len(_dette(calls))
+    _temperature(hass, v, None, None, 20.2, 20.2)                     # riavvio: le stanze fredde tardano
+    await _tick(hass, freezer, SERA + timedelta(minutes=4))
+    assert len(_dette(calls)) == n
+    await _tick(hass, freezer, SERA + timedelta(minutes=10))          # non tornano: si decide con le altre
+    assert _dette(calls)[-1] == 0
+
+
+async def test_termometro_mqtt_muto_da_ore(hass: HomeAssistant, freezer) -> None:
+    ctl, _, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls, 2)
+    reg = er.async_get(hass)
+    mqtt = reg.async_get_or_create("sensor", "mqtt", "t0", suggested_object_id="t0").entity_id
+    modello = reg.async_get_or_create("sensor", "template", "t1", suggested_object_id="t1").entity_id
+    for i, sonda in enumerate((mqtt, modello)):
+        e = MockConfigEntry(domain="better_thermostat", title=f"b{i}", data={"temperature_sensor": sonda})
+        e.add_to_hass(hass)
+        reg.async_update_entity(v[i], config_entry_id=e.entry_id)
+        hass.states.async_set(sonda, "18.4")
+    _temperature(hass, v, 18.4, 18.4)
+    await _tick(hass, freezer, SERA)
+    prima = {r["entity"]: r["readable"] for r in ctl.info()["valves"]["rooms"]}
+    assert prima == {v[0]: False, v[1]: True}                         # otto ore dopo: conta solo l'età del sensore MQTT
+    hass.states.async_set(mqtt, "18.4", force_update=True)
+    assert all(r["readable"] for r in ctl.info()["valves"]["rooms"])

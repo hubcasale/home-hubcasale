@@ -1,15 +1,16 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
-import { clampStep, externalPumpBlock, externalPumpBlockText, fmtTemp, parseWatts, ROOMS_CALCS, roomsCalcLabel, validateSettings } from "./card-logic";
+import { clampStep, externalPumpBlock, externalPumpBlockText, fmtTemp, parseWatts, ROOMS_CALCS, roomsCalcLabel, validateSettings, valveRoomsText } from "./card-logic";
 import { HELP } from "./help";
 import "../sensori-comune/hh-sensore";
 import { rimandoSensori } from "../sensori-comune/hh-sensore";
 import type { Tipo } from "../sensori-comune/sensori-logic";
 import type { HomeAssistant, RoomSetting, TermoInfo, TermoSettings } from "./types";
 
-type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes" | "floor_day" | "floor_night" | "floor_hysteresis";
-type BoolKey = "frost_keep_heat" | "away_setback" | "away_ask" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled";
+type ValvesKey = "valves_rooms" | "valves_start" | "valves_single" | "valves_stop" | "valves_min_on" | "valves_min_off";
+type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes" | "floor_day" | "floor_night" | "floor_hysteresis" | ValvesKey;
+type BoolKey = "frost_keep_heat" | "away_setback" | "away_ask" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled" | "valves_ask";
 type TimeKey = "floor_night_start" | "floor_night_end";
 type BoilerKey = "boiler_program_switch" | "boiler_climate" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
@@ -28,7 +29,15 @@ const NUMS: Record<NumKey, NumField> = {
   floor_day: { key: "floor_day", label: "Minima di giorno", unit: "°C", min: 5, max: 25, step: 0.5 },
   floor_night: { key: "floor_night", label: "Minima di notte", unit: "°C", min: 5, max: 25, step: 0.5 },
   floor_hysteresis: { key: "floor_hysteresis", label: "Quando scatta, scalda fino a minima +", unit: "°C", min: 0.3, max: 3, step: 0.1 },
+  valves_rooms: { key: "valves_rooms", label: "Parte con almeno", unit: "st.", min: 1, max: 6, step: 1 },
+  valves_start: { key: "valves_start", label: "… sotto l'obiettivo di", unit: "°C", min: 0.2, max: 1.5, step: 0.1 },
+  valves_single: { key: "valves_single", label: "Oppure una sola, sotto di", unit: "°C", min: 0.2, max: 3, step: 0.1 },
+  valves_stop: { key: "valves_stop", label: "Una stanza è arrivata a meno di", unit: "°C", min: 0, max: 1, step: 0.1 },
+  valves_min_on: { key: "valves_min_on", label: "Pompa accesa almeno", unit: "min", min: 0, max: 60, step: 1 },
+  valves_min_off: { key: "valves_min_off", label: "Pompa ferma almeno", unit: "min", min: 0, max: 60, step: 1 },
 };
+/** Per le schede davanti a un'integrazione più vecchia, che non manda queste preferenze. */
+const VALVES_DEFAULT: Record<ValvesKey, number> = { valves_rooms: 2, valves_start: 0.3, valves_single: 1, valves_stop: 0.1, valves_min_on: 10, valves_min_off: 10 };
 
 interface Block {
   id: string;
@@ -40,6 +49,7 @@ interface Block {
 const BLOCKS: Block[] = [
   { id: "temperature", icon: "mdi:thermometer", title: "Temperature", helpId: "block_temperature" },
   { id: "rooms", icon: "mdi:home-thermometer-outline", title: "Stanze", helpId: "block_rooms" },
+  { id: "valves", icon: "mdi:radiator", title: "Stanze e pompa", helpId: "block_valves" },
   { id: "floor", icon: "mdi:thermometer-low", title: "Temperature minime", helpId: "block_floor" },
   { id: "timer", icon: "mdi:timer-outline", title: "Timer", helpId: "block_timer" },
   { id: "away", icon: "mdi:home-off", title: "Casa vuota", helpId: "block_away" },
@@ -69,7 +79,7 @@ export class TermostatoSettingsDialog extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener("keydown", this._onKey);
-    this._s = { ...this.info.settings, notify_targets: [...this.info.settings.notify_targets] };
+    this._s = { ...VALVES_DEFAULT, ...this.info.settings, notify_targets: [...this.info.settings.notify_targets] };
     this._src = {
       climate: this.info.sources.climate ?? "",
       temperature_sensor: this.info.sources.temperature_sensor ?? "",
@@ -91,7 +101,7 @@ export class TermostatoSettingsDialog extends LitElement {
   }
 
   private _step(f: NumField, dir: 1 | -1): void {
-    this._set(f.key, clampStep(this._s[f.key] + dir * f.step, f.min, f.max, f.step));
+    this._set(f.key, clampStep(this._s[f.key]! + dir * f.step, f.min, f.max, f.step));
   }
 
   private _typed(f: NumField, ev: Event): void {
@@ -191,6 +201,7 @@ export class TermostatoSettingsDialog extends LitElement {
         const t = this.info.panel?.rooms_temp;
         return n === 0 ? "Nessuna stanza: il pannello usa la casa da Home Assistant" : `${n} ${n === 1 ? "stanza" : "stanze"}${t != null ? ` · casa ${fmtTemp(t)} °C` : ""}${` · ${roomsCalcLabel(s.rooms_calc)}`}`;
       }
+      case "valves": return s.valves_ask ? "Dentro le fasce decidono le stanze" : "Decide la temperatura della casa";
       case "temperature": return `Antigelo ${fmtTemp(s.antigelo)} °C · da ${fmtTemp(s.min_target)} a ${fmtTemp(s.max_target)} °C`;
       case "floor": return s.floor_enabled ? `Giorno ${fmtTemp(s.floor_day)} °C · notte ${fmtTemp(s.floor_night)} °C (${s.floor_night_start}–${s.floor_night_end})` : "Spente: fuori fascia resta l'antigelo";
       case "timer": return `Al massimo ${s.timer_max_hours} h`;
@@ -308,8 +319,28 @@ export class TermostatoSettingsDialog extends LitElement {
       <div class="note">Il pannello fa il calcolo da solo, leggendo i sensori da MQTT. Tra parentesi le stanze che adesso non contano. Se più di metà delle stanze sono fuori insieme tiene l'ultima temperatura buona, al massimo per 3 ore. Se i sensori che rispondono sono troppo pochi usa la temperatura della casa da Home Assistant, e se manca anche quella la sua sonda.</div>`;
   }
 
+  /** Le stanze con le valvole decidono quanto gira la pompa. */
+  private _valvesBody() {
+    const v = this.info.valves;
+    const s = this._s;
+    return html`
+      ${this._boolRow("valves_ask", "Le stanze comandano la pompa")}
+      ${v && !v.ready ? html`<div class="warn">Il termostato a muro ha un firmware precedente: per ora decide sempre la temperatura della casa.</div>` : nothing}
+      ${v ? html`<div class="note">Adesso. ${valveRoomsText(v.rooms, s.valves_skip)}</div>` : nothing}
+      ${s.valves_ask ? html`${this._numRow("valves_rooms")}${this._numRow("valves_start")}${this._numRow("valves_single")}${this._numRow("valves_stop")}${this._numRow("valves_min_on")}${this._numRow("valves_min_off")}
+        <div class="row col">
+          <div class="t"><span class="lab">Stanze che decidono</span>${this._helpBtn("valves_skip")}</div>
+          <div class="chips">
+            ${(v?.rooms ?? []).map((r) => { const on = !(s.valves_skip ?? []).includes(r.entity); return html`<button class=${on ? "chip on" : "chip"} aria-pressed=${on ? "true" : "false"} @click=${() => this._set("valves_skip", on ? [...(s.valves_skip ?? []), r.entity] : (s.valves_skip ?? []).filter((x) => x !== r.entity))}>${r.name}</button>`; })}
+          </div>
+        </div>
+        <div class="note">Vale solo dentro le fasce del programma. Con il timer, in manuale o se cambi l'obiettivo a mano decide la temperatura della casa. Se Home Assistant si ferma, dopo 10 minuti il termostato a muro torna da solo alla temperatura della casa.</div>` : nothing}`;
+  }
+
   private _blockBody(id: string) {
     switch (id) {
+      case "valves":
+        return this._valvesBody();
       case "rooms":
         return this._roomsBody();
       case "temperature":
@@ -389,7 +420,7 @@ export class TermostatoSettingsDialog extends LitElement {
             <button class="x" aria-label="Chiudi" @click=${() => this._close()}>✕</button>
           </div>
           <div class="body">
-            ${BLOCKS.filter((b) => b.id !== "rooms" || !!this.info.panel).map((b) => {
+            ${BLOCKS.filter((b) => (b.id !== "rooms" || !!this.info.panel) && (b.id !== "valves" || !!this.info.valves?.rooms.length)).map((b) => {
               const open = this._open === b.id;
               return html`
                 <section class="block ${open ? "open" : ""}">
