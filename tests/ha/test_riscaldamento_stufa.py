@@ -116,6 +116,8 @@ async def test_subentry_flow_add_and_reconfigure(hass: HomeAssistant) -> None:
     """«Aggiungi stufa» nella pagina di Home Hubcasale, e «Riconfigura» per cambiare le entità collegate."""
     entry = await _setup(hass)
     hub = entry.hub
+    listed = hub.options["sensori"]
+    hass.config_entries.async_update_entry(hub, options={**hub.options, "sensori": {**listed, "switch": [*listed["switch"], "switch.altra"]}})
     result = await hass.config_entries.subentries.async_init((hub.entry_id, "stufa"), context={"source": "user"})
     assert result["type"] == "form"
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"name": "Stufa taverna", "power_sensor": POWER})

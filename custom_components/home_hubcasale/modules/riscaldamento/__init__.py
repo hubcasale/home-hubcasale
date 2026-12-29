@@ -18,6 +18,7 @@ from homeassistant.const import Platform
 from homeassistant.core import callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from ... import sensori
 from .. import Module
 from . import casa as casa_pkg, stufa as stufa_pkg
 from . import termostato as termo_pkg
@@ -58,7 +59,7 @@ class RiscaldamentoModule(Module):
             controllers(self.hass)[sid] = controller
             self.parts[sid] = part
         # persone, finestre e avvisi: dopo il termostato, da cui prende temperatura di casa e stanze
-        self.casa = CasaController(self.hass, self.entry.entry_id, CasaSettings.from_dict(self.options.get(CONF_CASA)), self._save_casa, self._climates, self._links)
+        self.casa = CasaController(self.hass, self.entry.entry_id, CasaSettings.from_dict(self.options.get(CONF_CASA)), self._save_casa, self._climates, self._links, self._listed)
         await self.casa.async_start()
         self.hass.data[DATA_CASA] = self.casa
         async_register_services(self.hass)
@@ -66,6 +67,9 @@ class RiscaldamentoModule(Module):
     @callback
     def _save_casa(self, settings: dict[str, Any]) -> None:
         self.set_options({**self.options, CONF_CASA: settings})
+
+    def _listed(self, kind: str) -> list[str]:
+        return sensori.clean(self.entry.options.get(sensori.KEY)).get(kind, [])
 
     @callback
     def _links(self, sensor: str | None, connect: bool = False) -> dict[str, bool]:

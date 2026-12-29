@@ -1,7 +1,9 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
-import { DURATION_CHIPS, WARN_CHOICES, addableEntities, clampMinutes, entityDomain, fmtMinutes, friendlyName, lightsError, motionEntities, newLight } from "./card-logic";
+import "../sensori-comune/hh-sensore";
+import { rimandoSensori } from "../sensori-comune/hh-sensore";
+import { DURATION_CHIPS, WARN_CHOICES, addableEntities, clampMinutes, entityDomain, fmtMinutes, friendlyName, lightsError, newLight } from "./card-logic";
 import type { HomeAssistant, LightCfg, LuciInfo } from "./types";
 
 /** Preferenze: interruttore generale, elenco delle luci con durata, movimento e avviso; si aggiungono e si tolgono luci. */
@@ -13,7 +15,6 @@ export class LuciSettingsDialog extends LitElement {
   @state() private _master = true;
   @state() private _open = "";
   @state() private _add = "";
-  @state() private _mot = "";
   @state() private _busy = false;
   @state() private _error = "";
   private _onKey = (e: KeyboardEvent) => {
@@ -82,7 +83,6 @@ export class LuciSettingsDialog extends LitElement {
   }
 
   private _editor(l: LightCfg) {
-    const choices = motionEntities(this.hass.states, l.motions);
     const isLight = entityDomain(l.entity) === "light";
     return html`
       <div class="ed">
@@ -110,15 +110,12 @@ export class LuciSettingsDialog extends LitElement {
             ${l.motions.length === 0 ? html`<span class="hint">Nessuno</span>` : nothing}
           </div>
           <div class="addrow">
-            <input class="txt" list=${`dl-mot-${l.entity}`} placeholder="binary_sensor.nome" .value=${this._mot} @input=${(e: Event) => (this._mot = (e.target as HTMLInputElement).value)} />
-            <datalist id=${`dl-mot-${l.entity}`}>${choices.map((m) => html`<option value=${m.id}>${m.name}</option>`)}</datalist>
-            <button class="btn" ?disabled=${!this._mot.trim()} @click=${() => {
-              const id = this._mot.trim();
-              if (id && !l.motions.includes(id)) this._patch(l.entity, { motions: [...l.motions, id] });
-              this._mot = "";
-            }}>Aggiungi</button>
+            <hh-sensore .hass=${this.hass} .tipi=${["motion", "window"]} .esclusi=${l.motions} value="" etichetta="Aggiungi un sensore" vuoto="Aggiungi un sensore…" @scelto=${(e: CustomEvent<string>) => {
+              if (e.detail) this._patch(l.entity, { motions: [...l.motions, e.detail] });
+            }}></hh-sensore>
           </div>
           <span class="hint">Alla scadenza, se uno di questi è ancora attivo, il timer riparte invece di spegnere.</span>
+          ${rimandoSensori()}
         </div>
         ${isLight
           ? html`<div class="f">Avviso prima dello spegnimento

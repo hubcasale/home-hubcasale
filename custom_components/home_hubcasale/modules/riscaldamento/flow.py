@@ -25,13 +25,13 @@ class _PartFlow(ConfigSubentryFlow):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         if user_input is not None:
             return self.async_create_entry(title=user_input[self._name_key], data=_clean(user_input, self._name_key))
-        return self.async_show_form(step_id="user", data_schema=self._flow.source_schema(with_name=True))
+        return self.async_show_form(step_id="user", data_schema=self._flow.source_schema(self._get_entry().options, with_name=True))
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         sub = self._get_reconfigure_subentry()
         if user_input is not None:
             return self.async_update_and_abort(self._get_entry(), sub, data=_clean(user_input, self._name_key))
-        schema = self._flow.source_schema()
+        schema = self._flow.source_schema(self._get_entry().options, dict(sub.data))
         return self.async_show_form(step_id="reconfigure", data_schema=self.add_suggested_values_to_schema(schema, dict(sub.data)))
 
 

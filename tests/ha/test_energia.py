@@ -140,6 +140,7 @@ async def test_options_pages(hass: HomeAssistant, freezer) -> None:
 
 async def test_consumer_subentry_flow(hass: HomeAssistant, freezer) -> None:
     entry = await _setup(hass, freezer, consumers=[])
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "sensori": {**entry.options["sensori"], "power": [], "energy": []}})     # elenco vuoto: tutti
     _w(hass, "sensor.forno_power", 0)
     result = await hass.config_entries.subentries.async_init((entry.entry_id, "consumer"), context={"source": "user"})
     assert result["type"] is FlowResultType.FORM

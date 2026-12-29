@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  timerButton, START_CHOICES, filterTiles, friendlyName, addableEntities, asStatus, clampMinutes, countdown, fmtMinutes, lightError, lightsError, motionEntities, newLight, statsLine, summaryText, tileModel, applyCardForm, cardFormValues, type CardFormConfig } from "../src/cards/luci-timer/card-logic";
+  timerButton, START_CHOICES, filterTiles, friendlyName, addableEntities, asStatus, clampMinutes, countdown, fmtMinutes, lightError, lightsError, newLight, statsLine, summaryText, tileModel, applyCardForm, cardFormValues, type CardFormConfig } from "../src/cards/luci-timer/card-logic";
 import type { HassEntity, LightInfo } from "../src/cards/luci-timer/types";
 
 const NOW = Date.UTC(2026, 10, 2, 20, 0, 0);
@@ -108,8 +108,6 @@ test("elenchi di entità", () => {
     "binary_sensor.batteria": st("binary_sensor.batteria", "off", { device_class: "battery" }),
   };
   assert.deepEqual(addableEntities(states, ["switch.c"]).map((e) => e.id), ["light.a", "light.b"]);
-  assert.deepEqual(motionEntities(states).map((e) => e.id), ["binary_sensor.pir", "binary_sensor.porta"]);
-  assert.deepEqual(motionEntities(states, ["binary_sensor.pir"]).map((e) => e.id), ["binary_sensor.porta"]);
   assert.equal(friendlyName(states, "binary_sensor.pir"), "PIR scale");
   assert.equal(friendlyName(states, "binary_sensor.boh"), "binary_sensor.boh");
 });

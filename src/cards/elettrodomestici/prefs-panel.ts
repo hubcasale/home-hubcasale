@@ -1,9 +1,11 @@
 import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
+import "../sensori-comune/hh-sensore";
+import { rimandoSensori } from "../sensori-comune/hh-sensore";
 import {
-  TYPES, TYPE_ICON, TYPE_LABEL, appliancesError, energySensors, extraSensors, vacuumEntities, formatDuration, friendlyName, newAppliance, notifyServices,
-  powerSensors, priceSensors, humiditySensors, fanEntities, lightEntities, temperatureSensors,
+  TYPES, TYPE_ICON, TYPE_LABEL, appliancesError, extraSensors, formatDuration, friendlyName, newAppliance, notifyServices,
+  priceSensors,
 } from "./card-logic";
 import type { ApplianceCfg, ApplianceType, ElettroInfo, HomeAssistant, HumCfg } from "./types";
 
@@ -216,19 +218,15 @@ export class ElettroPrefsPanel extends LitElement {
         <div class="link"><ha-icon icon="mdi:fan"></ha-icon>Ventilatore: <b>${a.fan_entity ? friendlyName(this.hass.states, a.fan_entity) : "da scegliere"}</b> <code>${a.fan_entity ?? ""}</code> · ora ${fan ? fan.state : "non disponibile"}</div>
         <label class="f">Nome<input class="txt" .value=${a.name} @change=${(e: Event) => this._patch(a.id, { name: (e.target as HTMLInputElement).value.trim() || a.name })} /></label>
         <label class="f">Sensore di umidità (%)
-          <input class="txt" list=${`dl-hu-${a.id}`} .value=${a.entity} @change=${(e: Event) => this._patch(a.id, { entity: (e.target as HTMLInputElement).value.trim() })} />
-          <datalist id=${`dl-hu-${a.id}`}>${humiditySensors(this.hass.states, exclude).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist></label>
+          <hh-sensore .hass=${this.hass} .tipi=${["humidity"]} .value=${a.entity} .esclusi=${exclude} vuoto="Scegli…" etichetta="Sensore di umidità" @scelto=${(e: CustomEvent<string>) => this._patch(a.id, { entity: e.detail })}></hh-sensore></label>
         <label class="f">Sensore di temperatura (facoltativo)
-          <input class="txt" list=${`dl-tp-${a.id}`} placeholder="sensor.…_temperatura" .value=${a.temp_entity ?? ""} @change=${(e: Event) => this._patch(a.id, { temp_entity: (e.target as HTMLInputElement).value.trim() || null })} />
-          <datalist id=${`dl-tp-${a.id}`}>${temperatureSensors(this.hass.states, [a.entity]).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist>
+          <hh-sensore .hass=${this.hass} .tipi=${["temperature"]} .value=${a.temp_entity ?? ""} etichetta="Sensore di temperatura" @scelto=${(e: CustomEvent<string>) => this._patch(a.id, { temp_entity: e.detail || null })}></hh-sensore>
           <span class="hint">Si mostra sulla scheda e nei grafici; non influisce sulla regola dell'umidità.</span></label>
         <label class="f">Ventilatore da comandare
-          <input class="txt" list=${`dl-fn-${a.id}`} .value=${a.fan_entity ?? ""} @change=${(e: Event) => this._patch(a.id, { fan_entity: (e.target as HTMLInputElement).value.trim() || null })} />
-          <datalist id=${`dl-fn-${a.id}`}>${fanEntities(this.hass.states).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist>
+          <hh-sensore .hass=${this.hass} .tipi=${["switch"]} .value=${a.fan_entity ?? ""} vuoto="Scegli…" etichetta="Ventilatore da comandare" @scelto=${(e: CustomEvent<string>) => this._patch(a.id, { fan_entity: e.detail || null })}></hh-sensore>
           <span class="hint">L'umidostato accende e spegne questa entità da solo. Se l'hai accesa a mano, si spegne con le stesse regole.</span></label>
         <label class="f">Luce del bagno (facoltativa)
-          <input class="txt" list=${`dl-lt-${a.id}`} placeholder="light.… o switch.…" .value=${a.light_entity ?? ""} @change=${(e: Event) => this._patch(a.id, { light_entity: (e.target as HTMLInputElement).value.trim() || null })} />
-          <datalist id=${`dl-lt-${a.id}`}>${lightEntities(this.hass.states, [a.fan_entity ?? ""]).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist>
+          <hh-sensore .hass=${this.hass} .tipi=${["switch", "motion"]} .domini=${["light", "switch", "input_boolean", "binary_sensor"]} .value=${a.light_entity ?? ""} .esclusi=${[a.fan_entity ?? ""]} etichetta="Luce del bagno" @scelto=${(e: CustomEvent<string>) => this._patch(a.id, { light_entity: e.detail || null })}></hh-sensore>
           <span class="hint">Accendendo questa luce il ventilatore parte anche se l'umidità è bassa. Lascia vuoto per usare solo l'umidità.</span></label>
         <div class="row"><div class="t"><div class="lab">Regolazione automatica</div><div class="hint">Spenta, il ventilatore resta com'è e si comanda solo a mano. Si cambia anche dalla scheda.</div></div>
           <button class=${h.enabled ? "sw on" : "sw"} role="switch" aria-checked=${h.enabled ? "true" : "false"} aria-label="Regolazione automatica" @click=${() => this._humPatch(a.id, { enabled: !h.enabled })}><span class="knob"></span></button></div>
@@ -246,8 +244,7 @@ export class ElettroPrefsPanel extends LitElement {
         <div class="link"><ha-icon icon="mdi:robot-vacuum"></ha-icon>Robot: <b>${friendlyName(this.hass.states, a.entity)}</b> <code>${a.entity}</code> · ora ${live ? live.state : "non disponibile"}</div>
         <label class="f">Nome<input class="txt" .value=${a.name} @change=${(e: Event) => this._patch(a.id, { name: (e.target as HTMLInputElement).value.trim() || a.name })} /></label>
         <label class="f">Entità del robot
-          <input class="txt" list=${`dl-rb-${a.id}`} .value=${a.entity} @change=${(e: Event) => this._patch(a.id, { entity: (e.target as HTMLInputElement).value.trim() })} />
-          <datalist id=${`dl-rb-${a.id}`}>${vacuumEntities(this.hass.states, exclude).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist>
+          <hh-sensore .hass=${this.hass} .tipi=${["vacuum"]} .value=${a.entity} .esclusi=${exclude} vuoto="Scegli…" etichetta="Robot" @scelto=${(e: CustomEvent<string>) => this._patch(a.id, { entity: e.detail })}></hh-sensore>
           <span class="hint">Comandi, mappa, stanze, consumabili e base si ricavano da sole dall'integrazione del robot (per ora provata con Dreame).</span></label>
         <button class="btn del" @click=${() => this._remove(a.id)}>Togli dall'elenco</button>
       </div>`;
@@ -264,11 +261,9 @@ export class ElettroPrefsPanel extends LitElement {
         <div class="link"><ha-icon icon="mdi:power-plug"></ha-icon>Presa: <b>${friendlyName(this.hass.states, a.entity)}</b> <code>${a.entity}</code> · ora ${live ? `${live.state} ${String(live.attributes.unit_of_measurement ?? "")}`.trim() : "non disponibile"}</div>
         <label class="f">Nome<input class="txt" .value=${a.name} @change=${(e: Event) => this._patch(a.id, { name: (e.target as HTMLInputElement).value.trim() || a.name })} /></label>
         <label class="f">Sensore di potenza della presa (W)
-          <input class="txt" list=${`dl-pw-${a.id}`} .value=${a.entity} @change=${(e: Event) => this._patch(a.id, { entity: (e.target as HTMLInputElement).value.trim() })} />
-          <datalist id=${`dl-pw-${a.id}`}>${powerSensors(this.hass.states, exclude).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist></label>
+          <hh-sensore .hass=${this.hass} .tipi=${["power"]} .value=${a.entity} .esclusi=${exclude} vuoto="Scegli…" etichetta="Sensore di potenza della presa" @scelto=${(e: CustomEvent<string>) => this._patch(a.id, { entity: e.detail })}></hh-sensore></label>
         <label class="f">Contatore di energia della presa (facoltativo)
-          <input class="txt" list=${`dl-en-${a.id}`} placeholder="sensor.…_energia" .value=${a.energy_entity ?? ""} @change=${(e: Event) => this._patch(a.id, { energy_entity: (e.target as HTMLInputElement).value.trim() || null })} />
-          <datalist id=${`dl-en-${a.id}`}>${energySensors(this.hass.states).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist>
+          <hh-sensore .hass=${this.hass} .tipi=${["energy"]} .value=${a.energy_entity ?? ""} etichetta="Contatore di energia della presa" @scelto=${(e: CustomEvent<string>) => this._patch(a.id, { energy_entity: e.detail || null })}></hh-sensore>
           <span class="hint">Se manca, l'energia si ricava dalla potenza. Con il contatore della presa è più precisa.</span></label>
 
         ${this._makerBox(a)}
@@ -334,24 +329,20 @@ export class ElettroPrefsPanel extends LitElement {
 
             <div class="sec">Aggiungi un elettrodomestico</div>
             <div class="types">
-              ${TYPES.map((t) => html`<button class=${this._addType === t ? "type on" : "type"} aria-pressed=${this._addType === t ? "true" : "false"} @click=${() => (this._addType = this._addType === t ? "" : t)}><ha-icon icon=${TYPE_ICON[t]}></ha-icon>${TYPE_LABEL[t]}</button>`)}
+              ${TYPES.map((t) => html`<button class=${this._addType === t ? "type on" : "type"} aria-pressed=${this._addType === t ? "true" : "false"} @click=${() => ((this._addType = this._addType === t ? "" : t), (this._addEntity = ""), (this._addFan = ""))}><ha-icon icon=${TYPE_ICON[t]}></ha-icon>${TYPE_LABEL[t]}</button>`)}
             </div>
             ${def
               ? html`<div class="addbox">
                   ${def.humidistat
                     ? html`<label class="f">Sensore di umidità (%)
-                        <input class="txt" list="dl-add" placeholder="sensor.…_umidita" .value=${this._addEntity} @input=${(e: Event) => (this._addEntity = (e.target as HTMLInputElement).value)} />
-                        <datalist id="dl-add">${humiditySensors(this.hass.states, used).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist></label>
+                        <hh-sensore .hass=${this.hass} .tipi=${["humidity"]} .value=${this._addEntity} .esclusi=${used} vuoto="Scegli…" etichetta="Sensore di umidità" @scelto=${(e: CustomEvent<string>) => (this._addEntity = e.detail)}></hh-sensore></label>
                       <label class="f">Ventilatore da comandare
-                        <input class="txt" list="dl-add-fan" placeholder="switch.…" .value=${this._addFan} @input=${(e: Event) => (this._addFan = (e.target as HTMLInputElement).value)} />
-                        <datalist id="dl-add-fan">${fanEntities(this.hass.states).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist></label>`
+                        <hh-sensore .hass=${this.hass} .tipi=${["switch"]} .value=${this._addFan} vuoto="Scegli…" etichetta="Ventilatore da comandare" @scelto=${(e: CustomEvent<string>) => (this._addFan = e.detail)}></hh-sensore></label>`
                     : def.robot
                     ? html`<label class="f">Robot (entità vacuum)
-                        <input class="txt" list="dl-add" placeholder="vacuum.…" .value=${this._addEntity} @input=${(e: Event) => (this._addEntity = (e.target as HTMLInputElement).value)} />
-                        <datalist id="dl-add">${vacuumEntities(this.hass.states, used).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist></label>`
+                        <hh-sensore .hass=${this.hass} .tipi=${["vacuum"]} .value=${this._addEntity} .esclusi=${used} vuoto="Scegli…" etichetta="Robot" @scelto=${(e: CustomEvent<string>) => (this._addEntity = e.detail)}></hh-sensore></label>`
                     : html`<label class="f">Sensore di potenza della presa (W)
-                        <input class="txt" list="dl-add" placeholder="sensor.presa_…_potenza" .value=${this._addEntity} @input=${(e: Event) => (this._addEntity = (e.target as HTMLInputElement).value)} />
-                        <datalist id="dl-add">${powerSensors(this.hass.states, used).map((c) => html`<option value=${c.id}>${c.name}</option>`)}</datalist></label>`}
+                        <hh-sensore .hass=${this.hass} .tipi=${["power"]} .value=${this._addEntity} .esclusi=${used} vuoto="Scegli…" etichetta="Sensore di potenza della presa" @scelto=${(e: CustomEvent<string>) => (this._addEntity = e.detail)}></hh-sensore></label>`}
                   <label class="f">Nome (facoltativo)<input class="txt" placeholder=${def.label} .value=${this._addName} @input=${(e: Event) => (this._addName = (e.target as HTMLInputElement).value)} /></label>
                   ${def.humidistat
                     ? html`<div class="hint">Accende il ventilatore quando l'umidità resta sopra ${def.hum?.on_above} % per ${def.hum?.on_delay} min e lo spegne sotto ${def.hum?.off_below} % per ${def.hum?.off_delay} min (massimo ${def.hum?.max_on} min). Tutte le soglie si cambiano dopo.</div>`
@@ -361,6 +352,8 @@ export class ElettroPrefsPanel extends LitElement {
                   <button class="btn primary" ?disabled=${!this._addEntity.trim() || (!!def.humidistat && !this._addFan.trim())} @click=${() => this._add()}>Aggiungi ${def.label.toLowerCase()}</button>
                 </div>`
               : nothing}
+
+            ${rimandoSensori()}
 
             <div class="sec">Costo dell'energia</div>
             <label class="f">Prezzo (€/kWh)

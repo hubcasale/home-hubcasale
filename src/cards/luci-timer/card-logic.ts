@@ -153,16 +153,6 @@ export function addableEntities(states: Record<string, HassEntity>, taken: strin
     .sort((a, b) => a.name.localeCompare(b.name, "it"));
 }
 
-const MOTION_CLASSES = ["motion", "occupancy", "presence", "door", "opening", "garage_door", "window"];
-
-/** Sensori che si possono usare per rinnovare il timer: movimento, presenza e aperture; i già scelti sono esclusi. */
-export function motionEntities(states: Record<string, HassEntity>, taken: string[] = []): { id: string; name: string }[] {
-  return Object.values(states)
-    .filter((s) => entityDomain(s.entity_id) === "binary_sensor" && MOTION_CLASSES.includes(String(s.attributes.device_class)) && !taken.includes(s.entity_id))
-    .map((s) => ({ id: s.entity_id, name: String(s.attributes.friendly_name ?? s.entity_id) }))
-    .sort((a, b) => a.name.localeCompare(b.name, "it"));
-}
-
 export function friendlyName(states: Record<string, HassEntity>, id: string): string {
   const n = states[id]?.attributes.friendly_name;
   return typeof n === "string" && n ? n : id;

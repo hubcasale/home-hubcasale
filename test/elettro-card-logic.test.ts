@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  appliancesError, energySensors, extraValue, fmt, fmtEur, fmtKwh, formatDuration, formatHours, liveSnapshot, metricText, newAppliance,
-  applyCardForm, consumables, gridColumns, gridTemplate, makerView, robotModel, robotPlan, robotRooms, robotShortcuts, robotText, appliancesError, notifyServices, parseNumeric, powerSensors, readPower, resample, slug, stateSegments, summaryText, sumSeries, tileModel,
+  appliancesError, extraValue, fmt, fmtEur, fmtKwh, formatDuration, formatHours, liveSnapshot, metricText, newAppliance,
+  applyCardForm, consumables, gridColumns, gridTemplate, makerView, robotModel, robotPlan, robotRooms, robotShortcuts, robotText, appliancesError, notifyServices, parseNumeric, readPower, resample, slug, stateSegments, summaryText, sumSeries, tileModel,
 } from "../src/cards/elettrodomestici/card-logic";
 import { applianceSvg } from "../src/cards/elettrodomestici/appliance-svg";
 import type { ApplianceInfo, HassState, RobotInfo, TypeDefaults } from "../src/cards/elettrodomestici/types";
@@ -135,16 +135,7 @@ test("controlli sull'elenco", () => {
   assert.match(appliancesError([{ ...a, stop_w: 50 }]) ?? "", /soglia di spegnimento/);
 });
 
-test("elenchi per le scelte", () => {
-  const states = {
-    "sensor.presa_w": st("5", { unit_of_measurement: "W", friendly_name: "Presa lavatrice" }),
-    "sensor.presa_e": st("5", { unit_of_measurement: "kWh", device_class: "energy" }),
-    "sensor.temp": st("20", { unit_of_measurement: "°C" }),
-    "light.x": st("on"),
-  };
-  assert.deepEqual(powerSensors(states).map((c) => c.id), ["sensor.presa_w"]);
-  assert.deepEqual(powerSensors(states, ["sensor.presa_w"]), []);
-  assert.deepEqual(energySensors(states).map((c) => c.id), ["sensor.presa_e"]);
+test("servizi di notifica", () => {
   assert.deepEqual(notifyServices({ notify: { mobile_app_x: {}, send_message: {}, casa: {} } }), ["notify.casa", "notify.mobile_app_x"]);
 });
 

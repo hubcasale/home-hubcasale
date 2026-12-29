@@ -14,6 +14,7 @@ from homeassistant.config_entries import ConfigFlowResult, ConfigSubentryFlow, O
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+from ...sensori import pick_selector
 from .engine import PARENT_METER, PARENT_NONE
 from .const import (
     CONF_BILL,
@@ -57,10 +58,6 @@ from .const import (
     SUBENTRY_CONSUMER,
 )
 
-_POWER = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power"))
-_POWER_MANY = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True))
-_ENERGY = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy"))
-_ENERGY_MANY = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy", multiple=True))
 _PRICE_ENTITY = selector.EntitySelector(selector.EntitySelectorConfig(domain=["sensor", "input_number", "number"]))
 
 
@@ -91,11 +88,13 @@ def _fill(schema: vol.Schema, user_input: dict[str, Any]) -> dict[str, Any]:
 class EnergiaOptionsSteps(OptionsFlow):
     """Le quattro pagine delle opzioni del modulo. Il flusso delle opzioni di Home Hubcasale le eredita."""
 
-    def _request_reload(self) -> None:
-        """Le opzioni salvate da qui richiedono di ricaricare la voce (lo fa l'ascoltatore degli aggiornamenti)."""
+    def _save_and_reload(self, options: dict[str, Any]) -> ConfigFlowResult:
+        """Le opzioni salvate da qui richiedono di ricaricare la voce (lo fa l'ascoltatore degli aggiornamenti, che parte solo
+        se sono cambiate: senza cambi non si chiede niente, o la ricarica resterebbe in sospeso)."""
         hub = getattr(self.config_entry, "runtime_data", None)
-        if hub is not None:
+        if hub is not None and options != dict(self.config_entry.options):
             hub.reload_requested = True
+        return self.async_create_entry(data=options)
 
     def _energia(self) -> dict[str, Any]:
         return {**DEFAULTS, **(self.config_entry.options.get(KEY) or {})}
@@ -103,15 +102,15 @@ class EnergiaOptionsSteps(OptionsFlow):
     def _energia_page(self, step_id: str, schema: vol.Schema, user_input: dict[str, Any] | None, errors: dict[str, str] | None = None) -> ConfigFlowResult:
         if user_input is not None and not errors:
             energia = {**self._energia(), **_fill(schema, user_input)}
-            self._request_reload()
-            return self.async_create_entry(data={**self.config_entry.options, KEY: energia})
+            return self._save_and_reload({**self.config_entry.options, KEY: energia})
         return self.async_show_form(step_id=step_id, data_schema=self.add_suggested_values_to_schema(schema, user_input or self._energia()), errors=errors or {})
 
     async def async_step_energia_meter(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        options, saved = self.config_entry.options, self._energia()
         schema = vol.Schema(
             {
-                vol.Required(CONF_METER_POWER): _POWER_MANY,
-                vol.Optional(CONF_METER_ENERGY): _ENERGY_MANY,
+                vol.Required(CONF_METER_POWER): pick_selector(options, "power", saved.get(CONF_METER_POWER), multiple=True),
+                vol.Optional(CONF_METER_ENERGY): pick_selector(options, "energy", saved.get(CONF_METER_ENERGY), multiple=True),
                 vol.Required(CONF_CONTRACT_KW): _KW,
                 vol.Required(CONF_CONTRACT_KW_F3): _KW_F3,
             }
@@ -192,12 +191,14 @@ class ConsumerFlow(ConfigSubentryFlow):
         return options
 
     def _schema(self, own_id: str | None = None) -> vol.Schema:
+        options = self._get_entry().options
+        saved = self._get_entry().subentries[own_id].data if own_id else {}
         return vol.Schema(
             {
                 vol.Required(CONF_NAME): selector.TextSelector(),
                 vol.Optional(CONF_ICON): selector.IconSelector(),
-                vol.Optional(CONF_POWER_ENTITY): _POWER,
-                vol.Optional(CONF_ENERGY_ENTITY): _ENERGY,
+                vol.Optional(CONF_POWER_ENTITY): pick_selector(options, "power", saved.get(CONF_POWER_ENTITY)),
+                vol.Optional(CONF_ENERGY_ENTITY): pick_selector(options, "energy", saved.get(CONF_ENERGY_ENTITY)),
                 vol.Required(CONF_PARENT, default=PARENT_METER): selector.SelectSelector(
                     selector.SelectSelectorConfig(options=self._parents(own_id), mode=selector.SelectSelectorMode.DROPDOWN)
                 ),

@@ -3,6 +3,9 @@ import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
 import { clampStep, externalPumpBlock, externalPumpBlockText, fmtTemp, parseWatts, ROOMS_CALCS, roomsCalcLabel, validateSettings } from "./card-logic";
 import { HELP } from "./help";
+import "../sensori-comune/hh-sensore";
+import { rimandoSensori } from "../sensori-comune/hh-sensore";
+import type { Tipo } from "../sensori-comune/sensori-logic";
 import type { HomeAssistant, RoomSetting, TermoInfo, TermoSettings } from "./types";
 
 type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes" | "floor_day" | "floor_night" | "floor_hysteresis";
@@ -164,27 +167,19 @@ export class TermostatoSettingsDialog extends LitElement {
       </div>`;
   }
 
-  /** Interruttore della centralina: vale subito, non aspetta «Salva» (non è un'impostazione di questa integrazione). */
-  private _entityRow(key: SrcKey, label: string, domains: string[], required: boolean) {
-    const options = Object.keys(this.hass.states).filter((id) => domains.includes(id.split(".")[0]));
+  private _entityRow(key: SrcKey, label: string, tipi: Tipo[], required: boolean) {
     return html`
       <div class="row col">
         <div class="t"><span class="lab">${label}</span> <span class="opt">${required ? "obbligatorio" : "facoltativo"}</span>${this._helpBtn(key)}</div>
-        <input class="txt" list=${`dl-${key}`} .value=${this._src[key]} placeholder=${domains.join(" / ") + ".nome"} @change=${(e: Event) => { this._src = { ...this._src, [key]: (e.target as HTMLInputElement).value.trim() }; }} />
-        <datalist id=${`dl-${key}`}>${options.map((o) => html`<option value=${o}></option>`)}</datalist>
-        ${this._src[key] && !this.hass.states[this._src[key]] ? html`<div class="warn">Entità non trovata in Home Assistant.</div>` : nothing}
+        <hh-sensore .hass=${this.hass} .tipi=${tipi} .value=${this._src[key]} etichetta=${label} vuoto=${required ? "Scegli…" : "Nessuno"} @scelto=${(e: CustomEvent<string>) => { this._src = { ...this._src, [key]: e.detail }; }}></hh-sensore>
       </div>`;
   }
 
-  private _boilerRow(key: BoilerKey, label: string, domain: string, required: boolean, needed = "serve se la sospensione è accesa") {
-    const options = Object.keys(this.hass.states).filter((id) => id.startsWith(`${domain}.`));
-    const value = this._s[key];
+  private _boilerRow(key: BoilerKey, label: string, tipo: Tipo, required: boolean, needed = "serve se la sospensione è accesa") {
     return html`
       <div class="row col">
         <div class="t"><span class="lab">${label}</span> <span class="opt">${required ? needed : "facoltativo"}</span>${this._helpBtn(key)}</div>
-        <input class="txt" list=${`dl-${key}`} .value=${value} placeholder=${`${domain}.nome`} @change=${(e: Event) => this._set(key, (e.target as HTMLInputElement).value.trim())} />
-        <datalist id=${`dl-${key}`}>${options.map((o) => html`<option value=${o}></option>`)}</datalist>
-        ${value && !this.hass.states[value] ? html`<div class="warn">Entità non trovata in Home Assistant.</div>` : nothing}
+        <hh-sensore .hass=${this.hass} .tipi=${[tipo]} .domini=${[tipo]} .value=${this._s[key]} etichetta=${label} @scelto=${(e: CustomEvent<string>) => this._set(key, e.detail)}></hh-sensore>
       </div>`;
   }
 
@@ -231,7 +226,7 @@ export class TermostatoSettingsDialog extends LitElement {
     return html`
       <div class="rf">
         <div class="t"><span class="lab">Finestra</span>${!r.window ? nothing : st && !unread ? html`<span class="opt">adesso ${st.state === "on" ? "aperta" : st.state === "off" ? "chiusa" : "sconosciuta"}</span>` : nothing}${this._helpBtn("room_window")}</div>
-        <input class="txt" list="dl-windows" .value=${r.window ?? ""} placeholder="binary_sensor.finestra" aria-label="Sensore della finestra" @change=${(e: Event) => this._setRoom(i, { window: (e.target as HTMLInputElement).value.trim() || undefined })} />
+        <hh-sensore .hass=${this.hass} .tipi=${["window"]} .value=${r.window ?? ""} etichetta="Sensore della finestra" @scelto=${(e: CustomEvent<string>) => this._setRoom(i, { window: e.detail || undefined })}></hh-sensore>
         ${!r.window ? nothing : !st ? html`<span class="warn">Sensore non trovato.</span>` : unread ? html`<span class="warn">Non è un sensore di apertura Zigbee2MQTT: il pannello non lo può leggere.</span>` : nothing}
       </div>`;
   }
@@ -245,7 +240,7 @@ export class TermostatoSettingsDialog extends LitElement {
     return html`
       <div class="rf">
         <div class="t"><span class="lab">Presa della stufetta</span>${this._helpBtn("room_plug")}</div>
-        <input class="txt" list="dl-plugs" .value=${r.plug ?? ""} placeholder="sensor.presa_power" aria-label="Sensore di potenza della presa" @change=${(e: Event) => { const plug = (e.target as HTMLInputElement).value.trim() || undefined; this._setRoom(i, { plug, plug_watts: plug ? watts : undefined }); }} />
+        <hh-sensore .hass=${this.hass} .tipi=${["power"]} .value=${r.plug ?? ""} etichetta="Sensore di potenza della presa" @scelto=${(e: CustomEvent<string>) => { const plug = e.detail || undefined; this._setRoom(i, { plug, plug_watts: plug ? watts : undefined }); }}></hh-sensore>
         ${!r.plug ? nothing : html`
           <div class="rl">
             <span class="opt rs rk">${!st ? html`<span class="warn">Sensore non trovato.</span>` : unread ? html`<span class="warn">Il pannello legge solo la potenza di uno Shelly (se è di prima generazione, solo del primo canale).</span>` : html`Adesso ${st.state} W · accesa sopra`}</span>
@@ -263,11 +258,7 @@ export class TermostatoSettingsDialog extends LitElement {
     const rooms = this._rooms();
     const calc = this._s.rooms_calc ?? "estremi";
     const known = new Map((this.info.rooms ?? []).filter((r) => !r.manual).map((r) => [r.entity, r.topic]));
-    const sensors = Object.keys(this.hass.states).filter((id) => id.startsWith("sensor.") && this.hass.states[id].attributes.device_class === "temperature");
     const saved = new Map((this.info.rooms ?? []).map((r) => [r.entity, r]));
-    const ids = Object.keys(this.hass.states);
-    const windows = ids.filter((id) => id.startsWith("binary_sensor.") && ["window", "door", "opening"].includes(String(this.hass.states[id].attributes.device_class ?? "")));
-    const plugs = ids.filter((id) => id.startsWith("sensor.") && this.hass.states[id].attributes.device_class === "power");
     const KINDS: [RoomSetting["kind"], string][] = [["giorno", "Giorno"], ["notte", "Notte"], ["bagno", "Bagno"], ["altro", "Altro"]];
     return html`
       ${this.info.panel?.rooms ? html`<div class="note">Adesso: ${this.info.panel.rooms}</div>` : nothing}
@@ -288,7 +279,7 @@ export class TermostatoSettingsDialog extends LitElement {
               <input class="txt rn" .value=${r.name} placeholder="Nome (es. Cucina)" aria-label="Nome della stanza" @change=${(e: Event) => this._setRoom(i, { name: (e.target as HTMLInputElement).value.trim() })} />
               <button class="x rx" aria-label="Togli la stanza" @click=${() => (this._s = { ...this._s, rooms: rooms.filter((_r, k) => k !== i) })}>✕</button>
             </div>
-            <input class="txt" list="dl-rooms" .value=${r.entity} placeholder="sensor.nome" aria-label="Sensore della stanza" @change=${(e: Event) => this._setRoom(i, { entity: (e.target as HTMLInputElement).value.trim() })} />
+            <hh-sensore .hass=${this.hass} .tipi=${["temperature"]} .value=${r.entity} .esclusi=${rooms.filter((_r, k) => k !== i).map((x) => x.entity)} etichetta="Sensore della stanza" vuoto="Scegli il sensore…" @scelto=${(e: CustomEvent<string>) => this._setRoom(i, { entity: e.detail })}></hh-sensore>
             <div class="rl">
               <select class="txt rk" aria-label="Tipo di stanza" @change=${(e: Event) => { const kind = (e.target as HTMLSelectElement).value as RoomSetting["kind"]; this._setRoom(i, kind === "bagno" && r.kind !== "bagno" ? { kind, weight: 0 } : { kind }); }}>
                 ${KINDS.map(([k, l]) => html`<option value=${k} ?selected=${r.kind === k}>${l}</option>`)}
@@ -312,10 +303,8 @@ export class TermostatoSettingsDialog extends LitElement {
             </div>` : nothing}
           </div>`;
       })}
-      <datalist id="dl-rooms">${sensors.map((o) => html`<option value=${o}>${String(this.hass.states[o].attributes.friendly_name ?? "")}</option>`)}</datalist>
-      <datalist id="dl-windows">${windows.map((o) => html`<option value=${o}>${String(this.hass.states[o].attributes.friendly_name ?? "")}</option>`)}</datalist>
-      <datalist id="dl-plugs">${plugs.map((o) => html`<option value=${o}>${String(this.hass.states[o].attributes.friendly_name ?? "")}</option>`)}</datalist>
       ${rooms.length < 10 ? html`<button class="btn add" @click=${() => (this._s = { ...this._s, rooms: [...rooms, { name: "", entity: "", weight: 1, kind: "giorno" }] })}>+ Aggiungi stanza</button>` : nothing}
+      ${rimandoSensori()}
       <div class="note">Il pannello fa il calcolo da solo, leggendo i sensori da MQTT. Tra parentesi le stanze che adesso non contano. Se più di metà delle stanze sono fuori insieme tiene l'ultima temperatura buona, al massimo per 3 ore. Se i sensori che rispondono sono troppo pochi usa la temperatura della casa da Home Assistant, e se manca anche quella la sua sonda.</div>`;
   }
 
@@ -354,7 +343,7 @@ export class TermostatoSettingsDialog extends LitElement {
           </div>`;
       }
       case "boiler":
-        return html`${this._boolRow("boiler_program_pause", "Sospendi il programma col timer")}${this._boilerRow("boiler_program_switch", "Interruttore del programma", "switch", true)}${this._boilerRow("boiler_climate", "Caldaia da accendere", "climate", false)}${this._boolRow("boiler_stop_after_timer", "A fine timer spegni la caldaia")}`;
+        return html`${this._boolRow("boiler_program_pause", "Sospendi il programma col timer")}${this._boilerRow("boiler_program_switch", "Interruttore del programma", "switch", true)}${this._boilerRow("boiler_climate", "Caldaia da accendere", "climate", false)}${this._boolRow("boiler_stop_after_timer", "A fine timer spegni la caldaia")}${rimandoSensori()}`;
       case "puffer": {
         // il blocco col puffer freddo lo fa la centralina: qui si vedono le sue soglie e il suo interruttore
         const real = externalPumpBlock(this.hass.states, this._s.pump_block_entity);
@@ -362,15 +351,15 @@ export class TermostatoSettingsDialog extends LitElement {
         return html`${ext
             ? html`<div class="note">${externalPumpBlockText(ext)}${ext.origin && ext.waitOn && !ext.restartWait ? html`<div class="orig">${ext.origin}</div>` : nothing}<div class="orig">Si cambia in Preferenze impianto › Pompa dei termosifoni.</div></div>`
             : html`<div class="note">Nessun blocco: la pompa dei radiatori segue il termostato.</div>`}
-          ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}`;
+          ${this._boilerRow("pump_block_entity", "Pompa bloccata da un altro dispositivo", "switch", false)}${rimandoSensori()}`;
       }
       default:
         if (this.info.panel)
           // termostato a muro: regola da sé con la temperatura della casa; isteresi e conferma valgono nel pannello
           return html`${this._entityRow("climate", "Termostato", ["climate"], true)}
             <div class="note">È il termostato a muro: il programma e la regolazione stanno nel pannello, che va anche senza Home Assistant. Isteresi, conferma, antigelo e minime scelti qui vengono copiati nel pannello.</div>
-            ${this._numRow("room_hysteresis")}${this._numRow("room_confirm_minutes")}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
-        return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["sensor"], false)}${this._src.temperature_sensor ? this._boolRow("room_sensor_control", "Il riscaldamento segue questo sensore") : nothing}${this._src.temperature_sensor && this._s.room_sensor_control ? html`${this._numRow("room_hysteresis")}${this._numRow("room_confirm_minutes")}` : nothing}${this._entityRow("away_entity", "Casa vuota", ["binary_sensor", "input_boolean"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["binary_sensor", "input_boolean"], false)}`;
+            ${this._numRow("room_hysteresis")}${this._numRow("room_confirm_minutes")}${this._entityRow("away_entity", "Casa vuota", ["presence"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["presence"], false)}`;
+        return html`${this._entityRow("climate", "Termostato", ["climate"], true)}${this._entityRow("temperature_sensor", "Sensore di temperatura", ["temperature"], false)}${this._src.temperature_sensor ? this._boolRow("room_sensor_control", "Il riscaldamento segue questo sensore") : nothing}${this._src.temperature_sensor && this._s.room_sensor_control ? html`${this._numRow("room_hysteresis")}${this._numRow("room_confirm_minutes")}` : nothing}${this._entityRow("away_entity", "Casa vuota", ["presence"], false)}${this._entityRow("guests_entity", "Ospiti in casa", ["presence"], false)}${rimandoSensori()}`;
     }
   }
 

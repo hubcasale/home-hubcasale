@@ -4,6 +4,8 @@ import { live } from "lit/directives/live.js";
 import type { HomeAssistant } from "./types";
 import type { ImpiantoConfirmDialog } from "./confirm-dialog";
 import "./confirm-dialog";
+import "../sensori-comune/hh-sensore";
+import { rimandoSensori } from "../sensori-comune/hh-sensore";
 import { alertsSummary, closeText, peopleSummary, personHint, stuckText, nudge, openFor, toggled, toggledWindow, windowName, unlinked, wifiChoices, windowsSummary, withWifi, type CasaInfo, type CasaSettings } from "./casa-logic";
 import { PENDING_MS, SETTINGS_GROUPS, applyPending, buildSettingsView, clampValue, selectService, stepValue, toggleService, writeService, type HelpDef, type PendingMap, type RowView, type SectionView } from "./settings-logic";
 
@@ -403,12 +405,6 @@ export class ImpiantoSettingsDialog extends LitElement {
     const s = c.settings;
     const now = Date.now();
     const since = (id: string) => { const t = this.hass.states[id]?.last_changed; return t ? ` da ${openFor(t, now)}` : ""; };
-    const nameOf = (id: string) => String(this.hass.states[id]?.attributes?.friendly_name ?? id);
-    // ordine fisso per nome: se cambiasse a ogni scelta la tendina mostrerebbe un'altra voce
-    const outdoors = Object.keys(this.hass.states)
-      .filter((id) => id.startsWith("sensor.") && this.hass.states[id].attributes?.device_class === "temperature")
-      .concat(s.outdoor && this.hass.states[s.outdoor]?.attributes?.device_class !== "temperature" ? [s.outdoor] : [])
-      .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
     const loose = unlinked(c);
     const others = c.finestre.filter((w) => !w.manca && !s.windows.some((x) => x.entity === w.entity));
     const admin = this._readOnly ? html`<p class="note">Per cambiare queste preferenze serve un utente amministratore di Home Assistant.</p>` : nothing;
@@ -437,6 +433,7 @@ export class ImpiantoSettingsDialog extends LitElement {
         })}
         ${this._casaToggle("Ospiti in casa", "Acceso: la casa non conta mai come vuota, anche se uscite tutti.", c.ospiti, () => void this._casaCall({ type: "riscaldamento_casa/guests", on: !c.ospiti }), true)}
         ${this._casaNumber("Vuota dopo", "Minuti da quando è uscito l'ultimo. Al primo rientro torna subito occupata.", "empty_minutes", "min", 0, 120, 5)}
+        ${rimandoSensori(false)}
       `)}
       ${this._casaBlock("finestre", "mdi:window-open", "Finestre", windowsSummary(c), {
         what: "Le finestre da tenere d'occhio e la stanza in cui mostrarle. Nella scheda «Stanze» compare un'icona sulla stanza con la finestra aperta, e una riga che dice di chiuderla quando resta aperta troppo.",
@@ -467,10 +464,8 @@ export class ImpiantoSettingsDialog extends LitElement {
               </select></div>`
           : nothing}
         <div class="row sub"><div class="txt"><div class="lab">Temperatura esterna</div><div class="hint">${c.fuori === null ? "Non impostata: la riga e gli avvisi non ne tengono conto." : `Adesso ${String(c.fuori).replace(".", ",")} °C.`}</div></div>
-          <select aria-label="Temperatura esterna" .value=${live(s.outdoor)} ?disabled=${this._readOnly} @change=${(e: Event) => this._casaSet({ outdoor: (e.target as HTMLSelectElement).value })}>
-            <option value="" ?selected=${!s.outdoor}>Nessuna</option>
-            ${outdoors.map((id) => html`<option value=${id} ?selected=${s.outdoor === id}>${nameOf(id)}</option>`)}
-          </select></div>
+          <hh-sensore .hass=${this.hass} .tipi=${["temperature"]} .value=${s.outdoor} etichetta="Temperatura esterna" classe="" vuoto="Nessuna" ?disabled=${this._readOnly} @scelto=${(e: CustomEvent<string>) => this._casaSet({ outdoor: e.detail })}></hh-sensore></div>
+        ${rimandoSensori(false)}
       `)}
     `;
   }

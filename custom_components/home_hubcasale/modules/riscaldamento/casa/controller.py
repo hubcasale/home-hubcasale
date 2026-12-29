@@ -44,9 +44,10 @@ def _num(value: Any) -> float | None:
 
 class CasaController:
     def __init__(self, hass: HomeAssistant, hub_id: str, settings: Settings, save: Callable[[dict[str, Any]], None],
-                 climates: Callable[[], list[Any]], links: Callable[..., dict[str, bool]] | None = None) -> None:
+                 climates: Callable[[], list[Any]], links: Callable[..., dict[str, bool]] | None = None, listed: Callable[[str], list[str]] | None = None) -> None:
         self.hass, self.hub_id, self.settings, self._save_settings, self._climates = hass, hub_id, settings, save, climates
         self._links = links or (lambda _e: {})
+        self._listed = listed or (lambda _kind: [])   # i sensori scelti in «Configura» (vuoto = tutti)
         self._silent: dict[str, datetime] = {}        # finestre aperte il cui sensore tace, da quando
         self.presence = Presence()
         self.guests = False
@@ -503,17 +504,21 @@ class CasaController:
         people.extend({"entity": p, "nome": p, "fonte": None, "telefoni": [], "manca": True}
                       for p in dict.fromkeys((*self.settings.people, *self.settings.alert_people)) if p not in known)
         chosen = set(self.settings.wifi.values())
+        phones = self._listed("phone")
         routers = [{"entity": st.entity_id, "nome": st.name, "rete": st.attributes.get("ssid")} for st in self.hass.states.async_all("device_tracker")
-                   if st.attributes.get("source_type") == "router" or st.entity_id in chosen]
+                   if st.entity_id in chosen or (st.entity_id in phones if phones else st.attributes.get("source_type") == "router")]
         routers.extend({"entity": t, "nome": t, "rete": None, "manca": True} for t in sorted(chosen) if self.hass.states.get(t) is None)
         rooms = []
         for c in self._climates():
             rooms.extend(r for r in c[4] if all(o["entity"] != r["entity"] for o in rooms))
         suggested = {r["window"]: r["entity"] for r in rooms if r.get("window")}
         windows = []
+        wanted, mine = self._listed("window"), {w["entity"] for w in self.settings.windows}
         for st in self.hass.states.async_all("binary_sensor"):
             ent = reg.async_get(st.entity_id)
-            if st.attributes.get("device_class") in ("window", "door", "opening") and not (ent is not None and ent.hidden_by):
+            if wanted and st.entity_id not in wanted and st.entity_id not in mine:
+                continue
+            if st.entity_id in wanted or (st.attributes.get("device_class") in ("window", "door", "opening") and not (ent is not None and ent.hidden_by)):
                 windows.append({"entity": st.entity_id, "nome": st.name, "stanza": suggested.get(st.entity_id, "")})
         seen = {w["entity"] for w in windows}
         for w in self.settings.windows:

@@ -2,6 +2,9 @@ import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { dialogStyles } from "./dialog-style";
 import { BEHAVIOUR_FIELDS, LEVEL_FIELDS, THRESHOLD_FIELDS, TILE_COLORS, clampStep, fmt, validateSettings, type NumberField } from "./card-logic";
+import "../sensori-comune/hh-sensore";
+import { rimandoSensori } from "../sensori-comune/hh-sensore";
+import type { Tipo } from "../sensori-comune/sensori-logic";
 import type { HomeAssistant, StufaInfo, StufaSettings } from "./types";
 
 interface Suggestion {
@@ -133,23 +136,11 @@ export class StufaSettingsDialog extends LitElement {
     }
   }
 
-  private _entityRow(label: string, key: "power_sensor" | "switch" | "plug" | "energy_sensor", domains: string[], required: boolean) {
-    const listId = `dl-${key}`;
-    const options = Object.keys(this.hass.states).filter((id) => domains.includes(id.split(".")[0]));
+  private _entityRow(label: string, key: "power_sensor" | "switch" | "plug" | "energy_sensor", tipo: Tipo, required: boolean) {
     return html`
       <div class="row col">
         <div class="lab">${label}${required ? html` <span class="req">obbligatorio</span>` : html` <span class="opt">facoltativo</span>`}</div>
-        <input
-          class="txt"
-          list=${listId}
-          .value=${this._src[key]}
-          placeholder=${domains.join(" / ") + ".nome"}
-          @change=${(e: Event) => {
-            this._src = { ...this._src, [key]: (e.target as HTMLInputElement).value.trim() };
-          }}
-        />
-        <datalist id=${listId}>${options.map((o) => html`<option value=${o}></option>`)}</datalist>
-        ${this._src[key] && !this.hass.states[this._src[key]] ? html`<div class="hint warn">Entità non trovata in Home Assistant.</div>` : nothing}
+        <hh-sensore .hass=${this.hass} .tipi=${[tipo]} .value=${this._src[key]} etichetta=${label} vuoto=${required ? "Scegli…" : "Nessuno"} @scelto=${(e: CustomEvent<string>) => { this._src = { ...this._src, [key]: e.detail }; }}></hh-sensore>
       </div>
     `;
   }
@@ -192,10 +183,11 @@ export class StufaSettingsDialog extends LitElement {
           </div>
           <div class="body">
             <div class="sec">Sensori</div>
-            ${this._entityRow("Sensore di potenza (W)", "power_sensor", ["sensor"], true)}
-            ${this._entityRow("Interruttore di accensione della stufa (per esempio lo Shelly)", "switch", ["switch", "input_boolean", "light"], false)}
-            ${this._entityRow("Interruttore della presa (solo stato)", "plug", ["switch", "input_boolean", "light"], false)}
-            ${this._entityRow("Contatore di energia (kWh)", "energy_sensor", ["sensor"], false)}
+            ${this._entityRow("Sensore di potenza (W)", "power_sensor", "power", true)}
+            ${this._entityRow("Interruttore di accensione della stufa (per esempio lo Shelly)", "switch", "switch", false)}
+            ${this._entityRow("Interruttore della presa (solo stato)", "plug", "switch", false)}
+            ${this._entityRow("Contatore di energia (kWh)", "energy_sensor", "energy", false)}
+            ${rimandoSensori()}
 
             <div class="sec">Soglie di potenza</div>
             ${THRESHOLD_FIELDS.map((f) => this._numRow(f))}
@@ -222,16 +214,13 @@ export class StufaSettingsDialog extends LitElement {
             ${this._toggleRows("comportamento")}
             <div class="row col">
               <div class="lab">Casa vuota <span class="hint">facoltativo</span></div>
-              <input class="txt" list="dl-stufa-away" .value=${this._s.away_entity ?? ""} placeholder="binary_sensor.nome" @change=${(e: Event) => this._set("away_entity", (e.target as HTMLInputElement).value.trim())} />
-              <datalist id="dl-stufa-away">${Object.keys(this.hass.states).filter((id) => /^(binary_sensor|input_boolean)\./.test(id)).map((o) => html`<option value=${o}></option>`)}</datalist>
+              <hh-sensore .hass=${this.hass} .tipi=${["presence"]} .value=${this._s.away_entity ?? ""} etichetta="Casa vuota" @scelto=${(e: CustomEvent<string>) => this._set("away_entity", e.detail)}></hh-sensore>
               <div class="hint">Acceso = in casa non c'è nessuno. Un timer con partenza programmata non accende la stufa a casa vuota, e ti avvisa.</div>
-              ${this._s.away_entity && !this.hass.states[this._s.away_entity] ? html`<div class="err">Entità non trovata in Home Assistant.</div>` : nothing}
             </div>
             <div class="row col">
               <div class="lab">Ospiti in casa <span class="hint">facoltativo</span></div>
-              <input class="txt" list="dl-stufa-away" .value=${this._s.guests_entity ?? ""} placeholder="input_boolean.nome" @change=${(e: Event) => this._set("guests_entity", (e.target as HTMLInputElement).value.trim())} />
+              <hh-sensore .hass=${this.hass} .tipi=${["presence"]} .value=${this._s.guests_entity ?? ""} etichetta="Ospiti in casa" @scelto=${(e: CustomEvent<string>) => this._set("guests_entity", e.detail)}></hh-sensore>
               <div class="hint">Acceso = ci sono ospiti: la casa non conta come vuota.</div>
-              ${this._s.guests_entity && !this.hass.states[this._s.guests_entity] ? html`<div class="err">Entità non trovata in Home Assistant.</div>` : nothing}
             </div>
             ${this._toggleRows("casa")}
             ${this._s.empty_ask && this.info.can_ask === false ? html`<div class="err">Non c'è nessun telefono a cui chiedere: scegli chi riceve gli avvisi in Preferenze impianto → Avvisi.</div>` : nothing}

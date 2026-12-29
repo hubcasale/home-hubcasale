@@ -169,10 +169,17 @@ async def test_a_broken_module_does_not_stop_the_others(hass: HomeAssistant, cat
     assert "futuro" not in attrs["moduli"]
 
 
+async def _configura(hass: HomeAssistant, entry, passo: str):
+    """Apre «Configura» e sceglie una voce del menu."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU and result["menu_options"][:2] == ["modules", "sensori"]
+    return await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": passo})
+
+
 async def test_options_flow(hass: HomeAssistant, catalogo_prova):
     entry = await _setup(hass)
     assert hass.states.get("sensor.prova_prova") is None
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await _configura(hass, entry, "modules")
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.options.async_configure(result["flow_id"], {CONF_MODULES: ["prova"]})
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -183,7 +190,7 @@ async def test_options_flow(hass: HomeAssistant, catalogo_prova):
 
 async def test_options_flow_without_modules_to_choose(hass: HomeAssistant, catalogo_solo_sistema):
     entry = await _setup(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await _configura(hass, entry, "modules")
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_modules"
 
@@ -226,7 +233,7 @@ async def test_loader_carries_the_enabled_modules(hass: HomeAssistant):
     assert _extra_modules(hass) == [loader_url(version, ["sistema"])]
     assert _extra_modules(hass)[0].endswith("&m=sistema")
 
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await _configura(hass, entry, "modules")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {CONF_MODULES: ["schede"]})
     await hass.async_block_till_done()
     assert entry.runtime_data.states["schede"].status == STATUS_OK

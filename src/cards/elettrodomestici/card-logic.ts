@@ -439,21 +439,8 @@ function candidates(states: Record<string, HassState>, test: (id: string, st: Ha
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, "it")).slice(0, 1500);
 }
-export const powerSensors = (states: Record<string, HassState>, exclude: string[] = []): Candidate[] =>
-  candidates(states, (id, st) => id.startsWith("sensor.") && (st.attributes.device_class === "power" || ["W", "kW"].includes(String(st.attributes.unit_of_measurement))), exclude);
-export const energySensors = (states: Record<string, HassState>): Candidate[] =>
-  candidates(states, (id, st) => id.startsWith("sensor.") && (st.attributes.device_class === "energy" || ["Wh", "kWh", "MWh"].includes(String(st.attributes.unit_of_measurement))));
-export const vacuumEntities = (states: Record<string, HassState>, exclude: string[] = []): Candidate[] => candidates(states, (id) => id.startsWith("vacuum."), exclude);
 export const extraSensors = (states: Record<string, HassState>, exclude: string[] = []): Candidate[] =>
   candidates(states, (id) => /^(sensor|binary_sensor|select|input_select|input_text|number|text|climate)\./.test(id), exclude);
-export const humiditySensors = (states: Record<string, HassState>, exclude: string[] = []): Candidate[] =>
-  candidates(states, (id, st) => id.startsWith("sensor.") && (st.attributes.device_class === "humidity" || /umid|humid/.test(id)), exclude);
-export const lightEntities = (states: Record<string, HassState>, exclude: string[] = []): Candidate[] =>
-  candidates(states, (id) => /^(light|switch|input_boolean|binary_sensor)\./.test(id), exclude);
-export const temperatureSensors = (states: Record<string, HassState>, exclude: string[] = []): Candidate[] =>
-  candidates(states, (id, st) => id.startsWith("sensor.") && (st.attributes.device_class === "temperature" || ["°C", "°F"].includes(String(st.attributes.unit_of_measurement))), exclude);
-export const fanEntities = (states: Record<string, HassState>): Candidate[] =>
-  candidates(states, (id) => /^(switch|fan|light|input_boolean)\./.test(id));
 
 export const priceSensors = (states: Record<string, HassState>): Candidate[] => candidates(states, (id) => id.startsWith("sensor."));
 

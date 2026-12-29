@@ -27,10 +27,37 @@
         "title": "Home Hubcasale",
         "menu_options": {
           "modules": "Modules on",
+          "sensori": "Sensors",
           "energia_meter": "Energy: main meter",
           "energia_tariff": "Energy: tariff",
           "energia_bill": "Energy: bill",
           "energia_alerts": "Energy: alerts and report"
+        }
+      },
+      "sensori": {
+        "title": "Sensors",
+        "description": "Choose the home's sensors here, once: the preferences of cards and modules will offer only these, in a drop-down menu. An empty list limits nothing. It starts with the sensors already in use.",
+        "data": {
+          "window": "Windows and doors",
+          "motion": "Motion and presence",
+          "temperature": "Temperature",
+          "humidity": "Humidity",
+          "power": "Power (W)",
+          "energy": "Energy (kWh)",
+          "switch": "Switches, plugs, lights and fans",
+          "phone": "Phones seen by the router (Wi-Fi)"
+        },
+        "data_description": {
+          "switch": "Those the stove, thermostat and humidistat control or read. The lights of the timers are chosen in their own preferences.",
+          "phone": "Used to know who is home. They appear if the router is in Home Assistant."
+        }
+      },
+      "sensori_conferma": {
+        "title": "Sensors still in use",
+        "description": "You are removing sensors used here:\n\n{usati}\n\nIf removed they keep working where they are already chosen; they are just no longer offered elsewhere.",
+        "menu_options": {
+          "sensori": "Back to the list",
+          "sensori_togli": "Remove them anyway"
         }
       },
       "energia_meter": {
@@ -46,7 +73,8 @@
           "meter_energy": "Optional but recommended: without it energy is computed from power.",
           "contract_kw": "Committed power (for example 3, 4.5 or 6 kW): used by the overload alert and the bill.",
           "contract_kw_f3": "For the Italian ARERA electric-vehicle trial: 6 kW at night (23-7), on Sundays and holidays. The overload alert follows the power valid at that time."
-        }
+        },
+        "description": "The sensors chosen in Configure → Sensors are offered."
       },
       "energia_tariff": {
         "title": "Tariff",
@@ -393,7 +421,7 @@
       "step": {
         "user": {
           "title": "New consumer",
-          "description": "Something that draws power and has a sensor: a plug, a line, the wallbox. One of the two sensors is enough.",
+          "description": "Something that draws power and has a sensor: a plug, a line, the wallbox. One of the two sensors is enough. The sensors chosen in Configure → Sensors are offered.",
           "data": {
             "name": "Name",
             "icon": "Icon",
@@ -420,7 +448,8 @@
             "power_entity": "Used for live power. Without an energy sensor, energy is computed from it.",
             "energy_entity": "A counter that grows over time (kWh or Wh): the most accurate source, and it brings its history.",
             "parent": "Usually the main meter. If this consumer is on a line that already has its own sensor (for example \"Apartment\"), choose that line: it will not be counted twice."
-          }
+          },
+          "description": "The sensors chosen in Configure → Sensors are offered."
         }
       },
       "error": {
@@ -441,7 +470,7 @@
       "step": {
         "user": {
           "title": "Pellet stove",
-          "description": "Pick the power sensor of the smart plug, the switch that turns the stove on and off, and optionally the plug switch (only its state is shown). Thresholds, timings and notifications are set afterwards in the preferences.",
+          "description": "Pick the power sensor of the smart plug, the switch that turns the stove on and off, and optionally the plug switch (only its state is shown). Thresholds, timings and notifications are set afterwards in the preferences. The sensors chosen in Configure → Sensors are offered.",
           "data": {
             "name": "Name",
             "power_sensor": "Power sensor (W)",
@@ -452,7 +481,7 @@
         },
         "reconfigure": {
           "title": "Pellet stove",
-          "description": "Change the linked entities. Preferences are changed from the card.",
+          "description": "Change the linked entities. Preferences are changed from the card. The sensors chosen in Configure → Sensors are offered.",
           "data": {
             "power_sensor": "Power sensor (W)",
             "switch": "Stove on/off switch (optional)",
@@ -473,7 +502,7 @@
       "step": {
         "user": {
           "title": "Heating thermostat",
-          "description": "Pick the thermostat to control. Optionally add a temperature sensor, the entity telling when nobody is home and the guests entity. Frost protection, limits and announcements are set afterwards in the preferences.",
+          "description": "Pick the thermostat to control. Optionally add a temperature sensor, the entity telling when nobody is home and the guests entity. Frost protection, limits and announcements are set afterwards in the preferences. The sensors chosen in Configure → Sensors are offered.",
           "data": {
             "name": "Name",
             "climate": "Thermostat",
@@ -484,7 +513,7 @@
         },
         "reconfigure": {
           "title": "Heating thermostat",
-          "description": "Change the linked entities. Preferences are changed from the card.",
+          "description": "Change the linked entities. Preferences are changed from the card. The sensors chosen in Configure → Sensors are offered.",
           "data": {
             "climate": "Thermostat",
             "temperature_sensor": "Room temperature sensor (optional)",

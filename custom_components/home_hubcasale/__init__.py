@@ -16,8 +16,8 @@ import voluptuous as vol
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
@@ -31,6 +31,7 @@ from .const import (
     STATIC_URL,
     TITLE,
 )
+from . import sensori
 from .hub import Hub
 from .modules import selectable_keys
 from .modules.elettrodomestici import websocket as elettro_websocket
@@ -71,6 +72,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
+    # l'elenco dei sensori nasce da quelli già in uso (prima di tutto: qui non c'è ancora chi ascolta e ricarica)
+    stored = entry.options.get(sensori.KEY)
+    if (listed := sensori.fill(stored, sensori.uses(entry.options, entry.subentries.values()))) != stored:
+        hass.config_entries.async_update_entry(entry, options={**entry.options, sensori.KEY: listed})
     hub = Hub(hass, entry)
     entry.runtime_data = hub
     await hub.async_start()
@@ -80,7 +85,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     await _register_panel(hass)
     hub.subentries_seen = _subentries(entry)
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
+    entry.async_on_unload(hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _follow_renames(hass, entry)))
     return True
+
+
+def _follow_renames(hass: HomeAssistant, entry: ConfigEntry) -> Any:
+    @callback
+    def _renamed(event: Event[Any]) -> None:
+        """Un sensore dell'elenco ha cambiato nome in Home Assistant: l'elenco lo segue."""
+        old, new = event.data.get("old_entity_id"), event.data.get("entity_id")
+        stored = entry.options.get(sensori.KEY)
+        if old and new and (listed := sensori.renamed(stored, old, new)) != stored:
+            hass.config_entries.async_update_entry(entry, options={**entry.options, sensori.KEY: listed})
+
+    return _renamed
 
 
 def _subentries(entry: ConfigEntry) -> dict[str, tuple[str, str, dict[str, Any]]]:
@@ -160,6 +178,7 @@ def _info(hass: HomeAssistant, entry: HubConfigEntry) -> dict[str, Any]:
         "version": hass.data[DOMAIN]["version"],
         "entry_id": entry.entry_id,
         "loaded": loaded,
+        "sensori": sensori.clean(entry.options.get(sensori.KEY)),
         "modules": entry.runtime_data.info() if loaded else [],
     }
 

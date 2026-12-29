@@ -27,10 +27,37 @@
         "title": "Home Hubcasale",
         "menu_options": {
           "modules": "Moduli accesi",
+          "sensori": "Sensori",
           "energia_meter": "Energia: contatore generale",
           "energia_tariff": "Energia: tariffa",
           "energia_bill": "Energia: bolletta",
           "energia_alerts": "Energia: avvisi e report"
+        }
+      },
+      "sensori": {
+        "title": "Sensori",
+        "description": "Scegli qui, una volta sola, i sensori della casa: nelle preferenze delle schede e dei moduli compariranno solo questi, in un menù a tendina. Un elenco vuoto non limita niente. All'inizio ci sono i sensori già in uso.",
+        "data": {
+          "window": "Finestre e porte",
+          "motion": "Movimento e presenza",
+          "temperature": "Temperatura",
+          "humidity": "Umidità",
+          "power": "Potenza elettrica (W)",
+          "energy": "Energia (kWh)",
+          "switch": "Interruttori, prese, luci e ventole",
+          "phone": "Telefoni visti dal router (Wi-Fi)"
+        },
+        "data_description": {
+          "switch": "Quelli che stufa, termostato e umidostato comandano o leggono. Le luci dei timer si scelgono nelle loro preferenze.",
+          "phone": "Servono a sapere chi è in casa. Compaiono se il router è in Home Assistant."
+        }
+      },
+      "sensori_conferma": {
+        "title": "Sensori ancora in uso",
+        "description": "Stai togliendo dall'elenco sensori usati qui:\n\n{usati}\n\nSe li togli continuano a funzionare dove sono già scelti; non verranno più proposti altrove.",
+        "menu_options": {
+          "sensori": "Torna all'elenco",
+          "sensori_togli": "Toglili lo stesso"
         }
       },
       "energia_meter": {
@@ -46,7 +73,8 @@
           "meter_energy": "Facoltativo ma consigliato: senza, l'energia si calcola dalla potenza.",
           "contract_kw": "Potenza impegnata (per esempio 3, 4,5 o 6 kW): serve per l'avviso di sovraccarico e per la bolletta.",
           "contract_kw_f3": "Per chi aderisce alla sperimentazione ARERA per la ricarica dei veicoli elettrici: 6 kW di notte (23-7), la domenica e i festivi. L'avviso di sovraccarico segue la potenza valida in quel momento."
-        }
+        },
+        "description": "Si propongono i sensori scelti in Configura → Sensori."
       },
       "energia_tariff": {
         "title": "Tariffa",
@@ -393,7 +421,7 @@
       "step": {
         "user": {
           "title": "Nuovo consumatore",
-          "description": "Qualcosa che consuma e ha un sensore: una presa, una linea, la wallbox. Basta uno dei due sensori.",
+          "description": "Qualcosa che consuma e ha un sensore: una presa, una linea, la wallbox. Basta uno dei due sensori. Si propongono i sensori scelti in Configura → Sensori.",
           "data": {
             "name": "Nome",
             "icon": "Icona",
@@ -420,7 +448,8 @@
             "power_entity": "Serve per la potenza dal vivo. Se manca il sensore di energia, l'energia si calcola da qui.",
             "energy_entity": "Contatore che cresce nel tempo (kWh o Wh): è la misura più precisa, e porta con sé lo storico.",
             "parent": "Di solito il contatore generale. Se questo consumatore è su una linea che ha già il suo sensore (per esempio «Appartamento»), scegli quella linea: così non viene contato due volte."
-          }
+          },
+          "description": "Si propongono i sensori scelti in Configura → Sensori."
         }
       },
       "error": {
@@ -441,7 +470,7 @@
       "step": {
         "user": {
           "title": "Stufa a pellet",
-          "description": "Scegli il sensore di potenza della presa intelligente, l'interruttore che accende e spegne la stufa e, se vuoi, l'interruttore della presa (se ne mostra solo lo stato). Soglie, tempi e notifiche si impostano dopo, dalle preferenze.",
+          "description": "Scegli il sensore di potenza della presa intelligente, l'interruttore che accende e spegne la stufa e, se vuoi, l'interruttore della presa (se ne mostra solo lo stato). Soglie, tempi e notifiche si impostano dopo, dalle preferenze. Si propongono i sensori scelti in Configura → Sensori.",
           "data": {
             "name": "Nome",
             "power_sensor": "Sensore di potenza (W)",
@@ -452,7 +481,7 @@
         },
         "reconfigure": {
           "title": "Stufa a pellet",
-          "description": "Cambia le entità collegate. Le preferenze si cambiano dalla scheda.",
+          "description": "Cambia le entità collegate. Le preferenze si cambiano dalla scheda. Si propongono i sensori scelti in Configura → Sensori.",
           "data": {
             "power_sensor": "Sensore di potenza (W)",
             "switch": "Interruttore di accensione della stufa (facoltativo)",
@@ -473,7 +502,7 @@
       "step": {
         "user": {
           "title": "Termostato riscaldamento",
-          "description": "Scegli il termostato da comandare. Se vuoi, indica anche il sensore di temperatura, l'entità che dice quando la casa è vuota e quella degli ospiti. Antigelo, limiti e annunci si impostano dopo, dalle preferenze.",
+          "description": "Scegli il termostato da comandare. Se vuoi, indica anche il sensore di temperatura, l'entità che dice quando la casa è vuota e quella degli ospiti. Antigelo, limiti e annunci si impostano dopo, dalle preferenze. Si propongono i sensori scelti in Configura → Sensori.",
           "data": {
             "name": "Nome",
             "climate": "Termostato",
@@ -484,7 +513,7 @@
         },
         "reconfigure": {
           "title": "Termostato riscaldamento",
-          "description": "Cambia le entità collegate. Le preferenze si cambiano dalla scheda.",
+          "description": "Cambia le entità collegate. Le preferenze si cambiano dalla scheda. Si propongono i sensori scelti in Configura → Sensori.",
           "data": {
             "climate": "Termostato",
             "temperature_sensor": "Sensore di temperatura ambiente (facoltativo)",
