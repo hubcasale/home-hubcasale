@@ -152,7 +152,7 @@ test("storico: numeri, tratti dello stato, campionamento", () => {
 });
 
 test("le illustrazioni esistono per tutti i tipi e gli stati", () => {
-  for (const type of ["lavatrice", "lavastoviglie", "asciugatrice", "forno", "frigorifero", "microonde"] as const) {
+  for (const type of ["lavatrice", "lavastoviglie", "asciugatrice", "forno", "frigorifero", "microonde", "friggitrice"] as const) {
     for (const state of ["spento", "in_funzione", "terminato", "non_disponibile"] as const) {
       const svg = applianceSvg(type, state);
       assert.ok(svg.startsWith("<svg") && svg.endsWith("</svg>"), `${type} ${state}`);

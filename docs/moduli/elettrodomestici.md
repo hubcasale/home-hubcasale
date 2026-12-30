@@ -2,7 +2,7 @@
 
 > Questo modulo fa parte di **[Home Hubcasale](../../README.md)** e arriva dall'integrazione `elettrodomestici`.
 
-Integrazione per Home Assistant (HACS) e scheda Lovelace per **lavatrice, lavastoviglie, asciugatrice, forno, frigorifero, microonde** per il **robot aspirapolvere** e per l'**umidostato** del bagno (accende e spegne un ventilatore in base all'umidità).
+Integrazione per Home Assistant (HACS) e scheda Lovelace per **lavatrice, lavastoviglie, asciugatrice, forno, frigorifero, microonde, friggitrice ad aria** per il **robot aspirapolvere** e per l'**umidostato** del bagno (accende e spegne un ventilatore in base all'umidità).
 L'elettrodomestico non va acceso né spento da Home Assistant: la presa intelligente serve **solo a misurare la potenza**.
 
 ## Come funziona
@@ -18,7 +18,7 @@ Dalla potenza (W) della presa il modulo ricava lo stato:
 
 Per ogni tipo ci sono soglie e tempi predefiniti (modificabili): avvio, fine, durata minima del ciclo (i picchi brevi non contano),
 pause del programma (se riparte entro pochi minuti è lo stesso ciclo), fasi dedotte dalle fasi di riscaldamento.
-Il frigorifero conta i cicli del compressore, il forno avvisa se resta acceso a lungo, il microonde conta gli usi.
+Il frigorifero conta i cicli del compressore, il forno avvisa se resta acceso a lungo, il microonde conta gli usi. La friggitrice ad aria (anche a due cestelli) conta le cotture senza spezzarle quando si apre il cassetto, avvisa se resta accesa oltre 90 minuti e ricorda la pulizia di cestelli e griglie ogni 20 cotture.
 
 ## La scheda
 

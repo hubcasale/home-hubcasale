@@ -177,6 +177,35 @@ def test_fridge_cycles_have_no_finished_state():
     assert sim.kinds().count("finished") == 3
 
 
+def test_air_fryer_cooking_with_drawer_pauses_is_one_cycle():
+    """Andamento della friggitrice a due cestelli del 30/12/2026: scaldate a 1000-2700 W, ventola a ~50 W,
+    cassetto aperto con la potenza a 0 fino a ~3 minuti: deve restare un solo ciclo."""
+    m = e.Machine(cfg("friggitrice"))
+    sim = Sim(m)
+    sim.run(3, 60)                # accesa, a riposo
+    assert m.state == e.STATE_OFF
+    sim.run(1040, 360)            # un cestello
+    assert m.state == e.STATE_RUN and m.phase == "Cottura"
+    sim.run(0, 60)                # cassetto aperto
+    sim.run(2700, 300)            # tutti e due i cestelli
+    sim.run(48, 40)               # solo ventola
+    sim.run(0, 195)               # pausa lunga (3 min 15 s)
+    sim.run(1700, 120)
+    assert m.state == e.STATE_RUN
+    sim.run(3, 400)               # fine: torna a riposo
+    assert m.state == e.STATE_OFF
+    assert sim.kinds().count("finished") == 1 and sim.kinds().count("started") == 1
+    cycle = next(v for k, v in sim.events if k == "finished")
+    assert 1050 <= cycle.seconds <= 1120
+
+
+def test_air_fryer_idle_display_does_not_start():
+    m = e.Machine(cfg("friggitrice"))
+    sim = Sim(m)
+    sim.run(3, 600)
+    assert m.state == e.STATE_OFF and "started" not in sim.kinds()
+
+
 def test_microwave_short_use():
     m = e.Machine(cfg("microonde"))
     sim = Sim(m)
@@ -279,7 +308,7 @@ def test_cycle_roundtrip():
 
 def test_profile_defaults_cover_all_types():
     d = e.profile_defaults()
-    assert set(d) == {"lavatrice", "lavastoviglie", "asciugatrice", "forno", "frigorifero", "microonde", "aspirapolvere", "umidostato"}
+    assert set(d) == {"lavatrice", "lavastoviglie", "asciugatrice", "forno", "frigorifero", "microonde", "friggitrice", "aspirapolvere", "umidostato"}
     assert d["lavatrice"]["phases"] == ["Lavaggio", "Risciacquo", "Centrifuga"] and d["frigorifero"]["has_finished"] is False
 
 

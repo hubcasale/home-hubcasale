@@ -718,7 +718,7 @@ async def test_regola_delle_stanze_spenta_si_dice_una_volta(hass: HomeAssistant,
 async def test_pannello_scollegato_o_vecchio(hass: HomeAssistant, freezer) -> None:
     ctl, ids, calls = await _setup(hass, VALVOLE)
     await _tick(hass, freezer, SERA)
-    assert ctl.info()["valves"] == {"ready": False, "asking": None, "rooms": []}
+    assert ctl.info()["valves"] == {"ready": False, "asking": None, "resting": False, "rooms": []}
     v = _valvole(hass, calls)
     _temperature(hass, v, 19.0, 19.0, 20.2, 20.2)
     await _tick(hass, freezer, SERA + timedelta(seconds=20))
@@ -804,3 +804,102 @@ async def test_termometro_mqtt_muto_da_ore(hass: HomeAssistant, freezer) -> None
     assert prima == {v[0]: False, v[1]: True}                         # otto ore dopo: conta solo l'età del sensore MQTT
     hass.states.async_set(umidita, "55")                              # temperatura ferma, ma il sensore è vivo
     assert all(r["readable"] for r in ctl.info()["valves"]["rooms"])
+
+
+# ---- valvole a riposo fuori dalle fasce
+def _rilasci(hass: HomeAssistant, quanti: int = 2) -> tuple[list[str], list[tuple[str, str]]]:
+    bt = MockConfigEntry(domain="better_thermostat", title="Rilasci")
+    bt.add_to_hass(hass)
+    reg = er.async_get(hass)
+    ids = [reg.async_get_or_create("switch", "better_thermostat", f"r{i}_release_devices", suggested_object_id=f"rilascia_{i}",
+                                   config_entry=bt).entity_id for i in range(quanti)]
+    for e in ids:
+        hass.states.async_set(e, "off")
+    log: list[tuple[str, str]] = []
+
+    async def _sw(call):
+        if call.data["entity_id"] in ids:
+            log.append((call.service, call.data["entity_id"][-1]))
+            hass.states.async_set(call.data["entity_id"], "on" if call.service == "turn_on" else "off")
+    hass.services.async_register("switch", "turn_on", _sw)
+    hass.services.async_register("switch", "turn_off", _sw)
+    return ids, log
+
+
+def _ore(giorno: int, ore: int, minuti: int) -> datetime:
+    return datetime(2030, 10, giorno, ore, minuti, tzinfo=ROME)
+
+
+async def test_valvole_a_riposo_fuori_fascia(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, _ = await _setup(hass, {"valves_rest": True})
+    _, log = _rilasci(hass)
+    await _tick(hass, freezer, _ore(21, 15, 0))
+    assert sorted(log) == [("turn_on", "0"), ("turn_on", "1")] and ctl.info()["valves"]["resting"]
+    await _tick(hass, freezer, _ore(21, 19, 49))
+    assert len(log) == 2
+    await _tick(hass, freezer, _ore(21, 19, 50))                      # 10 minuti prima delle 20
+    assert sorted(log[2:]) == [("turn_off", "0"), ("turn_off", "1")]
+    await _tick(hass, freezer, _ore(21, 23, 0))
+    assert len(log) == 4 and not ctl.info()["valves"]["resting"]
+    await _tick(hass, freezer, _ore(22, 1, 1))                        # finita la fascia
+    assert len(log) == 6
+    st = hass.states.get(ids["climate"])                              # la casa scende alla minima: servono le valvole
+    hass.states.async_set(ids["climate"], "auto", {**st.attributes, "hvac_action": "heating"})
+    await _tick(hass, freezer, _ore(22, 3, 0))
+    assert sorted(log[6:]) == [("turn_off", "0"), ("turn_off", "1")]
+
+
+async def test_valvole_a_riposo_manuale_e_pannello_perso(hass: HomeAssistant, freezer) -> None:
+    ctl, ids, _ = await _setup(hass, {"valves_rest": True})
+    _, log = _rilasci(hass, 1)
+    st = hass.states.get(ids["climate"])
+    await _tick(hass, freezer, _ore(21, 15, 0))
+    hass.states.async_set(ids["climate"], "heat", st.attributes)
+    await _tick(hass, freezer, _ore(21, 15, 5))
+    assert [x[0] for x in log] == ["turn_on", "turn_off"]
+    hass.states.async_set(ids["climate"], "auto", st.attributes)
+    await _tick(hass, freezer, _ore(21, 15, 10))
+    hass.states.async_set(ids["climate"], "unavailable")
+    await _tick(hass, freezer, _ore(21, 15, 15))
+    assert [x[0] for x in log] == ["turn_on", "turn_off"] * 2
+
+
+async def test_stanza_rilasciata_a_mano_resta_com_e(hass: HomeAssistant, freezer) -> None:
+    from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import Settings
+    ctl, _, _ = await _setup(hass, {"valves_rest": True})
+    v, log = _rilasci(hass)
+    hass.states.async_set(v[0], "on")
+    await _tick(hass, freezer, _ore(21, 15, 0))
+    assert log == [("turn_on", "1")]
+    ctl.update_settings(Settings.from_dict({"valves_rest": False}))   # spenta la preferenza si svegliano le nostre
+    await hass.async_block_till_done()
+    assert log[1:] == [("turn_off", "1")] and hass.states.get(v[0]).state == "on"
+
+
+async def test_risveglio_dopo_un_riavvio_con_gli_interruttori_in_ritardo(hass: HomeAssistant, freezer) -> None:
+    ctl, _, _ = await _setup(hass, {"valves_rest": True})
+    v, log = _rilasci(hass, 1)
+    await _tick(hass, freezer, _ore(21, 15, 0))
+    assert ctl.valves_resting == {v[0]}
+    hass.states.async_set(v[0], "unavailable")
+    await _tick(hass, freezer, _ore(21, 20, 1))
+    assert ctl.valves_resting == {v[0]} and len(log) == 1             # non si dimentica
+    hass.states.async_set(v[0], "on")
+    await _tick(hass, freezer, _ore(21, 20, 2))
+    assert log[-1] == ("turn_off", "0")
+    await _tick(hass, freezer, _ore(21, 20, 3))
+    assert ctl.valves_resting == set()
+
+
+async def test_comando_perso_si_ripete(hass: HomeAssistant, freezer) -> None:
+    await _setup(hass, {"valves_rest": True})
+    v, _ = _rilasci(hass, 1)
+    volte: list[int] = []
+
+    async def _rotto(call):
+        volte.append(1)
+        raise RuntimeError("no")
+    hass.services.async_register("switch", "turn_on", _rotto)
+    await _tick(hass, freezer, _ore(21, 15, 0))
+    await _tick(hass, freezer, _ore(21, 15, 2))
+    assert len(volte) == 2

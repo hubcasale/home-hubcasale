@@ -258,6 +258,11 @@ export const HELP: Record<string, HelpText> = {
     when: "Deve essere più piccolo dello scarto che fa partire la pompa.",
     suggested: "0,1 °C.",
   },
+  valves_rest: {
+    title: "Valvole a riposo fuori dalle fasce",
+    what: "Fuori dalle fasce del programma la pompa è ferma e muovere le valvole consuma solo le pile. Restano ferme dove sono, senza perdere obiettivi e impostazioni, e si svegliano 10 minuti prima della fascia o del timer. Lavorano anche in manuale, col timer e quando il termostato chiama per le temperature minime.",
+    when: "Per far durare di più le pile e sentire meno rumore. Una stanza che hai rilasciato a mano in Better Thermostat resta com'è.",
+  },
   valves_skip: {
     title: "Stanze che decidono",
     what: "Solo le stanze accese qui fanno partire e fermare la pompa. Le altre si scaldano quando la pompa gira, e si vedono lo stesso sullo schermo.",

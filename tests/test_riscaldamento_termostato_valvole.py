@@ -1,7 +1,9 @@
 """Le stanze con le valvole decidono quanto gira la pompa: la regola pura."""
+from datetime import datetime, timedelta
+
 from custom_components.home_hubcasale.modules.riscaldamento.termostato.logic import Settings
 from custom_components.home_hubcasale.modules.riscaldamento.termostato.valvole import (
-    ValveRoom, all_known, enough, opening_of, room_from_state, rooms_ask,
+    ValveRoom, all_known, enough, opening_of, room_from_state, rooms_ask, valves_awake,
 )
 
 S = Settings()
@@ -74,3 +76,17 @@ def test_termometro_perso_la_stanza_non_si_legge() -> None:
 
 def test_tutte_fuori_non_si_decide() -> None:
     assert not enough([ValveRoom("a", 12, 20, 50, out=True), ValveRoom("b", 12, 20, 50, out=True)])
+
+
+def test_quando_lavorano_le_valvole() -> None:
+    ora = datetime(2030, 10, 21, 15, 0)
+    fra = lambda m: [ora + timedelta(minutes=m), None]  # noqa: E731
+    assert not valves_awake(ora, False, True, False, fra(11)) and not valves_awake(ora, False, True, False, [None])
+    assert valves_awake(ora, False, True, False, fra(10)) and valves_awake(ora, False, True, False, [None, *fra(3)])
+    assert valves_awake(ora, True, True, False, []) and valves_awake(ora, False, False, False, []) and valves_awake(ora, False, True, True, [])
+
+
+def test_stanza_rilasciata_non_decide_ma_si_vede() -> None:
+    a = {"current_temperature": 18.0, "temperature": 20.0, "devices_released": True}
+    r = room_from_state("x", "heat", a)
+    assert r.released and r.missing == 0 and r.readable and not r.out and not enough([r]) and enough([r, *_r(0)])

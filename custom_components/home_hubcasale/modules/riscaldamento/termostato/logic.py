@@ -91,6 +91,7 @@ class Settings:
     valves_stop: float = 0.1              # una stanza è arrivata quando le manca al massimo tanto
     valves_min_on: int = 10               # tempi minimi della pompa accesa e ferma, in minuti
     valves_min_off: int = 10
+    valves_rest: bool = False             # fuori dalle fasce, a pompa ferma, le valvole restano ferme dove sono
     valves_skip: tuple[str, ...] = field(default_factory=tuple)    # stanze (climate.*) che si vedono ma non decidono
 
     @classmethod

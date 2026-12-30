@@ -36,7 +36,7 @@ from .pannello import (
     rooms_text, schedule_to_days, settings_to_panel, shelly_power_url,
 )
 from .schedule import Schedule
-from .valvole import ValveRoom, all_known, bars_text, enough, room_from_state, rooms_ask
+from .valvole import ValveRoom, all_known, bars_text, enough, room_from_state, rooms_ask, valves_awake
 
 _LOGGER = logging.getLogger(__name__)
 #: risposte a «in casa non c'è nessuno»
@@ -50,6 +50,7 @@ PANEL_CONFIRM_SECONDS = 8   # quanto si aspetta che il pannello confermi un time
 VALVES_REPEAT = timedelta(minutes=2)     # ogni quanto si ripete al pannello se le stanze chiedono (la richiesta gli scade dopo 10)
 VALVES_WAIT = timedelta(minutes=5)       # quanto si aspetta una stanza che non si legge prima di dire «non chiedono»
 VALVES_STALE = timedelta(hours=6)        # un termometro muto da tanto non vale più
+REST_RETRY = timedelta(minutes=1)        # un comando di riposo o di risveglio non riuscito si ripete dopo tanto
 BARS_EVERY = timedelta(seconds=15)       # le barre sullo schermo non si mandano più spesso di così
 PANEL_CONFIRM_SKEW = 120    # differenza ammessa fra l'orologio del pannello e quello di Home Assistant
 
@@ -130,6 +131,8 @@ class TermoController:
         # le stanze con le valvole: chiedono calore? (None = non si sa) e l'ultima cosa detta al pannello
         self.valves_asking: bool | None = None
         self._valves_sent: tuple[tuple[int, int, int], datetime] | None = None
+        self.valves_resting: set[str] = set()          # gli interruttori «Rilascia dispositivi» accesi da noi (si salvano)
+        self._rest_tried: dict[str, tuple[bool, datetime]] = {}
         self._valves_lost: datetime | None = None                   # da quando manca la lettura di una stanza che conta
         self._bars_sent: tuple[str, datetime] | None = None         # le barre delle stanze mandate allo schermo del pannello
 
@@ -175,6 +178,8 @@ class TermoController:
         self.boiler_started = started if isinstance(started, str) and started else None
         self._boiler_tried = saved.get("boiler_tried") is True or self.boiler_started is not None
         self._old_gate_held = saved.get("gate_held") is True
+        resting = saved.get("valvole_a_riposo")
+        self.valves_resting = {e for e in resting if isinstance(e, str)} if isinstance(resting, list) else set()
         self.desired = valid_temp(saved.get("room_desired"))
         self.calling = saved.get("room_calling") is True
         self._reached = saved.get("room_reached") is not False
@@ -225,6 +230,7 @@ class TermoController:
                 "floor_calling": self.floor_calling,
                 "floor_until": self._floor_until,
                 "timer_saltato": self._skipped_told,
+                "valvole_a_riposo": sorted(self.valves_resting),
             }
         )
 
@@ -457,6 +463,7 @@ class TermoController:
                 self._panel_run(now)
             else:
                 self._valves_sent = self._bars_sent = None      # quando torna va ridetto subito
+                self._valves_rest(now, awake=True)              # non si sa cosa fa il pannello: meglio valvole che lavorano
                 if self.timer_until is not None and now >= self.timer_until:
                     self._cancel_timer_quiet()      # pannello scollegato: il timer che si conosceva è finito lo stesso
                 self._watch_away(now)
@@ -1191,6 +1198,8 @@ class TermoController:
             self._save_soon()
         self._panel_away(now)
         self._panel_push_rooms(now)
+        if self.settings.valves_rest or self.valves_resting:
+            self._valves_rest(now, awake=self._valves_needed(now))
         self._panel_valves(now)
         self._panel_bars(now)
 
@@ -1587,9 +1596,59 @@ class TermoController:
         return {
             "ready": self._panel_valves_ready(),
             "asking": self.valves_asking,
+            "resting": bool(self.valves_resting),
             "rooms": [{"entity": r.entity, "name": r.name, "skip": r.skip, "readable": r.readable, "temp": r.temp, "target": r.target, "opening": r.opening, "out": r.out,
                        "missing": round(r.missing, 2)} for r in self._valve_rooms()],
         }
+
+    def _valves_needed(self, now: datetime) -> bool:
+        nxt = self.schedule.next_event(now) if self.schedule.enabled else None
+        timer = self.timer_info()
+        starts = [nxt[1] if nxt is not None and nxt[0] == "set" else None, _parse_dt(timer["start"]) if timer else None]
+        return valves_awake(now, self.expected is not None, self.mode in (MODE_PROGRAM, MODE_OFF), self._device()[3] == "heating", starts)
+
+    @callback
+    def _valves_rest(self, now: datetime, awake: bool) -> None:
+        """Mette a riposo le valvole (l'interruttore «Rilascia dispositivi» di Better Thermostat: restano ferme dove sono,
+        obiettivi e impostazioni non cambiano) o le sveglia. Si svegliano solo quelle messe a riposo da qui: una stanza
+        rilasciata a mano resta com'è."""
+        rest = self.settings.valves_rest and not awake
+        if not rest and not self.valves_resting:
+            return
+        before = set(self.valves_resting)
+        known: set[str] = set()
+        for e in er.async_get(self.hass).entities.values():
+            if e.platform != "better_thermostat" or e.domain != "switch" or e.disabled_by is not None or not e.unique_id.endswith("_release_devices"):
+                continue
+            known.add(e.entity_id)
+            st = self.hass.states.get(e.entity_id)
+            if st is None or st.state not in ("on", "off"):
+                continue
+            ours = e.entity_id in self.valves_resting
+            if (st.state == "on") == rest:
+                if not rest:
+                    self.valves_resting.discard(e.entity_id)
+                continue
+            if not rest and not ours:
+                continue
+            tried = self._rest_tried.get(e.entity_id)
+            if tried is not None and tried[0] == rest and now - tried[1] < REST_RETRY:
+                continue
+            self._rest_tried[e.entity_id] = (rest, now)
+            if rest:
+                self.valves_resting.add(e.entity_id)
+            self.hass.async_create_task(self._valve_release(e.entity_id, rest))
+        # dopo un riavvio gli interruttori tardano: si dimenticano solo quelli tolti da Better Thermostat, non quelli muti
+        self.valves_resting &= known
+        if self.valves_resting != before:
+            self._save_soon()
+
+    async def _valve_release(self, entity: str, rest: bool) -> None:
+        # non con _call_many: vedi _panel_tell
+        try:
+            await self.hass.services.async_call("switch", "turn_on" if rest else "turn_off", {"entity_id": entity}, blocking=True)
+        except Exception as err:  # noqa: BLE001 - la valvola si ritenta al prossimo giro
+            _LOGGER.warning("Riposo della valvola %s non riuscito: %s", entity, err)
 
     @callback
     def _panel_valves(self, now: datetime) -> None:

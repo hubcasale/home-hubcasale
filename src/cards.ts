@@ -81,7 +81,7 @@ export const CARDS: LazyCard[] = [
     tag: "elettrodomestici-card",
     module: "elettrodomestici",
     name: "Elettrodomestici",
-    description: "Lavatrice, lavastoviglie, asciugatrice, forno, frigorifero, microonde, robot aspirapolvere e umidostato: stato, consumi, costi, statistiche, grafici e controllo.",
+    description: "Lavatrice, lavastoviglie, asciugatrice, forno, frigorifero, microonde, friggitrice ad aria, robot aspirapolvere e umidostato: stato, consumi, costi, statistiche, grafici e controllo.",
     size: 6,
     grid: () => ({ columns: 12, rows: "auto", min_columns: 3, min_rows: 2 }),
     load: () => import("./cards/elettrodomestici/elettrodomestici-card").then((m) => m.ElettrodomesticiCard),

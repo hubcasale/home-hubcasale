@@ -287,5 +287,5 @@ test("stanze e pompa: testo e controlli delle preferenze", () => {
   assert.equal(validateSettings({ ...S, valves_ask: true }).length, 0);
   assert.equal(validateSettings({ ...S, valves_ask: true, valves_start: 0.3, valves_stop: 0.3 }).length, 1);
   assert.equal(validateSettings({ ...S, valves_ask: true, valves_start: 0.5, valves_single: 0.4 }).length, 1);
-  for (const k of ["block_valves", "valves_ask", "valves_rooms", "valves_start", "valves_single", "valves_stop", "valves_skip", "valves_min_on", "valves_min_off"]) assert.ok(HELP[k], k);
+  for (const k of ["block_valves", "valves_ask", "valves_rooms", "valves_start", "valves_single", "valves_stop", "valves_skip", "valves_rest", "valves_min_on", "valves_min_off"]) assert.ok(HELP[k], k);
 });

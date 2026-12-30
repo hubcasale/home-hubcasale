@@ -119,6 +119,27 @@ function microwave(state: MachineState): string {
   ${state === "terminato" ? "" : ""}`;
 }
 
+function airfryer(state: MachineState): string {
+  // friggitrice ad aria a due cestelli: coperchio con i comandi, corpo, cassetto largo con le maniglie
+  const on = state === "in_funzione";
+  const inside = on ? "#3b2410" : GLASS;
+  const steam = on
+    ? `<g fill="none" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round" class="fl"><path d="M48 32c-3 4 3 6 0 10"/><path d="M60 30c-3 4 3 6 0 10"/><path d="M72 32c-3 4 3 6 0 10"/></g>`
+    : "";
+  return `${steam}
+  <rect x="34" y="42" width="52" height="10" rx="3" fill="#3a4350" stroke="${BODY_DARK}"/>
+  <rect x="18" y="50" width="84" height="16" rx="6" fill="#2a3340"/>
+  ${display(state, 26, 54, 26)}${display(state, 68, 54, 26)}${led(state, 60, 58)}
+  <rect x="18" y="64" width="84" height="18" rx="3" fill="${BODY}" stroke="${BODY_DARK}" stroke-width="2"/>
+  <rect x="20" y="82" width="80" height="10" fill="${inside}"/>
+  ${on ? `<rect x="20" y="82" width="80" height="10" fill="#f97316" opacity=".45" class="fl"/>` : ""}
+  <g opacity="${on ? 1 : 0.7}"><rect x="26" y="84" width="10" height="5" rx="2" fill="#f59e0b"/><rect x="38" y="85" width="8" height="4" rx="2" fill="#fbbf24"/><rect x="62" y="84" width="26" height="5" rx="2.5" fill="#fb923c"/></g>
+  <line x1="56" y1="82" x2="56" y2="92" stroke="#7b8494" stroke-width="1.4"/>
+  <rect x="16" y="90" width="88" height="34" rx="6" fill="${BODY}" stroke="${BODY_DARK}" stroke-width="2"/>
+  <g fill="#f4f5f7" stroke="${BODY_DARK}" stroke-width="1.6"><rect x="6" y="94" width="24" height="9" rx="4.5"/><rect x="90" y="94" width="24" height="9" rx="4.5"/></g>
+  <rect x="22" y="126" width="76" height="3" rx="1.5" fill="${BODY_DARK}"/>`;
+}
+
 function robot(state: MachineState): string {
   const on = state === "in_funzione";
   const ring = state === "non_disponibile" ? "#dc2626" : on ? "#f59e0b" : "#7b8494";
@@ -158,6 +179,7 @@ export function applianceSvg(type: ApplianceType, state: MachineState): string {
     : type === "lavastoviglie" ? dishwasher(state)
     : type === "forno" ? oven(state)
     : type === "frigorifero" ? fridge(state)
+    : type === "friggitrice" ? airfryer(state)
     : type === "aspirapolvere" ? robot(state)
     : type === "umidostato" ? fan(state)
     : microwave(state);

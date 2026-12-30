@@ -4,7 +4,7 @@ import type {
   ApplianceCfg, ApplianceInfo, ApplianceType, DayRec, HassState, HomeAssistant, HumCfg, HumInfo, MachineState, RawState, RobotInfo, Snapshot, TypeDefaults,
 } from "./types";
 
-export const TYPES: ApplianceType[] = ["lavatrice", "lavastoviglie", "asciugatrice", "forno", "frigorifero", "microonde", "aspirapolvere", "umidostato"];
+export const TYPES: ApplianceType[] = ["lavatrice", "lavastoviglie", "asciugatrice", "forno", "frigorifero", "microonde", "friggitrice", "aspirapolvere", "umidostato"];
 
 export const TYPE_ICON: Record<ApplianceType, string> = {
   lavatrice: "mdi:washing-machine",
@@ -13,6 +13,7 @@ export const TYPE_ICON: Record<ApplianceType, string> = {
   forno: "mdi:stove",
   frigorifero: "mdi:fridge",
   microonde: "mdi:microwave",
+  friggitrice: "mdi:pot-steam",
   aspirapolvere: "mdi:robot-vacuum",
   umidostato: "mdi:fan",
 };
@@ -23,6 +24,7 @@ export const TYPE_LABEL: Record<ApplianceType, string> = {
   forno: "Forno",
   frigorifero: "Frigorifero",
   microonde: "Microonde",
+  friggitrice: "Friggitrice ad aria",
   aspirapolvere: "Aspirapolvere",
   umidostato: "Umidostato",
 };

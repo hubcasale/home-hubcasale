@@ -115,6 +115,8 @@ Quadrante con l'ago, + e −, modalità Programma / Manuale / Timer / Spento, pr
 - **Vale solo nelle fasce del programma**: col timer, in manuale, fuori programma e per le minime decide la temperatura della casa. La temperatura della fascia, con questa regola, non conta.
 - **Se Home Assistant si ferma**, o si leggono meno di metà delle stanze, dopo 10 minuti il pannello torna da solo alla temperatura della casa.
 
+**Valvole a riposo (dalla 0.22.0).** Con «Valvole a riposo fuori dalle fasce» le valvole di Better Thermostat restano ferme dove sono quando la pompa non può girare (l'interruttore «Rilascia dispositivi» di ogni stanza), così le pile durano di più. Si svegliano 10 minuti prima della fascia o del timer, in manuale, e quando il termostato chiama per le minime. Le stanze rilasciate a mano non si toccano.
+
 Serve il firmware del termostato a muro dal 30/12/2026. Lo stesso firmware mostra sullo schermo una barra per stanza con temperatura, obiettivo e apertura della valvola.
 
 **Timer con partenza (dalla 0.14.0).** Il timer del termostato a muro e quello della stufa a pellet partono **adesso** o **a un orario** (entro 24 ore: un orario già passato vale per domani) e alla fine fanno quello che scegli:

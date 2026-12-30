@@ -19,7 +19,7 @@ const now = Date.now();
 const iso = (ms) => new Date(ms).toISOString();
 const phases = {
   lavatrice: ["Lavaggio","Risciacquo","Centrifuga"], lavastoviglie: ["Lavaggio","Risciacquo","Asciugatura"], asciugatrice: ["Asciugatura","Raffreddamento / antipiega"],
-  forno: ["Riscaldamento","Mantenimento","Raffreddamento"], frigorifero: ["Compressore acceso"], microonde: ["In funzione"],
+  forno: ["Riscaldamento","Mantenimento","Raffreddamento"], frigorifero: ["Compressore acceso"], microonde: ["In funzione"], friggitrice: ["Cottura"],
 };
 const types = {
   lavatrice:{label:"Lavatrice",off_label:"Spenta",done_label:"Da svuotare",has_finished:true,notify:true,maint_label:"Pulizia guarnizione e cestello",start_w:10,stop_w:4,start_delay:30,end_delay:420,min_cycle:600,heat_w:900,maint_cycles:30,alert_minutes:0},
@@ -27,6 +27,7 @@ const types = {
   asciugatrice:{label:"Asciugatrice",off_label:"Spenta",done_label:"Da svuotare",has_finished:true,notify:true,maint_label:"Pulizia filtro e condensatore",start_w:10,stop_w:4,start_delay:30,end_delay:300,min_cycle:600,heat_w:400,maint_cycles:10,alert_minutes:0},
   forno:{label:"Forno",off_label:"Spento",done_label:"",has_finished:false,notify:true,maint_label:"Pulizia",start_w:100,stop_w:6,start_delay:10,end_delay:90,min_cycle:120,heat_w:800,maint_cycles:0,alert_minutes:180},
   frigorifero:{label:"Frigorifero",off_label:"Compressore fermo",done_label:"",has_finished:false,notify:true,maint_label:"Pulizia",start_w:25,stop_w:12,start_delay:30,end_delay:60,min_cycle:0,heat_w:100000,maint_cycles:0,alert_minutes:480},
+  friggitrice:{label:"Friggitrice ad aria",off_label:"Spenta",done_label:"",has_finished:false,notify:true,maint_label:"Pulizia cestelli e griglie",start_w:30,stop_w:10,start_delay:10,end_delay:300,min_cycle:120,heat_w:900,maint_cycles:20,alert_minutes:90},
   microonde:{label:"Microonde",off_label:"Spento",done_label:"",has_finished:false,notify:true,maint_label:"Pulizia",start_w:80,stop_w:30,start_delay:3,end_delay:8,min_cycle:5,heat_w:100000,maint_cycles:0,alert_minutes:20},
 };
 for (const t in types) { types[t].icon = "mdi:" + t; types[t].phases = phases[t]; }
@@ -37,6 +38,7 @@ const defs = [
   ["asciugatrice","Asciugatrice","in_funzione","Asciugatura",0,780,55,1.1,1200,100],
   ["forno","Forno","spento","Spento",null,2,0,0,null,null],
   ["frigorifero","Frigorifero","in_funzione","Compressore acceso",0,92,12,0.02,null,null],
+  ["friggitrice","Friggitrice ad aria","in_funzione","Cottura",0,2700,14,0.45,null,35],
   ["microonde","Microonde","non_disponibile","Non disponibile",null,null,0,0,null,null],
 ];
 const only = params.get("only") ? params.get("only").split(",") : null;

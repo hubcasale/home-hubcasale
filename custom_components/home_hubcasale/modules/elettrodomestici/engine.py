@@ -103,6 +103,14 @@ PROFILES: dict[str, Profile] = {
         maint_cycles=0, alert_minutes=20, notify=True, maint_label="Pulizia",
         steps=(Step("In funzione"),),
     ),
+    "friggitrice": Profile(
+        # friggitrice ad aria (anche a due cestelli): 0-3 W a riposo, ~50 W con la sola ventola, 1000-2800 W quando scalda;
+        # aprendo il cassetto la potenza va a zero per qualche minuto, per questo la fine aspetta 5 minuti
+        "friggitrice", "Friggitrice ad aria", "mdi:pot-steam", "Spenta", "", False,
+        start_w=30, stop_w=10, start_delay=10, end_delay=300, min_cycle=120, heat_w=900, phase_gap=60, merge_gap=0,
+        maint_cycles=20, alert_minutes=90, notify=True, maint_label="Pulizia cestelli e griglie",
+        steps=(Step("Cottura"),),
+    ),
     "aspirapolvere": Profile(
         "aspirapolvere", "Aspirapolvere", "mdi:robot-vacuum", "Alla base", "", False,
         start_w=0, stop_w=0, start_delay=0, end_delay=1, min_cycle=0, heat_w=1, phase_gap=60, merge_gap=0,

@@ -163,7 +163,7 @@ async def test_websocket_info_update_action_stats(hass: HomeAssistant, hass_ws_c
     assert [a["key"] for a in r["appliances"]] == ["lavatrice", "frigorifero"]
     assert r["appliances"][0]["entities"]["stato"].startswith("sensor.")
     assert r["appliances"][0]["entities"]["svuotata"].startswith("button.")
-    assert set(r["types"]) == {"lavatrice", "lavastoviglie", "asciugatrice", "forno", "frigorifero", "microonde", "aspirapolvere", "umidostato"}
+    assert set(r["types"]) == {"lavatrice", "lavastoviglie", "asciugatrice", "forno", "frigorifero", "microonde", "friggitrice", "aspirapolvere", "umidostato"}
 
     new = APPLIANCES[:1] + [
         {"type": "forno", "name": "Forno", "entity": "sensor.presa_forno_potenza"},

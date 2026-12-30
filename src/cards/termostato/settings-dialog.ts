@@ -10,7 +10,7 @@ import type { HomeAssistant, RoomSetting, TermoInfo, TermoSettings } from "./typ
 
 type ValvesKey = "valves_rooms" | "valves_start" | "valves_single" | "valves_stop" | "valves_min_on" | "valves_min_off";
 type NumKey = "antigelo" | "min_target" | "max_target" | "default_target" | "timer_max_hours" | "away_minutes" | "room_hysteresis" | "room_confirm_minutes" | "floor_day" | "floor_night" | "floor_hysteresis" | ValvesKey;
-type BoolKey = "frost_keep_heat" | "away_setback" | "away_ask" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled" | "valves_ask";
+type BoolKey = "frost_keep_heat" | "away_setback" | "away_ask" | "notify_enabled" | "boiler_program_pause" | "boiler_stop_after_timer" | "room_sensor_control" | "floor_enabled" | "valves_ask" | "valves_rest";
 type TimeKey = "floor_night_start" | "floor_night_end";
 type BoilerKey = "boiler_program_switch" | "boiler_climate" | "pump_block_entity";
 type SrcKey = "climate" | "temperature_sensor" | "away_entity" | "guests_entity";
@@ -326,7 +326,8 @@ export class TermostatoSettingsDialog extends LitElement {
     return html`
       ${this._boolRow("valves_ask", "Le stanze comandano la pompa")}
       ${v && !v.ready ? html`<div class="warn">Il termostato a muro ha un firmware precedente: per ora decide sempre la temperatura della casa.</div>` : nothing}
-      ${v ? html`<div class="note">Adesso. ${valveRoomsText(v.rooms, s.valves_skip)}</div>` : nothing}
+      ${v ? html`<div class="note">Adesso. ${v.resting ? "Valvole a riposo. " : ""}${valveRoomsText(v.rooms, s.valves_skip)}</div>` : nothing}
+      ${this._boolRow("valves_rest", "Valvole a riposo fuori dalle fasce")}
       ${s.valves_ask ? html`${this._numRow("valves_rooms")}${this._numRow("valves_start")}${this._numRow("valves_single")}${this._numRow("valves_stop")}${this._numRow("valves_min_on")}${this._numRow("valves_min_off")}
         <div class="row col">
           <div class="t"><span class="lab">Stanze che decidono</span>${this._helpBtn("valves_skip")}</div>

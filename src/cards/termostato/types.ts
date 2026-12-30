@@ -69,6 +69,8 @@ export interface TermoSettings {
   valves_stop?: number;
   valves_min_on?: number;
   valves_min_off?: number;
+  /** fuori dalle fasce, a pompa ferma, le valvole restano ferme dove sono (dalla 0.22.0) */
+  valves_rest?: boolean;
   /** stanze (climate.*) che si vedono ma non decidono */
   valves_skip?: string[];
   floor_day: number;
@@ -152,5 +154,5 @@ export interface TermoInfo {
   /** le stanze con l'argomento MQTT trovato (null = il pannello non può leggere quel sensore) */
   rooms?: (Omit<RoomSetting, "topic"> & { topic: string | null; manual?: boolean; window_topic?: string | null; plug_url?: string | null })[];
   /** le stanze con le valvole: `ready` = il firmware del termostato a muro sa usarle, `asking` = chiedono calore (null = non si sa) */
-  valves?: { ready: boolean; asking: boolean | null; rooms: ValveRoomInfo[] } | null;
+  valves?: { ready: boolean; asking: boolean | null; resting?: boolean; rooms: ValveRoomInfo[] } | null;
 }

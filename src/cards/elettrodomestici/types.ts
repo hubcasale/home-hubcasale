@@ -1,4 +1,4 @@
-export type ApplianceType = "lavatrice" | "lavastoviglie" | "asciugatrice" | "forno" | "frigorifero" | "microonde" | "aspirapolvere" | "umidostato";
+export type ApplianceType = "lavatrice" | "lavastoviglie" | "asciugatrice" | "forno" | "frigorifero" | "microonde" | "friggitrice" | "aspirapolvere" | "umidostato";
 export type MachineState = "spento" | "in_funzione" | "terminato" | "non_disponibile";
 
 export interface HassState {

@@ -11,11 +11,13 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from .logic import Settings, valid_temp
 
 EPS = 0.001
+WAKE_BEFORE = timedelta(minutes=10)     # quanto prima di una fascia o di un timer si svegliano le valvole a riposo
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,7 @@ class ValveRoom:
     out: bool = False                  # non conta adesso: spenta o con la finestra aperta
     entity: str = ""
     skip: bool = False                 # esclusa nelle preferenze: si vede ma non decide
+    released: bool = False             # «Rilascia dispositivi» acceso in Better Thermostat: la valvola non la muove nessuno
 
     @property
     def readable(self) -> bool:
@@ -37,7 +40,7 @@ class ValveRoom:
     @property
     def missing(self) -> float:
         """I gradi che mancano all'obiettivo; 0 se la stanza non conta o la sua valvola è chiusa (non prenderebbe calore)."""
-        if self.skip or self.out or self.temp is None or self.target is None or (self.opening is not None and self.opening < 1):
+        if self.skip or self.out or self.released or self.temp is None or self.target is None or (self.opening is not None and self.opening < 1):
             return 0.0
         return max(0.0, self.target - self.temp)
 
@@ -61,10 +64,11 @@ def room_from_state(name: str, state: str | None, attrs: Mapping[str, Any], enti
     """`stale` = il termometro della stanza non si fa sentire da troppo. Better Thermostat col termometro perso va avanti
     con quello della testa e continua a mostrare l'ultima lettura buona: una temperatura congelata terrebbe accesa la pompa."""
     if state in (None, "unknown", "unavailable") or stale or attrs.get("control_mode") not in (None, "optimal"):
-        return ValveRoom(name, entity=entity, skip=skip)
+        return ValveRoom(name, entity=entity, skip=skip, released=attrs.get("devices_released") is True)
     out = state == "off" or attrs.get("window_open") is True or attrs.get("door_open") is True
     return ValveRoom(name, valid_temp(attrs.get("current_temperature")), valid_temp(attrs.get("temperature")),
-                     opening_of(attrs.get("calibration_balance")), out, entity, skip)
+                     opening_of(attrs.get("calibration_balance")), out, entity, skip,
+                     attrs.get("devices_released") is True)
 
 
 def bars_text(rooms: Iterable[ValveRoom]) -> str:
@@ -77,9 +81,9 @@ def bars_text(rooms: Iterable[ValveRoom]) -> str:
 
 def enough(rooms: Iterable[ValveRoom]) -> bool:
     """Si può decidere? Fra le stanze che contano se ne deve leggere almeno metà, e almeno una non deve essere fuori: se
-    sono tutte spente o con la finestra aperta il pannello torna alla temperatura della casa."""
+    sono tutte spente, rilasciate o con la finestra aperta il pannello torna alla temperatura della casa."""
     rooms = [r for r in rooms if not r.skip]
-    return any(r.readable and not r.out for r in rooms) and sum(r.readable for r in rooms) * 2 >= len(rooms)
+    return any(r.readable and not r.out and not r.released for r in rooms) and sum(r.readable for r in rooms) * 2 >= len(rooms)
 
 
 def all_known(rooms: Iterable[ValveRoom]) -> bool:
@@ -97,3 +101,11 @@ def rooms_ask(asking: bool, rooms: Iterable[ValveRoom], s: Settings) -> bool:
     if asking:
         return sum(m > s.valves_stop + EPS for m in missing) >= s.valves_rooms or worst >= s.valves_single / 2 - EPS
     return sum(m >= s.valves_start - EPS for m in missing) >= s.valves_rooms or worst >= s.valves_single - EPS
+
+
+def valves_awake(now: datetime, in_band: bool, program: bool, calling: bool, starts: Iterable[datetime | None]) -> bool:
+    """Le valvole devono lavorare adesso? Sempre dentro una fascia (sono loro a decidere quando riparte la pompa), quando il
+    termostato non segue il programma (timer, manuale, obiettivo cambiato a mano), quando chiama per le minime e da
+    WAKE_BEFORE prima della prossima partenza (fascia o timer prenotato). Negli altri momenti l'acqua è ferma: muoverle
+    consuma solo le pile."""
+    return in_band or not program or calling or any(s is not None and s - now <= WAKE_BEFORE for s in starts)
