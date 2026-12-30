@@ -49,7 +49,7 @@ BOILER_IDLE_SECONDS = 30
 PANEL_CONFIRM_SECONDS = 8   # quanto si aspetta che il pannello confermi un timer
 VALVES_REPEAT = timedelta(minutes=2)     # ogni quanto si ripete al pannello se le stanze chiedono (la richiesta gli scade dopo 10)
 VALVES_WAIT = timedelta(minutes=5)       # quanto si aspetta una stanza che non si legge prima di dire «non chiedono»
-VALVES_STALE = timedelta(hours=3)        # un termometro muto da tanto non vale più (come nel pannello)
+VALVES_STALE = timedelta(hours=6)        # un termometro muto da tanto non vale più
 BARS_EVERY = timedelta(seconds=15)       # le barre sullo schermo non si mandano più spesso di così
 PANEL_CONFIRM_SKEW = 120    # differenza ammessa fra l'orologio del pannello e quello di Home Assistant
 
@@ -1567,13 +1567,17 @@ class TermoController:
         return sorted(rooms, key=lambda r: r.name.lower())
 
     def _probe_stale(self, reg: er.EntityRegistry, entry_id: str | None) -> bool:
-        """Il termometro scelto in Better Thermostat è muto da troppo? Vale per i sensori MQTT, che si fanno sentire anche
-        quando la temperatura non cambia; gli altri (per esempio un modello) si aggiornano solo ai cambi."""
+        """Il termometro scelto in Better Thermostat è muto da troppo? Vale per i sensori MQTT. Home Assistant segna solo i
+        cambi, e una stanza può restare ferma sullo stesso grado per quasi 4 ore (soggiorno, 28/12): si guarda l'ultimo
+        cambio di qualunque entità dello stesso dispositivo (umidità, segnale, batteria)."""
         entry = self.hass.config_entries.async_get_entry(entry_id) if entry_id else None
         probe = entry.data.get("temperature_sensor") if entry is not None else None
         ent = reg.async_get(probe) if isinstance(probe, str) else None
-        st = self.hass.states.get(probe) if ent is not None and ent.platform == "mqtt" else None
-        return st is not None and dt_util.utcnow() - st.last_reported > VALVES_STALE
+        if ent is None or ent.platform != "mqtt":
+            return False
+        same = er.async_entries_for_device(reg, ent.device_id) if ent.device_id else [ent]
+        seen = [st.last_reported for e in same if (st := self.hass.states.get(e.entity_id)) is not None]
+        return bool(seen) and dt_util.utcnow() - max(seen) > VALVES_STALE
 
     def _panel_valves_ready(self) -> bool:
         """Il firmware del pannello conosce la regola delle stanze (dal 30/12/2026)?"""

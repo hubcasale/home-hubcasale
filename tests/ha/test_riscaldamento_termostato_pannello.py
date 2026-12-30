@@ -787,7 +787,11 @@ async def test_termometro_mqtt_muto_da_ore(hass: HomeAssistant, freezer) -> None
     ctl, _, calls = await _setup(hass, VALVOLE)
     v = _valvole(hass, calls, 2)
     reg = er.async_get(hass)
-    mqtt = reg.async_get_or_create("sensor", "mqtt", "t0", suggested_object_id="t0").entity_id
+    z2m = MockConfigEntry(domain="mqtt", title="mqtt")
+    z2m.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=z2m.entry_id, identifiers={("mqtt", "t0")}).id
+    mqtt, umidita = (reg.async_get_or_create("sensor", "mqtt", u, suggested_object_id=u, config_entry=z2m, device_id=dev).entity_id
+                     for u in ("t0", "u0"))
     modello = reg.async_get_or_create("sensor", "template", "t1", suggested_object_id="t1").entity_id
     for i, sonda in enumerate((mqtt, modello)):
         e = MockConfigEntry(domain="better_thermostat", title=f"b{i}", data={"temperature_sensor": sonda})
@@ -798,5 +802,5 @@ async def test_termometro_mqtt_muto_da_ore(hass: HomeAssistant, freezer) -> None
     await _tick(hass, freezer, SERA)
     prima = {r["entity"]: r["readable"] for r in ctl.info()["valves"]["rooms"]}
     assert prima == {v[0]: False, v[1]: True}                         # otto ore dopo: conta solo l'età del sensore MQTT
-    hass.states.async_set(mqtt, "18.4", force_update=True)
+    hass.states.async_set(umidita, "55")                              # temperatura ferma, ma il sensore è vivo
     assert all(r["readable"] for r in ctl.info()["valves"]["rooms"])
