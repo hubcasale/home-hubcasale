@@ -112,7 +112,7 @@ Quadrante con l'ago, + e −, modalità Programma / Manuale / Timer / Spento, pr
 - **Si ferma** quando ne restano meno di 2 ancora sotto di più di 0,1 °C. Una stanza rimasta sola tiene accesa la pompa finché le manca almeno metà dello scarto «una sola» (0,5 °C).
 - **Tempi minimi**: 10 minuti accesa e 10 ferma; all'inizio di una fascia parte subito, alla fine si ferma subito.
 - **Non contano** le stanze spente, con la finestra aperta o con la valvola chiusa.
-- **Vale solo nelle fasce del programma**: col timer, in manuale, fuori programma e per le minime decide la temperatura della casa. La temperatura della fascia, con questa regola, non conta.
+- **Vale nelle fasce del programma** e, dalla 0.22.1 col firmware del 31/12/2026, anche col timer, in manuale e fuori programma se la temperatura scelta è almeno 19 °C. Sotto i 19 °C e per le minime decide la temperatura della casa. La temperatura della fascia, con questa regola, non conta.
 - **Se Home Assistant si ferma**, o si leggono meno di metà delle stanze, dopo 10 minuti il pannello torna da solo alla temperatura della casa.
 
 **Valvole a riposo (dalla 0.22.0).** Con «Valvole a riposo fuori dalle fasce» le valvole di Better Thermostat restano ferme dove sono quando la pompa non può girare (l'interruttore «Rilascia dispositivi» di ogni stanza), così le pile durano di più. Si svegliano 10 minuti prima della fascia o del timer, in manuale, e quando il termostato chiama per le minime. Le stanze rilasciate a mano non si toccano.

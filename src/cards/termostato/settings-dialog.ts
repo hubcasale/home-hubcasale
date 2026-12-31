@@ -335,7 +335,7 @@ export class TermostatoSettingsDialog extends LitElement {
             ${(v?.rooms ?? []).map((r) => { const on = !(s.valves_skip ?? []).includes(r.entity); return html`<button class=${on ? "chip on" : "chip"} aria-pressed=${on ? "true" : "false"} @click=${() => this._set("valves_skip", on ? [...(s.valves_skip ?? []), r.entity] : (s.valves_skip ?? []).filter((x) => x !== r.entity))}>${r.name}</button>`; })}
           </div>
         </div>
-        <div class="note">Vale solo dentro le fasce del programma. Con il timer, in manuale o se cambi l'obiettivo a mano decide la temperatura della casa. Se Home Assistant si ferma, dopo 10 minuti il termostato a muro torna da solo alla temperatura della casa.</div>` : nothing}`;
+        <div class="note">Vale nelle fasce del programma e anche col timer, in manuale o se cambi l'obiettivo a mano, da 19 °C in su. Con una temperatura più bassa decide quella della casa. Se Home Assistant si ferma, dopo 10 minuti il termostato a muro torna da solo alla temperatura della casa.</div>` : nothing}`;
   }
 
   private _blockBody(id: string) {

@@ -1669,7 +1669,7 @@ class TermoController:
         if not enough(rooms):
             self.valves_asking = None
             return
-        if self.expected is None:
+        if self.expected is None and self.mode in (MODE_PROGRAM, MODE_OFF):
             before = False                  # fuori fascia non si scalda: la fascia nuova comincia con le soglie di partenza
         elif self.valves_asking is None:
             before = self._device()[3] == "heating"     # dopo un riavvio si riprende da quello che sta facendo il pannello

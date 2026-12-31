@@ -903,3 +903,36 @@ async def test_comando_perso_si_ripete(hass: HomeAssistant, freezer) -> None:
     await _tick(hass, freezer, _ore(21, 15, 0))
     await _tick(hass, freezer, _ore(21, 15, 2))
     assert len(volte) == 2
+
+
+async def test_stanze_e_pompa_anche_col_timer(hass: HomeAssistant, freezer) -> None:
+    """Fuori fascia ma col timer: la richiesta tiene (non torna alle soglie di partenza), e finito il timer si azzera."""
+    _, ids, calls = await _setup(hass, VALVOLE, nuovo=True)
+    v = _valvole(hass, calls)
+    _temperature(hass, v, 19.5, 19.5, 20.2, 20.2)
+    _corso(hass, ids, _ore(21, 14, 0), 2, 20.5, 18.0)
+    await _tick(hass, freezer, _ore(21, 14, 1))
+    assert _dette(calls)[-1] == 1
+    _temperature(hass, v, 19.8, 19.8, 20.2, 20.2)                     # non basta per partire, basta per continuare
+    await _tick(hass, freezer, _ore(21, 14, 5))
+    assert _dette(calls)[-1] == 1
+    hass.states.async_set(ids["timer"], "-")
+    hass.states.async_set(ids["stato"], "Programma: alle 20:00 19.5°")
+    await _tick(hass, freezer, _ore(21, 16, 5))
+    assert _dette(calls)[-1] == 0
+
+
+async def test_stanze_e_pompa_anche_in_manuale(hass: HomeAssistant, freezer) -> None:
+    _, ids, calls = await _setup(hass, VALVOLE, nuovo=True)
+    v = _valvole(hass, calls)
+    st = hass.states.get(ids["climate"])
+    hass.states.async_set(ids["climate"], "heat", {**st.attributes, "temperature": 20.0})
+    hass.states.async_set(ids["stato"], "Manuale")
+    _temperature(hass, v, 19.5, 19.5, 20.2, 20.2)
+    await _tick(hass, freezer, _ore(21, 14, 0))
+    _temperature(hass, v, 19.7, 19.75, 20.2, 20.2)
+    await _tick(hass, freezer, _ore(21, 14, 5))
+    assert _dette(calls)[-1] == 1
+    hass.states.async_set(ids["climate"], "off", st.attributes)
+    await _tick(hass, freezer, _ore(21, 14, 10))
+    assert _dette(calls)[-1] == 0
