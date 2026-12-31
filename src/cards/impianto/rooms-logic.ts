@@ -11,6 +11,8 @@ export interface RoomDef {
   humidity: string;
   /** apertura (0-100 %) delle valvole termostatiche della stanza, una o più entità */
   valve?: string[];
+  /** termostato della stanza (climate.*): il suo obiettivo si vede sulla colonna e si cambia dalla scheda */
+  climate?: string;
 }
 
 /** Le stanze con i sensori MQTT di partenza. Il bagno verde non ha ancora il sensore (l'umidostato Sonoff va cambiato). */
@@ -77,6 +79,31 @@ export interface RoomValue {
   h: number | null;
   /** apertura media delle valvole; null se non rispondono, undefined se la stanza non ne ha */
   v?: number | null;
+}
+
+/** L'obiettivo di una stanza, con i limiti e il passo del suo termostato. */
+export interface RoomGoal {
+  target: number;
+  min: number;
+  max: number;
+  step: number;
+}
+
+/** L'obiettivo dal termostato della stanza; null se manca, non risponde o non ha una temperatura da raggiungere. */
+export function roomGoal(st: { state: string; attributes: Record<string, unknown> } | undefined): RoomGoal | null {
+  if (!st || st.state === "unavailable" || st.state === "unknown") return null;
+  const num = (k: string) => (st.attributes[k] === null || st.attributes[k] === undefined ? null : toNum(String(st.attributes[k])));
+  const target = num("temperature");
+  if (target === null) return null;
+  const step = num("target_temp_step");
+  return { target, min: num("min_temp") ?? 5, max: num("max_temp") ?? 30, step: step !== null && step > 0 ? step : 0.5 };
+}
+
+/** Un tocco su − o +: un passo, partendo dal multiplo del passo più vicino in quella direzione, dentro i limiti. */
+export function stepGoal(value: number, dir: 1 | -1, g: Pick<RoomGoal, "min" | "max" | "step">): number {
+  const n = value / g.step;
+  const next = dir > 0 ? Math.floor(n + 1e-6) + 1 : Math.ceil(n - 1e-6) - 1;
+  return Math.min(g.max, Math.max(g.min, Math.round(next * g.step * 100) / 100));
 }
 
 /** Elenco di entità da un testo o da una lista. */
@@ -148,7 +175,8 @@ export function normalizeRooms(raw: unknown): RoomDef[] {
     if (!name || (!temperature && !humidity)) return;
     const id = typeof o.id === "string" && o.id.trim() ? o.id.trim() : `stanza${i + 1}`;
     const valve = valveList(o.valve);
-    out.push({ id, name, ...(typeof o.short === "string" && o.short.trim() ? { short: o.short.trim() } : {}), temperature, humidity, ...(valve.length ? { valve } : {}) });
+    const climate = typeof o.climate === "string" && o.climate.trim().startsWith("climate.") ? o.climate.trim() : "";
+    out.push({ id, name, ...(typeof o.short === "string" && o.short.trim() ? { short: o.short.trim() } : {}), temperature, humidity, ...(valve.length ? { valve } : {}), ...(climate ? { climate } : {}) });
   });
   return out.length ? out : DEFAULT_ROOMS;
 }

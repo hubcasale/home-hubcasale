@@ -32,6 +32,8 @@ export interface RoomDraft {
   humidity: string;
   /** apertura delle valvole della stanza (una o più) */
   valve: string[];
+  /** termostato della stanza (climate.*), per il suo obiettivo */
+  climate: string;
 }
 
 const SHOW_FIELD: Record<SectionKey, keyof GeneralValues> = {
@@ -124,12 +126,12 @@ const str = (x: unknown) => (typeof x === "string" ? x : "");
 /** Le stanze da mostrare nell'editor: quelle della configurazione (anche incomplete) oppure quelle di partenza. */
 export function roomDrafts(config: EditorConfig): RoomDraft[] {
   const raw = roomsObject(config).rooms;
-  if (!Array.isArray(raw)) return DEFAULT_ROOMS.map((r) => ({ id: r.id, name: r.name, short: r.short ?? "", temperature: r.temperature, humidity: r.humidity, valve: r.valve ?? [] }));
+  if (!Array.isArray(raw)) return DEFAULT_ROOMS.map((r) => ({ id: r.id, name: r.name, short: r.short ?? "", temperature: r.temperature, humidity: r.humidity, valve: r.valve ?? [], climate: r.climate ?? "" }));
   const out: RoomDraft[] = [];
   raw.forEach((r, i) => {
     if (!r || typeof r !== "object") return;
     const o = r as Record<string, unknown>;
-    out.push({ id: str(o.id).trim() || `stanza${i + 1}`, name: str(o.name), short: str(o.short), temperature: str(o.temperature), humidity: str(o.humidity), valve: valveList(o.valve) });
+    out.push({ id: str(o.id).trim() || `stanza${i + 1}`, name: str(o.name), short: str(o.short), temperature: str(o.temperature), humidity: str(o.humidity), valve: valveList(o.valve), climate: str(o.climate) });
   });
   return out;
 }
@@ -148,6 +150,7 @@ export function setRooms(config: EditorConfig, rooms: RoomDraft[]): EditorConfig
     temperature: r.temperature.trim(),
     humidity: r.humidity.trim(),
     ...(r.valve.length ? { valve: r.valve } : {}),
+    ...(r.climate.trim() ? { climate: r.climate.trim() } : {}),
   }));
   return { ...config, rooms: { ...roomsObject(config), rooms: list } };
 }
@@ -161,7 +164,7 @@ export function newRoomId(rooms: RoomDraft[]): string {
 }
 
 export function addRoom(rooms: RoomDraft[]): RoomDraft[] {
-  return [...rooms, { id: newRoomId(rooms), name: "", short: "", temperature: "", humidity: "", valve: [] }];
+  return [...rooms, { id: newRoomId(rooms), name: "", short: "", temperature: "", humidity: "", valve: [], climate: "" }];
 }
 
 export function removeRoom(rooms: RoomDraft[], index: number): RoomDraft[] {

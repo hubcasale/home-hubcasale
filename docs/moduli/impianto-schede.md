@@ -74,6 +74,7 @@ Accanto al termostato la scheda dell'impianto mostra la scheda **Stanze**: una c
 
 - Colori della temperatura: da 22 °C in su arancione, sotto 19 °C azzurro, in mezzo verde. Umidità: da 60 % gialla, da 70 % rossa, sotto 40 % azzurra.
 - Le stanze di partenza sono quelle di casa nostra (sensori `sensor.sensore_<stanza>_temperature` e `..._humidity`); si cambiano dall'editor o con `rooms:`. La scheda compare se almeno uno dei sensori esiste.
+- **Obiettivi delle stanze** (dalla 0.23.0): se a una stanza si dà il suo termostato (`climate:`), sulla colonna compare una lineetta con la temperatura da raggiungere e in alto il pulsante **«Obiettivi»**: una riga per stanza con − e +, a passi di quel termostato. Più tocchi di fila sono un comando solo. La linea unica della casa in questo caso non si mostra.
 - **Valvole termostatiche** (dalla 0.20.0): a ogni stanza si possono dare una o più entità con l'apertura da 0 a 100 % (per una Sonoff in Zigbee2MQTT `number.<valvola>_heating_valve_position`). Sotto l'umidità compare un termosifone con la percentuale: arancione se passa acqua, grigio se la valvola è chiusa, «–» se non risponde. Con più valvole è la media. Senza valvole la scheda resta com'era.
 - Con la configurazione YAML si cambiano le stanze, il titolo o il termostato dell'obiettivo; `rooms: false` la nasconde:
 

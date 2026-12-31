@@ -122,4 +122,6 @@ test("stanze: le valvole si leggono, si salvano e si tolgono", () => {
   const saved = setRooms(cfg, updateRoom(d, 0, { valve: ["number.v1", "number.v2"] }));
   assert.deepEqual((saved.rooms as { rooms: { valve?: string[] }[] }).rooms[0].valve, ["number.v1", "number.v2"]);
   assert.equal("valve" in (setRooms(cfg, updateRoom(d, 0, { valve: [] })).rooms as { rooms: object[] }).rooms[0], false);
+  assert.equal((setRooms(cfg, updateRoom(d, 0, { climate: " climate.a " })).rooms as { rooms: { climate?: string }[] }).rooms[0].climate, "climate.a");
+  assert.equal("climate" in (setRooms(cfg, d).rooms as { rooms: object[] }).rooms[0], false);
 });

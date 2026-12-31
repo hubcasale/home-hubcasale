@@ -13,6 +13,8 @@ import {
   tempClass,
   toNum,
   valveOpening,
+  roomGoal,
+  stepGoal,
 } from "../src/cards/impianto/rooms-logic";
 import { lighten, roomEntityKey, roomEntityOf, roomsGroup } from "../src/cards/impianto/charts-logic";
 
@@ -150,4 +152,30 @@ test("lighten: schiarisce verso il bianco", () => {
   assert.equal(lighten("#000000", 0.5), "#808080");
   assert.equal(lighten("#ffffff", 0.5), "#ffffff");
   assert.equal(lighten("rosso", 0.5), "rosso");
+});
+
+test("obiettivo della stanza dal suo termostato", () => {
+  const st = (state: string, attributes: Record<string, unknown>) => ({ state, attributes });
+  assert.deepEqual(roomGoal(st("heat", { temperature: 19.5, min_temp: 5, max_temp: 30, target_temp_step: 0.5 })), { target: 19.5, min: 5, max: 30, step: 0.5 });
+  assert.deepEqual(roomGoal(st("heat", { temperature: 20 })), { target: 20, min: 5, max: 30, step: 0.5 });
+  assert.equal(roomGoal(undefined), null);
+  assert.equal(roomGoal(st("unavailable", { temperature: 20 })), null);
+  assert.equal(roomGoal(st("off", { temperature: null })), null);
+  assert.equal(roomGoal(st("heat", { temperature: 20, target_temp_step: 0 }))!.step, 0.5);
+});
+
+test("un tocco su − o + sta nel passo e nei limiti", () => {
+  const g = { min: 5, max: 30, step: 0.5 };
+  assert.equal(stepGoal(19.5, 1, g), 20);
+  assert.equal(stepGoal(19.5, -1, g), 19);
+  assert.equal(stepGoal(19.7, 1, g), 20);
+  assert.equal(stepGoal(19.7, -1, g), 19.5);
+  assert.equal(stepGoal(30, 1, g), 30);
+  assert.equal(stepGoal(5, -1, g), 5);
+  assert.equal(stepGoal(20.1, 1, { ...g, step: 0.1 }), 20.2);
+});
+
+test("il termostato della stanza si legge solo se è un climate", () => {
+  const r = normalizeRooms([{ name: "A", temperature: "sensor.a", climate: " climate.a " }, { name: "B", temperature: "sensor.b", climate: "sensor.b" }]);
+  assert.deepEqual(r.map((x) => x.climate), ["climate.a", undefined]);
 });

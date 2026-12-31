@@ -101,8 +101,8 @@ if (q.get("casa")) {
   set("sensor.esterna", 6.4, { friendly_name: "Temperatura esterna", device_class: "temperature" });
 }
 // ?valvole=1: valvole termostatiche nella scheda Stanze (due nella matrimoniale e in soggiorno), più ingresso e studio
-const VALVOLE = [["soggiorno", "Soggiorno", 20.5, 50, [0, 0]], ["cucina", "Cucina", 19.9, 51, [6]], ["camera_matrimoniale", "Matrimon.", 17.3, 60, [100, 100]], ["camera_matilde", "Matilde", 18.2, 57, [100]], ["camera_camilla", "Camilla", 18.6, 54, [72]], ["scale", "Scale", 20.4, null, []], ["bagno_blu", "Bagno Blu", 19.3, 63, [43]], ["bagno_verde", "Bagno Verde", 16.8, 75, [100]], ["ingresso", "Ingresso", 19.5, null, [0]], ["studio", "Studio", 19.5, null, [0]]].map(([k, n, t, h, v]) => ({ id: k, name: n, temperature: "sensor.sensore_" + k + "_temperature", humidity: h === null ? "" : "sensor.sensore_" + k + "_humidity", valve: v.map((_x, i) => `number.v_${k}_${i}`), _d: [t, h, v] }));
-if (q.get("valvole")) for (const r of VALVOLE) { const [t, h, v] = r._d; set(r.temperature, t, { unit_of_measurement: "°C", device_class: "temperature" }); if (h !== null) set(r.humidity, h, { unit_of_measurement: "%", device_class: "humidity" }); v.forEach((x, i) => set(r.valve[i], x, { unit_of_measurement: "%" })); }
+const VALVOLE = [["soggiorno", "Soggiorno", 20.5, 50, [0, 0]], ["cucina", "Cucina", 19.9, 51, [6]], ["camera_matrimoniale", "Matrimon.", 17.3, 60, [100, 100]], ["camera_matilde", "Matilde", 18.2, 57, [100]], ["camera_camilla", "Camilla", 18.6, 54, [72]], ["scale", "Scale", 20.4, null, []], ["bagno_blu", "Bagno Blu", 19.3, 63, [43]], ["bagno_verde", "Bagno Verde", 16.8, 75, [100]], ["ingresso", "Ingresso", 19.5, null, [0]], ["studio", "Studio", 19.5, null, [0]]].map(([k, n, t, h, v]) => ({ id: k, name: n, temperature: "sensor.sensore_" + k + "_temperature", humidity: h === null ? "" : "sensor.sensore_" + k + "_humidity", valve: v.map((_x, i) => `number.v_${k}_${i}`), ...(k === "scale" ? {} : { climate: "climate." + k }), _d: [t, h, v] }));
+if (q.get("valvole")) for (const r of VALVOLE) { const [t, h, v] = r._d; set(r.temperature, t, { unit_of_measurement: "°C", device_class: "temperature" }); if (h !== null) set(r.humidity, h, { unit_of_measurement: "%", device_class: "humidity" }); v.forEach((x, i) => set(r.valve[i], x, { unit_of_measurement: "%" })); if (r.climate) set(r.climate, "heat", { temperature: { ingresso: 19, studio: 19, camera_matilde: 19.5, bagno_verde: 19 }[r.id] ?? 20, min_temp: 5, max_temp: 30, target_temp_step: 0.5 }); }
 // caldaia
 set("sensor.casale_stato", q.get("stato") || "WORK");
 set("sensor.casale_temperatura_acqua", 56);
@@ -297,7 +297,7 @@ if (sm) {
 // ?sezioni=boiler,caldaia,stufa,termostato: le sezioni mostrate (chiave `show` della scheda); ?stanze=0 nasconde le stanze
 const log = document.getElementById("log");
 const cards = [];
-function push() { cards.forEach((c) => (c.hass = hass)); }
+function push() { cards.forEach((c) => (c.hass = { ...hass })); }
 // storico finto del pellet: 95 giorni di consumo, con caricamenti e letture del livello negli ultimi 12 giorni
 // (?pellet_grafici=1 apre la finestra dei grafici, ?periodo=24h|3d|7d|14d|30d|90d sceglie il periodo)
 const PEL = (() => {
@@ -429,6 +429,13 @@ const hass = {
     log.textContent += `${domain}.${service} ${JSON.stringify(data)}\n`;
     log.scrollTop = log.scrollHeight;
     await new Promise((r) => setTimeout(r, 250));
+    if (domain === "climate" && service === "set_temperature" && S[data.entity_id]) {
+      if (q.get("rotto")) throw new Error("il termostato non risponde");
+      S[data.entity_id] = { ...S[data.entity_id], attributes: { ...S[data.entity_id].attributes, temperature: data.temperature } };
+      hass.states = { ...S };
+      push();
+      return;
+    }
     if (domain === "input_boolean" && (service === "turn_on" || service === "turn_off")) {
       S[data.entity_id].state = service === "turn_on" ? "on" : "off";
       hass.states = { ...S };

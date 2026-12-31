@@ -2,6 +2,8 @@ import { LitElement, html, css, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { HomeAssistant } from "./types";
 import type { ImpiantoChartsDialog } from "./charts-dialog";
+import "./goals-dialog";
+import type { ImpiantoGoalsDialog } from "./goals-dialog";
 import { parseNumeric, type Pt, type RawState } from "./charts-logic";
 import { trendOf, type Trend } from "./plant-logic";
 import type { PlantEntities } from "./plant-card";
@@ -14,11 +16,13 @@ import {
   humClass,
   normalizeRooms,
   roomExists,
+  roomGoal,
   roomValues,
   shortName,
   summarize,
   tempClass,
   toNum,
+  type RoomGoal,
   type HumClass,
   type RoomValue,
 } from "./rooms-logic";
@@ -54,6 +58,7 @@ export class ImpiantoRoomsCard extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
   @state() private _config: RoomsConfig = {};
   private _dialog?: ImpiantoChartsDialog;
+  private _goals?: ImpiantoGoalsDialog;
   @state() private _trendPts: Record<string, Pt[]> = {};
   private _trendTimer?: number;
   private _trendLoadedAt = 0;
@@ -70,6 +75,7 @@ export class ImpiantoRoomsCard extends LitElement {
   }
 
   protected updated(changed: Map<string, unknown>): void {
+    if (changed.has("hass") && this._goals) this._goals.hass = this.hass;
     if (changed.has("hass") && this.hass && this._trendLoadedAt === 0) void this._loadTrends();
   }
 
@@ -101,11 +107,11 @@ export class ImpiantoRoomsCard extends LitElement {
   }
 
   /** Freccia sopra la colonna: ▲ sale, ▼ scende, = stabile nell'ultima ora; niente se non si sa. */
-  private _trendMark(v: RoomValue) {
+  private _trendMark(v: RoomValue, bottom: string) {
     const t: Trend = trendOf(this._trendPts[v.room.temperature] ?? [], Date.now(), v.t, ROOM_TREND_WINDOW_MIN, ROOM_TREND_MIN_DELTA);
     if (!t) return nothing;
-    if (t === "flat") return html`<span class="trend flat" title="stabile nell'ultima ora">=</span>`;
-    return html`<span class="trend" style="color:${t === "up" ? "#ef4444" : "#3b82f6"}" title=${t === "up" ? "sale nell'ultima ora" : "scende nell'ultima ora"}>${t === "up" ? "▲" : "▼"}</span>`;
+    if (t === "flat") return html`<span class="trend flat" style="bottom:${bottom}" title="stabile nell'ultima ora">=</span>`;
+    return html`<span class="trend" style="bottom:${bottom};color:${t === "up" ? "#ef4444" : "#3b82f6"}" title=${t === "up" ? "sale nell'ultima ora" : "scende nell'ultima ora"}>${t === "up" ? "▲" : "▼"}</span>`;
   }
 
   setConfig(config: RoomsConfig): void {
@@ -189,6 +195,25 @@ export class ImpiantoRoomsCard extends LitElement {
     this._dialog = d;
   }
 
+  /** Finestra con gli obiettivi delle stanze che hanno un termostato loro. */
+  private _openGoals(): void {
+    if (this._goals) return;
+    const d = document.createElement("impianto-goals-dialog") as ImpiantoGoalsDialog;
+    d.hass = this.hass;
+    d.rooms = this._rooms;
+    d.addEventListener("closed", () => {
+      this._goals = undefined;
+    });
+    document.body.appendChild(d);
+    this._goals = d;
+  }
+
+  /** Lineetta dell'obiettivo sulla colonna della stanza. */
+  private _goalTick(g: RoomGoal | null) {
+    if (!g) return nothing;
+    return html`<div class="goal" style="bottom:${(barFraction(g.target) * 100).toFixed(1)}%" title=${`obiettivo ${fmtNum(g.target)} °C`}></div>`;
+  }
+
   /** Apertura della valvola termostatica: arancione se passa acqua, grigia se è chiusa. */
   private _valve(v: RoomValue) {
     if (v.v === undefined) return html`<div class="valve none"></div>`;
@@ -200,6 +225,9 @@ export class ImpiantoRoomsCard extends LitElement {
     const missing = v.t === null && v.h === null;
     const color = v.t === null ? "var(--secondary-text-color)" : TEMP_COLOR[tempClass(v.t)];
     const frac = v.t === null ? 0.04 : Math.max(0.1, barFraction(v.t));
+    const goal = v.room.climate ? roomGoal(this.hass.states[v.room.climate]) : null;
+    // la freccia sta sopra la colonna e sopra la lineetta dell'obiettivo, se è più in alto
+    const top = `calc(max(${(Math.max(frac, goal ? barFraction(goal.target) : 0) * 100).toFixed(1)}%, 26px) + ${goal ? 4 : 2}px)`;
     const hcol = v.h === null ? "var(--secondary-text-color)" : HUM_COLOR[humClass(v.h)];
     const vtext = v.v === undefined ? "" : v.v === null ? ", valvola sconosciuta" : v.v < 0.5 ? ", valvola chiusa" : `, valvola aperta al ${Math.round(v.v)} %`;
     const title = missing ? `${v.room.name}: sensore non disponibile` : `${v.room.name}: ${fmtNum(v.t)} °C, umidità ${v.h === null ? "–" : `${Math.round(v.h)} %`}${vtext}`;
@@ -207,12 +235,13 @@ export class ImpiantoRoomsCard extends LitElement {
       <div class=${missing ? "col off" : "col"} role=${missing ? "presentation" : "button"} tabindex=${missing ? "-1" : "0"} title=${title}
         @click=${() => !missing && this._open(v.room.id)}
         @keydown=${(e: KeyboardEvent) => !missing && (e.key === "Enter" || e.key === " ") && this._open(v.room.id)}>
-        <div class="plot">
+        <div class=${goal ? "plot wgoal" : "plot"}>
+          ${missing ? nothing : this._trendMark(v, top)}
           <div class="bar" style="height:${(frac * 100).toFixed(1)}%;background:${missing ? "var(--divider-color)" : color}">
-            ${missing ? nothing : this._trendMark(v)}
             <span>${fmtNum(v.t)}</span>
             ${this._windowMark(wins)}
           </div>
+          ${this._goalTick(goal)}
         </div>
         <div class="hum" style="color:${hcol}">${valves && v.h !== null ? html`<ha-icon icon="mdi:water"></ha-icon>` : nothing}<span>${v.h === null ? "–" : `${Math.round(v.h)} %`}</span></div>
         ${valves ? this._valve(v) : nothing}
@@ -233,7 +262,9 @@ export class ImpiantoRoomsCard extends LitElement {
     // aperte da poco in stanze che qui non ci sono (o senza stanza): si dicono con un'etichetta
     const elsewhere = wins.filter((w) => !w.da_chiudere && !shown.has(w.stanza));
     const close = closeText(wins, Date.now());
-    const targetFrac = target === null || target < BAR_MIN || target > BAR_MAX ? null : barFraction(target);
+    const goals = this._rooms.some((r) => r.climate && this.hass.states[r.climate]);
+    // con un obiettivo per stanza la linea unica della casa non dice più niente
+    const targetFrac = goals || target === null || target < BAR_MIN || target > BAR_MAX ? null : barFraction(target);
     const body = html`
       <div class="rooms ${valves ? "valves" : ""} ${values.length > 8 ? "many" : ""}">
         <div class="head">
@@ -246,6 +277,7 @@ export class ImpiantoRoomsCard extends LitElement {
           ${sum.humid.map((h) => html`<div class="chip bad">Umidità: <b>${shortName(h.room)} ${Math.round(h.h as number)} %</b></div>`)}
           ${elsewhere.map((w) => html`<div class="chip">Aperta: <b>${windowName(w.nome)}</b></div>`)}
           </div>
+          ${goals ? html`<button class="goals" @click=${() => this._openGoals()}><ha-icon icon="mdi:thermostat"></ha-icon><span>Obiettivi</span></button>` : nothing}
         </div>
         ${close ? html`<div class="close" role="alert"><ha-icon icon="mdi:window-open"></ha-icon><span>${close}</span></div>` : nothing}
         <div class="area" style="--n:${values.length}">
@@ -311,6 +343,27 @@ export class ImpiantoRoomsCard extends LitElement {
       flex-wrap: wrap;
       justify-content: flex-end;
       gap: 4px 6px;
+    }
+    .goals {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid var(--divider-color);
+      background: var(--card-background-color);
+      color: var(--primary-text-color);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .goals ha-icon {
+      display: flex;
+      --mdc-icon-size: 18px;
+      color: #fb923c;
     }
     .chip {
       background: var(--card-background-color);
@@ -400,6 +453,7 @@ export class ImpiantoRoomsCard extends LitElement {
       width: 100%;
       height: 100%;
       min-height: 70px;
+      position: relative;
       display: flex;
       align-items: flex-end;
       justify-content: center;
@@ -420,13 +474,30 @@ export class ImpiantoRoomsCard extends LitElement {
       position: relative;
       z-index: 1;
     }
+    /* con la lineetta dell'obiettivo il numero sta in fondo alla colonna, dove non lo copre */
+    .wgoal .bar {
+      align-items: flex-end;
+      padding: 0 0 5px;
+    }
+    /* obiettivo della stanza: lineetta appena più larga della colonna */
+    .goal {
+      position: absolute;
+      left: 50%;
+      width: min(56px, 92%);
+      height: 3px;
+      margin-bottom: -1.5px;
+      transform: translateX(-50%);
+      border-radius: 2px;
+      background: var(--primary-text-color);
+      box-shadow: 0 0 0 1px var(--secondary-background-color);
+      z-index: 2;
+      pointer-events: none;
+    }
     /* freccia della tendenza appena sopra la colonna */
     .trend {
       position: absolute;
-      bottom: 100%;
       left: 0;
       right: 0;
-      margin-bottom: 2px;
       text-align: center;
       font-size: 13px;
       line-height: 15px;
