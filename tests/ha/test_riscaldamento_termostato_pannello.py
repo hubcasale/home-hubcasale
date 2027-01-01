@@ -861,6 +861,8 @@ async def test_valvole_a_riposo_manuale_e_pannello_perso(hass: HomeAssistant, fr
     await _tick(hass, freezer, _ore(21, 15, 10))
     hass.states.async_set(ids["climate"], "unavailable")
     await _tick(hass, freezer, _ore(21, 15, 15))
+    assert [x[0] for x in log] == ["turn_on", "turn_off", "turn_on"]  # un attimo di silenzio non le sveglia
+    await _tick(hass, freezer, _ore(21, 15, 26))
     assert [x[0] for x in log] == ["turn_on", "turn_off"] * 2
 
 
@@ -888,7 +890,55 @@ async def test_risveglio_dopo_un_riavvio_con_gli_interruttori_in_ritardo(hass: H
     await _tick(hass, freezer, _ore(21, 20, 2))
     assert log[-1] == ("turn_off", "0")
     await _tick(hass, freezer, _ore(21, 20, 3))
+    await _tick(hass, freezer, _ore(21, 20, 20))
     assert ctl.valves_resting == set()
+
+
+async def test_riavvio_valvole_sveglie_solo_per_finta(hass: HomeAssistant, freezer) -> None:
+    """1/1/2027: dopo il riavvio delle 4:06 Better Thermostat dice «off» e solo dopo ripristina il riposo."""
+    ctl, ids, _ = await _setup(hass, {"valves_rest": True})
+    v, log = _rilasci(hass)
+    await _tick(hass, freezer, _ore(21, 15, 0))
+    st = hass.states.get(ids["climate"])
+    hass.states.async_set(ids["climate"], "unavailable")              # all'avvio il pannello non c'è ancora
+    for e in v:
+        hass.states.async_set(e, "off")
+    await _tick(hass, freezer, _ore(21, 15, 30))
+    await _tick(hass, freezer, _ore(21, 15, 41))
+    for e in v:
+        hass.states.async_set(e, "on")                                # ... e adesso si ricorda
+    hass.states.async_set(ids["climate"], "auto", st.attributes)
+    await _tick(hass, freezer, _ore(21, 15, 42))
+    assert ctl.valves_resting == set(v)
+    log.clear()
+    await _tick(hass, freezer, _ore(21, 19, 50))
+    assert sorted(log) == [("turn_off", "0"), ("turn_off", "1")]
+    assert all(hass.states.get(e).state == "off" for e in v)
+
+
+async def test_avviso_se_scalda_a_valvole_ferme(hass: HomeAssistant, freezer) -> None:
+    avvisi = async_capture_events(hass, "home_hubcasale_avviso")
+    _, ids, calls = await _setup(hass, VALVOLE)
+    v = _valvole(hass, calls, 2)
+
+    def stanze(ferme: bool) -> None:
+        for e in v:
+            hass.states.async_set(e, "heat", {"current_temperature": 17.0, "temperature": 20.0, "devices_released": ferme})
+    st = hass.states.get(ids["climate"])
+    hass.states.async_set(ids["climate"], "auto", {**st.attributes, "hvac_action": "heating"})
+    stanze(True)
+    await _tick(hass, freezer, SERA)
+    await _tick(hass, freezer, SERA + timedelta(minutes=9))
+    assert not avvisi
+    for m in (11, 20, 30):
+        await _tick(hass, freezer, SERA + timedelta(minutes=m))
+    assert [e.data["tag"] for e in avvisi] == ["valvole_ferme"]
+    stanze(False)
+    await _tick(hass, freezer, SERA + timedelta(minutes=31))
+    stanze(True)
+    for m in (32, 43):
+        await _tick(hass, freezer, SERA + timedelta(minutes=m))
+    assert len(avvisi) == 2
 
 
 async def test_comando_perso_si_ripete(hass: HomeAssistant, freezer) -> None:

@@ -50,6 +50,9 @@ PANEL_CONFIRM_SECONDS = 8   # quanto si aspetta che il pannello confermi un time
 VALVES_REPEAT = timedelta(minutes=2)     # ogni quanto si ripete al pannello se le stanze chiedono (la richiesta gli scade dopo 10)
 VALVES_WAIT = timedelta(minutes=5)       # quanto si aspetta una stanza che non si legge prima di dire «non chiedono»
 VALVES_STALE = timedelta(hours=6)        # un termometro muto da tanto non vale più
+REST_SURE = timedelta(minutes=15)        # una valvola si crede sveglia solo dopo tanto: vedi _valves_rest
+PANEL_LOST = timedelta(minutes=10)       # il pannello muto per meno non sveglia le valvole
+VALVES_STUCK = timedelta(minutes=10)     # valvole che non muove nessuno mentre servono: dopo tanto si avvisa
 REST_RETRY = timedelta(minutes=1)        # un comando di riposo o di risveglio non riuscito si ripete dopo tanto
 BARS_EVERY = timedelta(seconds=15)       # le barre sullo schermo non si mandano più spesso di così
 PANEL_CONFIRM_SKEW = 120    # differenza ammessa fra l'orologio del pannello e quello di Home Assistant
@@ -133,6 +136,10 @@ class TermoController:
         self._valves_sent: tuple[tuple[int, int, int], datetime] | None = None
         self.valves_resting: set[str] = set()          # gli interruttori «Rilascia dispositivi» accesi da noi (si salvano)
         self._rest_tried: dict[str, tuple[bool, datetime]] = {}
+        self._rest_off: dict[str, datetime] = {}        # da quando una valvola nostra risulta sveglia
+        self._panel_lost: datetime | None = None
+        self._valves_stuck: datetime | None = None
+        self._stuck_told = False
         self._valves_lost: datetime | None = None                   # da quando manca la lettura di una stanza che conta
         self._bars_sent: tuple[str, datetime] | None = None         # le barre delle stanze mandate allo schermo del pannello
 
@@ -463,7 +470,9 @@ class TermoController:
                 self._panel_run(now)
             else:
                 self._valves_sent = self._bars_sent = None      # quando torna va ridetto subito
-                self._valves_rest(now, awake=True)              # non si sa cosa fa il pannello: meglio valvole che lavorano
+                self._panel_lost = self._panel_lost or now
+                if now - self._panel_lost >= PANEL_LOST:
+                    self._valves_rest(now, awake=True)          # non si sa cosa fa il pannello: meglio valvole che lavorano
                 if self.timer_until is not None and now >= self.timer_until:
                     self._cancel_timer_quiet()      # pannello scollegato: il timer che si conosceva è finito lo stesso
                 self._watch_away(now)
@@ -1198,8 +1207,10 @@ class TermoController:
             self._save_soon()
         self._panel_away(now)
         self._panel_push_rooms(now)
+        self._panel_lost = None
         if self.settings.valves_rest or self.valves_resting:
             self._valves_rest(now, awake=self._valves_needed(now))
+        self._valves_watch(now)
         self._panel_valves(now)
         self._panel_bars(now)
 
@@ -1596,7 +1607,7 @@ class TermoController:
         return {
             "ready": self._panel_valves_ready(),
             "asking": self.valves_asking,
-            "resting": bool(self.valves_resting),
+            "resting": any((st := self.hass.states.get(e)) is not None and st.state == "on" for e in self.valves_resting),
             "rooms": [{"entity": r.entity, "name": r.name, "skip": r.skip, "readable": r.readable, "temp": r.temp, "target": r.target, "opening": r.opening, "out": r.out,
                        "missing": round(r.missing, 2)} for r in self._valve_rooms()],
         }
@@ -1611,7 +1622,10 @@ class TermoController:
     def _valves_rest(self, now: datetime, awake: bool) -> None:
         """Mette a riposo le valvole (l'interruttore «Rilascia dispositivi» di Better Thermostat: restano ferme dove sono,
         obiettivi e impostazioni non cambiano) o le sveglia. Si svegliano solo quelle messe a riposo da qui: una stanza
-        rilasciata a mano resta com'è."""
+        rilasciata a mano resta com'è.
+        Dopo un riavvio Better Thermostat dice per qualche secondo «sveglia» prima di ricordarsi il riposo (1/1/2027: le
+        valvole dimenticate sono rimaste ferme tutta la mattina). Per questo una valvola nostra si dimentica solo se resta
+        sveglia per REST_SURE; fino ad allora, se torna a riposo quando serve, la si risveglia."""
         rest = self.settings.valves_rest and not awake
         if not rest and not self.valves_resting:
             return
@@ -1626,9 +1640,11 @@ class TermoController:
                 continue
             ours = e.entity_id in self.valves_resting
             if (st.state == "on") == rest:
-                if not rest:
+                if not rest and ours and now - self._rest_off.setdefault(e.entity_id, now) >= REST_SURE:
                     self.valves_resting.discard(e.entity_id)
+                    self._rest_off.pop(e.entity_id, None)
                 continue
+            self._rest_off.pop(e.entity_id, None)
             if not rest and not ours:
                 continue
             tried = self._rest_tried.get(e.entity_id)
@@ -1642,6 +1658,20 @@ class TermoController:
         self.valves_resting &= known
         if self.valves_resting != before:
             self._save_soon()
+
+    @callback
+    def _valves_watch(self, now: datetime) -> None:
+        """La rete di sicurezza: il termostato scalda ma le valvole di metà delle stanze non le muove nessuno. Si avvisa una
+        volta: la pompa girerebbe a valvole ferme, magari chiuse."""
+        rooms = [r for r in self._valve_rooms() if not r.skip] if self._device()[3] == "heating" else []
+        if not rooms or sum(r.released for r in rooms) * 2 < len(rooms):
+            self._valves_stuck, self._stuck_told = None, False
+            return
+        self._valves_stuck = self._valves_stuck or now
+        if not self._stuck_told and now - self._valves_stuck >= VALVES_STUCK:
+            self._stuck_told = True
+            self._alert("Valvole ferme", "Il riscaldamento è acceso ma le valvole delle stanze sono rilasciate: nessuno le muove. "
+                        "In Better Thermostat spegni «Rilascia dispositivi».", "valvole_ferme")
 
     async def _valve_release(self, entity: str, rest: bool) -> None:
         # non con _call_many: vedi _panel_tell
